@@ -449,3 +449,30 @@ test_that("group terms keep their by variable, and mm() is refused", {
     class = "suppose_unsupported"
   )
 })
+
+test_that("a trials() column survives when a group term using it is left out", {
+  skip_if_not_installed("brms")
+  d <- data.frame(
+    x = rep(1:5, 4),
+    n = rep(c(10L, 20L), 10),
+    site = rep(paste0("s", 1:4), each = 5)
+  )
+  d$y <- d$x
+  fit <- brms_fit_with_draws(
+    y | trials(n) ~ x + (1 + n | site),
+    d,
+    cbind(b_Intercept = stats::qlogis(0.2), b_x = rep(0, 60), Intercept = 0),
+    family = stats::binomial()
+  )
+  w <- inspect_defaults(
+    fit,
+    data.frame(x = 1:3, n = 50L),
+    "x",
+    c(x = "mm", n = "accounts"),
+    threshold = 0.1,
+    group_scope = "population_mean"
+  )
+  expect_equal(unique(unlist(w$expected)), 0.2)
+  # Outcomes are proportions of the 50 trials supplied.
+  expect_equal(unlist(w$future) * 50, round(unlist(w$future) * 50))
+})

@@ -172,9 +172,12 @@ inspect_model <- function(
   )
 
   # Terms left out of the prediction need no scenario values, unless another term
-  # uses the same column.
+  # or trials() uses the same column.
   used_vars <- c(info$fixed_vars, group_info$used_vars)
-  omitted_vars <- setdiff(group_info$unused_vars, used_vars)
+  omitted_vars <- setdiff(
+    group_info$unused_vars,
+    c(used_vars, trials_info$vars)
+  )
   required_predictors <- setdiff(info$all_vars, c(info$response, omitted_vars))
   missing_scen <- setdiff(required_predictors, names(scenarios))
   extra_scen <- setdiff(
