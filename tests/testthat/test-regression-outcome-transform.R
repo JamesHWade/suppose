@@ -48,6 +48,48 @@ skewed_positive_fixture <- function(
   list(record = x, design = predictors, rows = rows, data = data)
 }
 
+log_marginal <- function(design, z, prior) {
+  n <- length(z)
+  covariance <- diag(n) + design %*% diag(prior$v_diagonal) %*% t(design)
+  residual <- z - drop(design %*% prior$mean)
+  rate <- prior$rate +
+    drop(crossprod(residual, solve(covariance, residual))) / 2
+  lgamma(prior$shape + n / 2) -
+    lgamma(prior$shape) +
+    prior$shape * log(prior$rate) -
+    (prior$shape + n / 2) * log(rate) -
+    n / 2 * log(2 * pi) -
+    as.numeric(determinant(covariance, logarithm = TRUE)$modulus) / 2
+}
+
+# The held-out log score of outcome i in original units, computed without the
+# package's posterior: a ratio of marginal likelihoods, a change of variables, and
+# numerical integration over the modeled values that some y > 0 can reach.
+held_out_score <- function(design, y, prior, lambda, i) {
+  z <- box_cox_forward(y, lambda)
+  without <- log_marginal(design[-i, , drop = FALSE], z[-i], prior)
+  density <- Vectorize(function(value) {
+    exp(log_marginal(design, replace(z, i, value), prior) - without)
+  })
+  reachable <- if (lambda == 0) {
+    c(-Inf, Inf)
+  } else if (lambda > 0) {
+    c(-1 / lambda, Inf)
+  } else {
+    c(-Inf, -1 / lambda)
+  }
+  # Split near the bulk so the integral does not step over it.
+  middle <- min(max(mean(z), reachable[1] + 1e-6), reachable[2] - 1e-6)
+  mass <- stats::integrate(
+    density,
+    reachable[1],
+    middle,
+    rel.tol = 1e-10
+  )$value +
+    stats::integrate(density, middle, reachable[2], rel.tol = 1e-10)$value
+  log(density(z[i])) + (lambda - 1) * log(y[i]) - log(mass)
+}
+
 test_that("outcome transforms reject non-positive outcomes and disclose assumptions explicitly", {
   f0 <- skewed_positive_fixture(16, y_override = c(0, seq(2, 16)))
   fneg <- skewed_positive_fixture(16, y_override = c(-1, seq(2, 16)))
@@ -112,20 +154,6 @@ test_that("outcome transforms reject non-positive outcomes and disclose assumpti
 
 test_that("fixed and learned Box-Cox LOO scores match independent marginal-likelihood + Jacobian oracle with zero leakage", {
   f <- skewed_positive_fixture(18, seed = 404L)
-  marginal <- function(design, z, prior) {
-    n <- length(z)
-    covariance <- diag(n) + design %*% diag(prior$v_diagonal) %*% t(design)
-    residual <- z - drop(design %*% prior$mean)
-    rate <- prior$rate +
-      drop(crossprod(residual, solve(covariance, residual))) / 2
-    lgamma(prior$shape + n / 2) -
-      lgamma(prior$shape) +
-      prior$shape * log(prior$rate) -
-      (prior$shape + n / 2) * log(rate) -
-      n / 2 * log(2 * pi) -
-      as.numeric(determinant(covariance, logarithm = TRUE)$modulus) / 2
-  }
-
   # 1. Fixed transforms: log (0), sqrt (0.5), fixed Box-Cox (0.25).
   for (ot in list(
     "log",
@@ -148,18 +176,13 @@ test_that("fixed and learned Box-Cox LOO scores match independent marginal-likel
     lam <- fit$fits[[1]]$outcome_transform$lambda
     prior <- spec$priors[[1]]
     design <- regression_design_matrix(f$data[-1], spec, "baseline")
-    z <- box_cox_forward(f$rows$outcome, lam)
-    full <- marginal(design, z, prior)
     expected <- vapply(
       seq_len(nrow(design)),
-      function(i) {
-        (full - marginal(design[-i, , drop = FALSE], z[-i], prior)) +
-          (lam - 1) * log(f$rows$outcome[i])
-      },
+      function(i) held_out_score(design, f$rows$outcome, prior, lam, i),
       numeric(1)
     )
     actual <- vapply(fit$fits[[1]]$loo, `[[`, numeric(1), "log_score")
-    expect_equal(actual, expected, tolerance = 1e-10)
+    expect_equal(actual, expected, tolerance = 1e-7)
   }
 
   # 2. Learned Box-Cox: nested per-fold lambda_-i + Jacobian oracle.
@@ -186,16 +209,18 @@ test_that("fixed and learned Box-Cox LOO scores match independent marginal-likel
   expected_l <- vapply(
     seq_len(nrow(design_l)),
     function(i) {
-      lam_i <- ot_fit$fold_lambdas[i]
-      z_all <- box_cox_forward(f$rows$outcome, lam_i)
-      (marginal(design_l, z_all, prior_l) -
-        marginal(design_l[-i, , drop = FALSE], z_all[-i], prior_l)) +
-        (lam_i - 1) * log(f$rows$outcome[i])
+      held_out_score(
+        design_l,
+        f$rows$outcome,
+        prior_l,
+        ot_fit$fold_lambdas[i],
+        i
+      )
     },
     numeric(1)
   )
   actual_l <- vapply(fit_l$fits[[1]]$loo, `[[`, numeric(1), "log_score")
-  expect_equal(actual_l, expected_l, tolerance = 1e-10)
+  expect_equal(actual_l, expected_l, tolerance = 1e-7)
 
   # 3. Zero held-out leakage proof: changing y[1] leaves fold_lambdas[1] bit-for-bit identical!
   y_perturbed <- f$rows$outcome
@@ -230,6 +255,52 @@ test_that("fixed and learned Box-Cox LOO scores match independent marginal-likel
     fit_p$fits[[1]]$outcome_transform$lambda,
     ot_fit$lambda
   ))
+})
+
+test_that("scores leave out modeled values that no positive outcome can reach", {
+  # Outcomes near zero put much of the modeled distribution past the boundary.
+  near_zero <- withr::with_seed(9, exp(stats::rnorm(18, -1.5, 1)))
+  f <- skewed_positive_fixture(18, y_override = near_zero)
+  for (lambda in c(0.5, 1, -0.5)) {
+    z <- box_cox_forward(near_zero, lambda)
+    spec <- regression_prior(
+      f$record,
+      f$design$id,
+      baseline = regression_model(
+        "temperature",
+        outcome_transform = outcome_transform("box_cox", lambda = lambda)
+      ),
+      location = mean(z),
+      intercept_sd = 1,
+      effect_sd = 0.5,
+      noise_sd = stats::sd(z)
+    )
+    fit <- fit_regression(f$record, spec, TRUE, TRUE, draws = 200, seed = 7)
+    design <- regression_design_matrix(f$data[-1], spec, "baseline")
+    loo <- fit$fits[[1]]$loo
+    expected <- vapply(
+      seq_along(loo),
+      function(i) {
+        held_out_score(design, near_zero, spec$priors[[1]], lambda, i)
+      },
+      numeric(1)
+    )
+    expect_equal(
+      vapply(loo, `[[`, numeric(1), "log_score"),
+      expected,
+      tolerance = 1e-7
+    )
+    # Without the correction these scores would be visibly too low.
+    expect_gt(
+      sum(expected) -
+        sum(vapply(
+          loo,
+          function(r) r$log_score_modeled + r$jacobian,
+          numeric(1)
+        )),
+      0.5
+    )
+  }
 })
 
 test_that("back-transformed predictions, domain-violation warnings, and plots work on original units", {
@@ -621,4 +692,39 @@ test_that("drafted Box-Cox bounds survive the browser reporting the control back
     form(list(kind = "box_cox_learned")),
     form(drafted)
   ))
+})
+
+test_that("a comparison that only drops the outcome transform survives the drawer", {
+  skip_if_no_app()
+  skip_if_not_installed("ellmer")
+  f <- skewed_positive_fixture(20)
+  shiny::testServer(regression_drawer(f$record), {
+    session$setInputs(`r-design_id` = f$design$id)
+    draft(draft_regression_values(
+      f$record,
+      controller$form_state(),
+      baseline = list(
+        predictors = "temperature",
+        outcome_transform = list(kind = "log")
+      ),
+      extended = list(predictors = "temperature"),
+      location = 3
+    ))
+    session$flushReact()
+    drafted <- controller$prior()$values
+    replay_controls(session, drafted)
+    expect_identical(
+      controller$form_state()$version,
+      regression_form_version(drafted)
+    )
+    session$setInputs(`r-independent` = TRUE, `r-fit` = 1)
+    fitted <- controller$result()$spec$models
+    expect_length(fitted, 2L)
+    expect_identical(fitted[[2]]$outcome_transform$kind, "none")
+    expect_match(
+      as.character(output$`r-model_summary`$html),
+      "temperature, fitted to log(y)",
+      fixed = TRUE
+    )
+  })
 })

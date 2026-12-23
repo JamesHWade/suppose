@@ -247,7 +247,7 @@ regression_prior <- function(
           )
         } else {
           sprintf(
-            "Fixed Box-Cox transform on %s: lambda = %s is fixed a priori; original-scale LOO adds the exact Jacobian (lambda - 1) * log(y_i).",
+            "Fixed Box-Cox transform on %s: lambda = %s is fixed a priori; original-scale LOO adds the exact Jacobian (lambda - 1) * log(y_i) and leaves out modeled values that no positive outcome can reach.",
             m$label,
             format(ot$lambda, digits = 4, trim = TRUE)
           )
@@ -772,9 +772,16 @@ fit_regression <- function(
         log(pred$outcome_scale)
       if (has_ot) {
         jac <- box_cox_jacobian(d$y[i], lam_i)
+        log_reachable <- box_cox_log_reachable(
+          pred$mean,
+          pred$outcome_scale,
+          pred$df,
+          lam_i
+        )
         pred$log_score_modeled <- lpd_modeled
         pred$jacobian <- jac
-        pred$log_score <- lpd_modeled + jac
+        pred$log_reachable <- log_reachable
+        pred$log_score <- lpd_modeled + jac - log_reachable
         if (isTRUE(ot$learned)) {
           pred$fold_lambda <- lam_i
         }

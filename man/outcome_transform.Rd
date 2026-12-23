@@ -36,5 +36,7 @@ inside every leave-one-out fold using only training observations \code{y[-i]}.
 Priors are always specified and validated on the \strong{modeled (transformed)
 scale}. Leave-one-out log predictive scores add the exact Jacobian
 \code{(lambda - 1) * log(y_i)} so competing models compare on the \strong{original
-outcome scale}.
+outcome scale}. Unless \code{lambda} is zero, some modeled values match no
+positive outcome. Scores, like the back-transformed predictions, leave those
+values out.
 }

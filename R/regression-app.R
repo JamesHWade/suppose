@@ -123,7 +123,7 @@ regression_ui <- function(id) {
     shiny::tags$details(
       shiny::tags$summary("Outcome transformation (optional, requires y > 0)"),
       shiny::p(
-        "Priors apply on the modeled (transformed) scale. Leave-one-out scores include the exact Jacobian so competing models compare on the original outcome scale. Learned Box-Cox estimates lambda inside every LOO fold from training data only."
+        "Priors apply on the modeled (transformed) scale. Leave-one-out scores include the exact Jacobian, and leave out modeled values that no positive outcome can reach, so competing models compare on the original outcome scale. Learned Box-Cox estimates lambda inside every LOO fold from training data only."
       ),
       shiny::selectInput(
         ns("baseline_outcome_transform"),
@@ -513,12 +513,17 @@ regression_model_controls <- function(baseline, extended) {
 }
 
 # The extended model may only take something away from the baseline, such as its
-# squared term. The other controls then look the same as having no extended model.
+# squared term or its outcome transform. The other controls then look the same as
+# having no extended model.
 regression_only_drops <- function(baseline, extended) {
   !is.null(extended) &&
-    length(baseline$derived) > 0L &&
-    !length(extended$derived) &&
+    regression_can_drop(baseline$derived, baseline$outcome_transform) &&
+    !regression_can_drop(extended$derived, extended$outcome_transform) &&
     setequal(extended$predictors, baseline$predictors)
+}
+
+regression_can_drop <- function(derived, outcome_transform) {
+  length(derived) > 0L || outcome_transform_is_active(outcome_transform)
 }
 
 regression_server <- function(
@@ -795,12 +800,12 @@ regression_server <- function(
       )
     })
     output$drop_control <- shiny::renderUI({
-      if (!length(baseline_derived())) {
+      if (!regression_can_drop(baseline_derived(), baseline_ot_val())) {
         return(NULL)
       }
       shiny::checkboxInput(
         session$ns("only_drops"),
-        "Compare with the baseline minus its derived features",
+        "Compare with the baseline minus its derived features and outcome transform",
         value = shiny::isolate(only_drops())
       )
     })
@@ -928,11 +933,17 @@ regression_server <- function(
         shiny::tagList(
           shiny::tags$p(
             shiny::tags$strong(label),
-            if (length(terms)) {
-              paste(terms, collapse = " + ")
-            } else {
-              "no terms yet"
-            }
+            paste0(
+              if (length(terms)) {
+                paste(terms, collapse = " + ")
+              } else {
+                "no terms yet"
+              },
+              if (outcome_transform_is_active(model$outcome_transform)) {
+                ot <- as_outcome_transform(model$outcome_transform)
+                paste(", fitted to", ot$label)
+              }
+            )
           ),
           if (length(features)) {
             shiny::tags$ul(lapply(features, function(f) {
@@ -973,7 +984,7 @@ regression_server <- function(
           length(left_out) ||
           length(ed) ||
           !identical(e_ot$kind, "none") ||
-          (only_drops() && length(bd))
+          (only_drops() && regression_can_drop(bd, b_ot))
       ) {
         list(
           predictors = union(setdiff(base_preds, left_out), added_preds),

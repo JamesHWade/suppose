@@ -15,7 +15,9 @@
 #' Priors are always specified and validated on the **modeled (transformed)
 #' scale**. Leave-one-out log predictive scores add the exact Jacobian
 #' `(lambda - 1) * log(y_i)` so competing models compare on the **original
-#' outcome scale**.
+#' outcome scale**. Unless `lambda` is zero, some modeled values match no
+#' positive outcome. Scores, like the back-transformed predictions, leave those
+#' values out.
 #'
 #' @param kind One of `"none"`, `"log"`, `"sqrt"`, `"box_cox"`, or
 #'   `"box_cox_learned"`.
@@ -218,6 +220,21 @@ box_cox_forward <- function(y, lambda) {
 
 box_cox_jacobian <- function(y, lambda) {
   (lambda - 1) * log(y)
+}
+
+# The log share of a predictive distribution that positive outcomes can reach. A
+# power other than zero bounds the modeled scale at -1 / lambda, but a Student-t
+# has no bound. Back-transformed predictions drop draws past it, so a score for
+# the same predictions has to divide by what is left.
+box_cox_log_reachable <- function(mean, scale, df, lambda) {
+  if (abs(lambda) <= 1e-7) {
+    return(0)
+  }
+  stats::pt(
+    sign(lambda) * (mean + 1 / lambda) / scale,
+    df = df,
+    log.p = TRUE
+  )
 }
 
 box_cox_inverse <- function(z, lambda) {
