@@ -50,6 +50,10 @@ A recorded execution of a simulator at identified conditions and parameters. It 
 A portable snapshot of coherent **Simulation runs** produced by a fitted **Model** over declared **Scenarios**, retaining its structure, assumptions, and provenance. Exploring a **Model world** inspects what the **Model** implies and does not constitute **Observations** of the external system.
 _Avoid_: Fitted model, empirical dataset
 
+**Projected submodel**:
+A simpler **Model** obtained by projecting the predictive distribution of a checked reference **Model** onto a subset of predictors to examine predictive-loss and measurement-burden trade-offs. Selecting a **Projected submodel** does not establish that its predictors are causally unique or that the reference **Model** is empirically adequate.
+_Avoid_: Causal subset, true predictors, discovered mechanism
+
 **Prediction level**:
 The declared scope of group-level variation included in a hierarchical **Model**'s **Predictions**: a specific observed group, a new unseen group, or the population average omitting group-to-group variation.
 _Avoid_: Random effect default, marginal prediction
