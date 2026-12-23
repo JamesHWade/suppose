@@ -19,7 +19,7 @@ and its scope; it is not a newly observed fact or automatically a causal effect.
 
 ## Begin with a provided model
 
-You do not need a fitted model or a provider key. Seven saved examples come with
+You do not need a fitted model or a provider key. Eight saved examples come with
 Suppose. They contain actual brms predictions from synthetic data, including
 coherent parameter draws and simulated future outcomes. Opening them requires
 neither brms nor a Stan compiler.
@@ -32,6 +32,7 @@ negbinomial <- suppose_model_example('negbinomial')
 smooth <- suppose_model_example('smooth')
 conversion <- suppose_model_example('conversion')
 grouped <- suppose_model_example('grouped')
+ordinal <- suppose_model_example('ordinal')
 ```
 
 - **Straight-line coating model:** a constant change in mean strength per degree.
@@ -48,6 +49,8 @@ grouped <- suppose_model_example('grouped')
   each cohort. Uncertainty about the rate differs from variation between cohorts.
 - **Multi-site coating model:** predictions for a production site the model has
   not seen. Most of the uncertainty is about which site that turns out to be.
+- **Formulation-rating model:** the probability of each ordered rating from poor
+  to excellent.
 
 ```{r open-app, eval=FALSE}
 suppose_app(model = linear)
@@ -87,7 +90,8 @@ plot_model_world(curved, scenario = 36, comparison = linear)
 The threshold control changes the question asked of the saved predictions. It
 neither refits the model nor changes a utility function. Probability estimates
 are fractions of a finite set of posterior draws and have Monte Carlo error.
-A zero count does not establish zero probability.
+A zero count does not establish zero probability. For ratings and other
+categories, the control instead chooses which category to ask about.
 
 ## Retain an interpretation in R
 
@@ -139,11 +143,11 @@ methods. Those methods have a different, explicitly supported model contract.
 ## Bring a brms model
 
 `inspect_model()` accepts univariate models fitted by MCMC sampling. The outcome
-can be continuous, a count, a yes-or-no event, or a number of events out of a
-known total. Formulas can use numeric and categorical predictors, arithmetic
-such as a quadratic term, `s()` smooths, nonlinear formulas, and formulas for
-other parameters such as `sigma ~ x`. See `?inspect_model` for every supported
-family and link.
+can be continuous, a count, a yes-or-no event, a number of events out of a known
+total, or one of several categories. Formulas can use numeric and categorical
+predictors, arithmetic such as a quadratic term, `s()` smooths, nonlinear
+formulas, and formulas for other parameters such as `sigma ~ x`. See
+`?inspect_model` for every supported family and link.
 
 A model of events out of a known total, such as `purchases | trials(visitors)`,
 can show a `scale` of `'proportion'` or `'count'`.
@@ -255,11 +259,11 @@ remain fixed and inspectable.
 
 ## Boundaries of this adapter
 
-Multivariate models, missing predictors, categorical outcomes, spatial
-autocorrelation, multi-membership terms, Gaussian processes, other response
-additions, prior-only fits, custom families or Stan code, and fits not made by
-MCMC sampling require additional contracts. A response computed inside the
-formula, such as `log(y)`, is also refused, because its predictions would not be
-in the outcome's own units. Stan and tidymodels adapters are not implemented
-yet. Neither model refitting, generalized sensitivity analysis nor
-external-model experiment design is implied by being able to inspect a snapshot.
+Multivariate models, missing predictors, spatial autocorrelation,
+multi-membership terms, Gaussian processes, other response additions, prior-only
+fits, custom families or Stan code, and fits not made by MCMC sampling require
+additional contracts. A response computed inside the formula, such as `log(y)`,
+is also refused, because its predictions would not be in the outcome's own
+units. Stan and tidymodels adapters are not implemented yet. Neither model
+refitting, generalized sensitivity analysis nor external-model experiment design
+is implied by being able to inspect a snapshot.

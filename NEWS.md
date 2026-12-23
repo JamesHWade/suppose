@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `inspect_model()` accepts models of several outcome categories: `cumulative()` for ordered ones and `categorical()` for unordered ones. The workbench plots each category's probability and summarizes the chance of reaching a category, or of a chosen one. `suppose_model_example("ordinal")` is an example.
+
 * `inspect_model()` accepts `cens()` and `trunc()`. Predictions for censored data describe the outcome itself, and the plot marks which fitting observations were censored. Predictions for truncated data stay inside the bounds.
 
 * `inspect_model()` accepts `ar()`, `ma()`, `arma()` and `cosy()` terms, once `autocor_scope` says what a prediction describes: one correlated path through the scenarios, or outcomes with the correlation left out.

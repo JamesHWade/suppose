@@ -16,7 +16,9 @@ record_model_implication(
   scenario = 1L,
   threshold = world$threshold,
   realization = 1L,
-  comparison = NULL
+  comparison = NULL,
+  threshold_category = world$threshold_category,
+  target_category = world$target_category
 )
 }
 \arguments{
@@ -38,11 +40,17 @@ record_model_implication(
 
 \item{scenario}{Row of the scenario table reviewed.}
 
-\item{threshold}{Reviewed outcome threshold.}
+\item{threshold}{Reviewed numeric outcome threshold (for scalar models).}
 
 \item{realization}{Shared posterior draw shown in the walkthrough.}
 
 \item{comparison}{Optional comparable snapshot, retained with the review.}
+
+\item{threshold_category}{Reviewed ordered category for \code{cumulative} ordinal
+models (defaults to \code{world$threshold_category}).}
+
+\item{target_category}{Reviewed target category for \code{categorical} models
+(defaults to \code{world$target_category}).}
 }
 \value{
 An updated record with an immutable snapshot and attributed review.

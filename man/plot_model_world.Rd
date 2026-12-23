@@ -9,7 +9,9 @@ plot_model_world(
   scenario = NULL,
   realization = 1L,
   threshold = x$threshold,
-  comparison = NULL
+  comparison = NULL,
+  threshold_category = x$threshold_category,
+  target_category = x$target_category
 )
 }
 \arguments{
@@ -21,10 +23,17 @@ For a categorical predictor, it defaults to the first fitted level.}
 
 \item{realization}{Retained posterior draw to display.}
 
-\item{threshold}{Meaningful response threshold.}
+\item{threshold}{Meaningful response threshold. Not used for models with
+several outcome categories.}
 
 \item{comparison}{Optional snapshot with identical fitting data, scenarios,
 response and units.}
+
+\item{threshold_category}{For \code{cumulative} models, the category \code{k} in
+\eqn{P(Y \ge k)}.}
+
+\item{target_category}{For \code{categorical} models, the category \code{c} in
+\eqn{P(Y = c)}.}
 }
 \value{
 A ggplot object.
@@ -37,6 +46,7 @@ Events show the uncertainty of their probability, with simulated outcomes at 0
 and 1.
 A categorical predictor gets separate intervals, with no line between levels.
 Censored fitting observations have their own symbols.
+Models with several outcome categories show the probability of each one.
 }
 \examples{
 if (requireNamespace('ggplot2', quietly = TRUE)) {

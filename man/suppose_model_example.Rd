@@ -6,12 +6,12 @@
 \usage{
 suppose_model_example(
   example = c("linear", "curved", "waiting", "negbinomial", "smooth", "conversion",
-    "grouped")
+    "grouped", "ordinal")
 )
 }
 \arguments{
 \item{example}{\code{"linear"}, \code{"curved"}, \code{"waiting"}, \code{"negbinomial"},
-\code{"smooth"}, \code{"conversion"} or \code{"grouped"}.}
+\code{"smooth"}, \code{"conversion"}, \code{"grouped"} or \code{"ordinal"}.}
 }
 \value{
 A validated \code{suppose_model_world} snapshot.
@@ -32,6 +32,7 @@ outcomes and multiplicative changes in typical waiting time.
 \item \code{conversion} is a binomial model of the share of visitors who buy.
 \item \code{grouped} predicts coating strength at a production site the model has not
 seen, with sites as a group-level term.
+\item \code{ordinal} gives the probability of each ordered rating of a formulation.
 }
 
 Rebuilding code and data-generation seeds are shipped in
