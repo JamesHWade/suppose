@@ -256,22 +256,49 @@ regression_prior <- function(
   seal(spec, "suppose_regression_spec")
 }
 
-regression_reference_row <- function(spec, model) {
-  out <- list()
-  for (name in model$source_predictors) {
-    tr <- predictor_transform_for(spec$transforms, name)
-    # If this predictor appears only in a log feature, use its frozen ref as reference.
-    log_feats <- Filter(
-      function(f) identical(f$kind, "log") && identical(f$predictors[1], name),
-      model$derived
-    )
-    if (!name %in% model$predictors && length(log_feats) == 1L) {
-      out[[name]] <- log_feats[[1]]$ref
-    } else {
-      out[[name]] <- tr$center
-    }
-  }
-  out
+# Where to hold a predictor while another one changes: its center, unless a
+# feature cannot be computed there. A linear predictor may be centered at zero
+# while its log needs positive values. Measured values passed every feature's
+# domain check, and domains have no gaps, so their middle always works.
+regression_reference_value <- function(spec, derived, name, measured) {
+  center <- predictor_transform_for(spec$transforms, name)$center
+  own <- Filter(
+    function(f) {
+      f$kind %in%
+        c("log", "arrhenius", "sqrt", "reciprocal") &&
+        identical(f$predictors[1], name)
+    },
+    derived
+  )
+  usable <- tryCatch(
+    {
+      for (feature in own) {
+        evaluate_derived_feature(
+          feature,
+          stats::setNames(list(center), name),
+          spec$transforms
+        )
+      }
+      TRUE
+    },
+    suppose_error = function(e) FALSE
+  )
+  if (usable) center else mean(range(measured))
+}
+
+regression_reference_row <- function(spec, model, predictors) {
+  names <- model$source_predictors
+  stats::setNames(
+    lapply(names, function(name) {
+      regression_reference_value(
+        spec,
+        model$derived,
+        name,
+        predictors[[name]]
+      )
+    }),
+    names
+  )
 }
 
 # Nested models share their priors, so the last model shows them all. Models that
@@ -296,7 +323,7 @@ regression_prior_changes <- function(spec, predictors) {
 }
 
 regression_model_prior_changes <- function(spec, model, prior, predictors) {
-  ref_row <- regression_reference_row(spec, model)
+  ref_row <- regression_reference_row(spec, model, predictors)
   evaluate_change <- function(
     name,
     from,

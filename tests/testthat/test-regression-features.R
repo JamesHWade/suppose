@@ -686,3 +686,36 @@ test_that("a regression saved before derived features still predicts and continu
     list("temperature", c("temperature", "duration"))
   )
 })
+
+test_that("prior changes work when a supplied center is outside a feature's domain", {
+  fx <- multi_predictor_fixture()
+  preview <- function(feature, centers) {
+    regression_prior(
+      fx$record,
+      fx$design$id,
+      regression_model(c("temperature", "duration"), derived = list(feature)),
+      location = 58,
+      centers = centers
+    )
+  }
+  why <- "Response may level off"
+  # Every measured value is allowed; only the reference value is not.
+  cases <- list(
+    list(feature_log("duration", rationale = why), c(duration = 0)),
+    list(feature_reciprocal("duration", rationale = why), c(duration = 0)),
+    list(feature_sqrt("duration", rationale = why), c(duration = -5)),
+    list(
+      feature_arrhenius("temperature", rationale = why),
+      c(temperature = -300)
+    )
+  )
+  for (case in cases) {
+    outside <- preview(case[[1]], case[[2]])
+    inside <- preview(case[[1]], NULL)
+    # These terms add up, so where the other predictor is held cannot matter.
+    expect_equal(
+      lapply(outside$prior_changes, `[`, c("from", "to", "mean", "upper")),
+      lapply(inside$prior_changes, `[`, c("from", "to", "mean", "upper"))
+    )
+  }
+})
