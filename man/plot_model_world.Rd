@@ -32,6 +32,8 @@ A ggplot object.
 Bands are pointwise central 90\% intervals, not simultaneous curve coverage.
 The curve and simulated outcomes share one retained posterior draw. The
 optional comparison line is its median expected response, not a matched draw.
+Events show the uncertainty of their probability, with simulated outcomes at 0
+and 1.
 }
 \examples{
 if (requireNamespace('ggplot2', quietly = TRUE)) {

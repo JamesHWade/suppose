@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `inspect_model()` accepts yes-or-no outcomes (`bernoulli()`) and events out of a known total (`binomial()` with `trials()`), shown as counts or proportions. For yes-or-no outcomes the workbench reports how uncertain the probability is, separately from the simulated 0s and 1s. `suppose_model_example("conversion")` is an example.
+
 * `inspect_model()` accepts Student-t, Gamma, Beta, Poisson and negative binomial models, `s()` smooths, nonlinear formulas, and formulas for other parameters such as `sigma`. `suppose_model_example()` has two new examples, `"negbinomial"` and `"smooth"`.
 
 * Records that contain one of these models use schema 15, which earlier versions of Suppose cannot read. Other records are saved as before.

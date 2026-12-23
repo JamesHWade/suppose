@@ -13,6 +13,8 @@ world_inventory <- function(x) {
     units = x$units,
     outcome_units = x$outcome_units,
     training_range = x$training_range,
+    response_scale = x$response_scale,
+    trials = x$trials,
     structure = x$structure,
     assumptions = x$assumptions,
     capabilities = x$capabilities,
@@ -22,8 +24,16 @@ world_inventory <- function(x) {
       quantiles = c(0.05, 0.5, 0.95),
       central_probability = 0.9,
       interval_scope = 'Pointwise at the stated scenario; not simultaneous curve coverage.',
-      expected = 'Uncertainty about the average outcome.',
-      future = 'Uncertainty about one individual future outcome, including outcome variation.',
+      expected = if (identical(ot, 'binary')) {
+        'Uncertainty about the event probability.'
+      } else {
+        'Uncertainty about the average outcome.'
+      },
+      future = if (identical(ot, 'binary')) {
+        'Simulated 0/1 individual outcomes summarized by event rate.'
+      } else {
+        'Uncertainty about one individual future outcome, including outcome variation.'
+      },
       probabilities = 'Fractions of the retained posterior draws; Monte Carlo estimates, not exact probabilities.'
     ),
     scenario_summaries = lapply(seq_along(x$scenarios), function(i) {
@@ -71,6 +81,22 @@ world_scenario_control <- function(ns, w, value = NULL) {
 }
 
 world_threshold_control <- function(ns, w, values = list()) {
+  ot <- world_outcome_type(w)
+  if (ot %in% c('binary', 'proportion')) {
+    label <- if (identical(ot, 'binary')) {
+      'Event probability threshold (0 to 1)'
+    } else {
+      paste0('Outcome threshold (', w$outcome_units, ', 0 to 1)')
+    }
+    return(shiny::numericInput(
+      ns('threshold'),
+      label,
+      value = values$threshold %||% w$threshold,
+      min = 0,
+      max = 1,
+      step = 0.05
+    ))
+  }
   shiny::numericInput(
     ns('threshold'),
     paste0('Outcome threshold (', w$outcome_units, ')'),
@@ -238,7 +264,7 @@ model_world_ui <- function(id, worlds, values = list()) {
       shiny::tags$details(
         shiny::tags$summary('Bring your own model'),
         shiny::p(
-          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes and counts, with smooths, nonlinear formulas and formulas for distributional parameters. See ?inspect_model for supported models.'
+          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes, counts, events and proportions, with smooths, nonlinear formulas and formulas for distributional parameters. See ?inspect_model for supported models.'
         ),
         shiny::p(
           'The exported JSON contains predictions and reviews, not executable model objects. See the model-world guide for the full example and supported capabilities.'
@@ -416,9 +442,17 @@ model_world_server <- function(
       min(length(world()$expected), max(1L, as.integer(input$realization)))
     })
     threshold <- shiny::reactive({
+      w <- world()
       raw <- input$threshold
       val <- suppressWarnings(as.numeric(raw))
       shiny::req(length(val) == 1L && is.finite(val))
+      if (
+        world_outcome_type(w) %in%
+          c('binary', 'proportion') &&
+          (val < 0 || val > 1)
+      ) {
+        shiny::req(FALSE)
+      }
       val
     })
     comparison <- shiny::reactive({
@@ -514,6 +548,16 @@ model_world_server <- function(
         },
         shiny::h3(w$title),
         shiny::p(w$scope),
+        if (!is.null(w$response_scale) && !is.null(w$trials)) {
+          shiny::p(
+            class = 'hint',
+            sprintf(
+              'Binomial display scale: %s (%d trials at the selected scenario).',
+              w$response_scale,
+              as.integer(w$trials[index()])
+            )
+          )
+        },
         if (length(fixed_cols)) {
           shiny::p(paste(
             'Other predictors held fixed:',
@@ -564,12 +608,26 @@ model_world_server <- function(
       alt = function() {
         w <- world()
         s <- current_summary()
+        ot <- world_outcome_type(w)
         setting_txt <- world_setting_label(w, index())
         range_txt <- sprintf(
           'Fitting range %g to %g',
           w$training_range[1],
           w$training_range[2]
         )
+        if (identical(ot, 'binary')) {
+          return(sprintf(
+            '%s. At %s, median event probability is %.1f percent (central 90 percent interval %.1f to %.1f percent), with %.1f percent simulated 1 outcomes across draws. Experiment %d shown. %s.',
+            w$title,
+            setting_txt,
+            100 * s$expected[2],
+            100 * s$expected[1],
+            100 * s$expected[3],
+            100 * s$future_event_rate,
+            draw(),
+            range_txt
+          ))
+        }
         fmt <- world_number_format(w)
         sprintf(
           paste0(
@@ -595,19 +653,31 @@ model_world_server <- function(
     output$plot_description <- shiny::renderUI({
       w <- world()
       ot <- world_outcome_type(w)
-      desc <- paste(
-        'Purple line: one coherent expected-response draw. Orange dots: one simulated outcome at each setting from that same draw. Shaded bands: pointwise central 90% intervals for expected responses and future outcomes; they are not simultaneous curve coverage. Gray markers, when shown: up to 1,000 fitting-data rows. Dashed vertical lines bound the supplied fitting range.',
-        if (identical(ot, 'count')) {
-          'Count model: outcomes are non-negative integer counts.'
-        } else {
-          ''
-        },
-        'Experiment',
-        draw(),
-        'of',
-        length(w$expected),
-        '.'
-      )
+      desc <- if (identical(ot, 'binary')) {
+        paste(
+          'Purple line/dot: one coherent expected event-probability draw. Shaded band/interval: pointwise central 90% interval for the event probability (no [0, 1] future-outcome quantile band). Orange dots: simulated 0/1 outcomes from that same draw. Experiment',
+          draw(),
+          'of',
+          length(w$expected),
+          '.'
+        )
+      } else {
+        paste(
+          'Purple line: one coherent expected-response draw. Orange dots: one simulated outcome at each setting from that same draw. Shaded bands: pointwise central 90% intervals for expected responses and future outcomes; they are not simultaneous curve coverage. Gray markers, when shown: up to 1,000 fitting-data rows. Dashed vertical lines bound the supplied fitting range.',
+          if (identical(ot, 'count')) {
+            'Count model: outcomes are non-negative integer counts.'
+          } else if (identical(ot, 'proportion')) {
+            'Proportion scale: expected and future binomial counts divided by row trials.'
+          } else {
+            ''
+          },
+          'Experiment',
+          draw(),
+          'of',
+          length(w$expected),
+          '.'
+        )
+      }
       shiny::p(class = 'hint', desc)
     })
     output$consequences <- shiny::renderUI({
@@ -615,6 +685,76 @@ model_world_server <- function(
       s <- current_summary()
       ot <- world_outcome_type(w)
       setting_txt <- world_setting_label(w, index())
+      if (identical(ot, 'binary')) {
+        comp_ui <- if (!is.null(comparison())) {
+          other <- comparison()
+          os <- world_summary(
+            other,
+            index(),
+            threshold = threshold(),
+            validated = TRUE
+          )
+          shiny::p(
+            class = 'world-alert',
+            sprintf(
+              'Comparison: %s predicts median event probability %.1f%% here (%.1f%% simulated events). Both models use the same fitting data.',
+              other$title,
+              100 * os$expected[2],
+              100 * os$future_event_rate
+            )
+          )
+        }
+        return(shiny::tagList(
+          shiny::h3(sprintf(
+            'At %s with probability threshold %.2f',
+            setting_txt,
+            threshold()
+          )),
+          shiny::tags$div(
+            class = 'world-facts',
+            shiny::tags$div(
+              class = 'world-fact',
+              shiny::span('Expected event probability'),
+              shiny::strong(sprintf('%.1f%%', 100 * s$expected[2])),
+              shiny::p(sprintf(
+                'Central 90%% interval: %.1f%% to %.1f%%',
+                100 * s$expected[1],
+                100 * s$expected[3]
+              )),
+              shiny::p(sprintf(
+                '%.1f%% of retained expected-probability draws exceed %.2f.',
+                100 * s$expected_above,
+                threshold()
+              ))
+            ),
+            shiny::tags$div(
+              class = 'world-fact',
+              shiny::span('Simulated individual 0/1 outcomes'),
+              shiny::strong(sprintf(
+                '%.1f%% events (1)',
+                100 * s$future_event_rate
+              )),
+              shiny::p(sprintf(
+                'Experiment %d realized outcome: %d',
+                draw(),
+                as.integer(round(w$future[[draw()]][index()]))
+              )),
+              shiny::p(
+                'Individual outcomes are binary 0 or 1; no [0, 1] future quantile interval is shown.'
+              )
+            )
+          ),
+          comp_ui,
+          shiny::p(
+            class = 'hint',
+            paste(
+              'Monte Carlo estimates from',
+              s$draws,
+              'retained posterior draws. Simulation is not new evidence.'
+            )
+          )
+        ))
+      }
       fmt <- world_number_format(w)
       shiny::tagList(
         shiny::h3(paste(
@@ -629,7 +769,9 @@ model_world_server <- function(
           shiny::tags$div(
             class = 'world-fact',
             shiny::span(
-              if (identical(ot, 'count')) {
+              if (identical(ot, 'proportion')) {
+                'Uncertain expected proportion'
+              } else if (identical(ot, 'count')) {
                 'Uncertain average count'
               } else {
                 'Uncertain average outcome'
@@ -653,7 +795,9 @@ model_world_server <- function(
           shiny::tags$div(
             class = 'world-fact',
             shiny::span(
-              if (identical(ot, 'count')) {
+              if (identical(ot, 'proportion')) {
+                'One future cohort proportion'
+              } else if (identical(ot, 'count')) {
                 'One future integer count'
               } else {
                 'One future outcome'
@@ -718,27 +862,45 @@ model_world_server <- function(
     output$implications <- shiny::renderUI({
       w <- world()
       s <- current_summary()
+      ot <- world_outcome_type(w)
       outside <- world_scenario_outside(w, index())
       ref_txt <- world_setting_label(w, s$reference_index)
       change_ui <- if (index() != s$reference_index) {
-        fmt <- world_number_format(w)
-        shiny::p(sprintf(
-          paste0(
-            'Compared with %s, the modeled average at this setting differs by a median ',
-            fmt,
-            ' %s (central 90%% interval ',
-            fmt,
-            ' to ',
-            fmt,
-            '). %.1f%% of shared parameter draws imply an increase. This compares conditional predictions; it does not identify an intervention effect.'
-          ),
-          ref_txt,
-          s$change[2],
-          w$outcome_units,
-          s$change[1],
-          s$change[3],
-          100 * s$increase_fraction
-        ))
+        if (ot %in% c('binary', 'proportion')) {
+          focus_name <- if (identical(ot, 'binary')) {
+            'the modeled event probability'
+          } else {
+            'the modeled expected proportion'
+          }
+          shiny::p(sprintf(
+            'Compared with %s, %s at this setting differs by a median %.1f percentage points (central 90%% interval %.1f to %.1f percentage points). %.1f%% of shared parameter draws imply an increase. This compares conditional predictions; it does not identify an intervention effect.',
+            ref_txt,
+            focus_name,
+            100 * s$change[2],
+            100 * s$change[1],
+            100 * s$change[3],
+            100 * s$increase_fraction
+          ))
+        } else {
+          fmt <- world_number_format(w)
+          shiny::p(sprintf(
+            paste0(
+              'Compared with %s, the modeled average at this setting differs by a median ',
+              fmt,
+              ' %s (central 90%% interval ',
+              fmt,
+              ' to ',
+              fmt,
+              '). %.1f%% of shared parameter draws imply an increase. This compares conditional predictions; it does not identify an intervention effect.'
+            ),
+            ref_txt,
+            s$change[2],
+            w$outcome_units,
+            s$change[1],
+            s$change[3],
+            100 * s$increase_fraction
+          ))
+        }
       }
       range_msg <- if (outside) {
         'This scenario is outside the supplied fitting range. The prediction extends the chosen model structure; these fitting data do not directly check it here.'
@@ -767,19 +929,30 @@ model_world_server <- function(
       }
       w <- world()
       s <- current_summary()
+      ot <- world_outcome_type(w)
       setting_txt <- world_setting_label(w, index())
-      draft_text <- sprintf(
-        paste0(
-          'Under %s, at %s the median expected %s is ',
-          world_number_format(w),
-          ' %s. This is a conditional model implication, not an observed or causal result.'
-        ),
-        w$title,
-        setting_txt,
-        w$response,
-        s$expected[2],
-        w$outcome_units
-      )
+      draft_text <- if (identical(ot, 'binary')) {
+        sprintf(
+          'Under %s, at %s the median event probability for %s is %.1f%%. This is a conditional model implication, not an observed or causal result.',
+          w$title,
+          setting_txt,
+          w$response,
+          100 * s$expected[2]
+        )
+      } else {
+        sprintf(
+          paste0(
+            'Under %s, at %s the median expected %s is ',
+            world_number_format(w),
+            ' %s. This is a conditional model implication, not an observed or causal result.'
+          ),
+          w$title,
+          setting_txt,
+          w$response,
+          s$expected[2],
+          w$outcome_units
+        )
+      }
       shiny::updateTextAreaInput(session, 'claim', value = draft_text)
       shiny::updateCheckboxInput(session, 'reviewed', value = FALSE)
     })
@@ -860,21 +1033,32 @@ model_world_server <- function(
           }
           current(base)
           s <- current_summary()
+          ot <- world_outcome_type(w)
           setting_txt <- world_setting_label(w, index())
-          prompt_txt <- sprintf(
-            paste0(
-              'Help me explore the world implied by %s at %s. Its median expected outcome here is ',
-              world_number_format(w),
-              ' %s, and %.1f%% of its saved future-outcome draws exceed %g %s. Which assumptions and consequences should I question?'
-            ),
-            w$title,
-            setting_txt,
-            s$expected[2],
-            w$outcome_units,
-            100 * s$future_above,
-            threshold(),
-            w$outcome_units
-          )
+          prompt_txt <- if (identical(ot, 'binary')) {
+            sprintf(
+              'Help me explore the world implied by %s at %s. Its median event probability here is %.1f%%, with %.1f%% simulated events. Which assumptions and consequences should I question?',
+              w$title,
+              setting_txt,
+              100 * s$expected[2],
+              100 * s$future_event_rate
+            )
+          } else {
+            sprintf(
+              paste0(
+                'Help me explore the world implied by %s at %s. Its median expected outcome here is ',
+                world_number_format(w),
+                ' %s, and %.1f%% of its saved future-outcome draws exceed %g %s. Which assumptions and consequences should I question?'
+              ),
+              w$title,
+              setting_txt,
+              s$expected[2],
+              w$outcome_units,
+              100 * s$future_above,
+              threshold(),
+              w$outcome_units
+            )
+          }
           followup(prompt_txt)
         },
         error = function(e) status(cli::ansi_strip(conditionMessage(e)))
@@ -1023,10 +1207,12 @@ world_comparable <- function(x, y) {
     identical(x$units, y$units) &&
     identical(x$response, y$response) &&
     identical(x$provenance$data_hash, y$provenance$data_hash) &&
+    identical(x$response_scale, y$response_scale) &&
+    identical(x$trials, y$trials) &&
     identical(world_outcome_type(x), world_outcome_type(y))
 }
 
-plot_model_world_caption <- function(x, comparison = NULL) {
+plot_model_world_caption <- function(x, comparison = NULL, extra = NULL) {
   notes <- character()
   if (!is.null(comparison)) {
     notes <- c(
@@ -1036,6 +1222,14 @@ plot_model_world_caption <- function(x, comparison = NULL) {
   }
   if (identical(world_outcome_type(x), 'count')) {
     notes <- c(notes, 'Count model: non-negative integer outcomes.')
+  } else if (identical(world_outcome_type(x), 'proportion')) {
+    notes <- c(
+      notes,
+      'Proportion scale: expected and future binomial counts divided by row trials.'
+    )
+  }
+  if (!is.null(extra) && length(extra)) {
+    notes <- c(notes, extra)
   }
   if (!length(notes)) NULL else paste(notes, collapse = ' ')
 }
@@ -1056,11 +1250,93 @@ world_plot_fitting_points <- function(p, x) {
     )
 }
 
+plot_model_world_binary <- function(x, index, draw, threshold, comparison) {
+  d <- world_scenarios(x)
+  a <- d[[x$varying]]
+  e <- world_matrix(x, 'expected')
+  y <- world_matrix(x, 'future')
+  interval <- function(m, p) {
+    apply(m, 2, stats::quantile, probs = p, names = FALSE)
+  }
+  frame <- data.frame(
+    x = a,
+    elo = interval(e, 0.05),
+    ehi = interval(e, 0.95),
+    curve = e[draw, ],
+    outcome = y[draw, ]
+  )
+  p <- ggplot2::ggplot(frame, ggplot2::aes(x = .data$x)) +
+    ggplot2::geom_ribbon(
+      ggplot2::aes(ymin = .data$elo, ymax = .data$ehi),
+      fill = '#b7a0ce',
+      alpha = 0.65
+    ) +
+    ggplot2::geom_hline(
+      yintercept = threshold,
+      color = '#826d30',
+      linetype = 3
+    ) +
+    ggplot2::geom_vline(
+      xintercept = x$training_range,
+      linetype = 2,
+      color = '#8b8490'
+    ) +
+    ggplot2::geom_vline(
+      xintercept = a[index],
+      color = '#b74d08',
+      linewidth = 0.4
+    ) +
+    ggplot2::geom_line(
+      ggplot2::aes(y = .data$curve),
+      color = '#633b83',
+      linewidth = 1
+    ) +
+    ggplot2::geom_point(
+      ggplot2::aes(y = .data$outcome),
+      color = '#b74d08',
+      size = 1.8,
+      alpha = 0.8
+    ) +
+    ggplot2::coord_cartesian(ylim = c(-0.04, 1.04)) +
+    ggplot2::labs(
+      x = paste0(x$varying, ' (', x$units[[x$varying]], ')'),
+      y = paste0('Event probability: ', x$response, ' (', x$outcome_units, ')'),
+      caption = plot_model_world_caption(
+        x,
+        comparison,
+        extra = 'Shaded band: pointwise 90% interval for expected event probability. Orange dots: simulated 0/1 outcomes.'
+      )
+    ) +
+    ggplot2::theme_minimal(base_size = 13) +
+    ggplot2::theme(
+      panel.grid.minor = ggplot2::element_blank(),
+      plot.background = ggplot2::element_rect(fill = '#fffdf9', color = NA)
+    )
+  p <- world_plot_fitting_points(p, x)
+  if (!is.null(comparison)) {
+    p <- p +
+      ggplot2::geom_line(
+        data = data.frame(
+          x = a,
+          y = apply(world_matrix(comparison, 'expected'), 2, stats::median)
+        ),
+        ggplot2::aes(x = .data$x, y = .data$y),
+        inherit.aes = FALSE,
+        color = '#197a75',
+        linewidth = 1,
+        linetype = 2
+      )
+  }
+  p
+}
+
 #' Plot coherent outcomes from an external model snapshot
 #'
 #' Bands are pointwise central 90% intervals, not simultaneous curve coverage.
 #' The curve and simulated outcomes share one retained posterior draw. The
 #' optional comparison line is its median expected response, not a matched draw.
+#' Events show the uncertainty of their probability, with simulated outcomes at 0
+#' and 1.
 #' @param x A snapshot from [inspect_model()] or [suppose_model_example()].
 #' @param scenario Scenario row to mark. Defaults to the setting nearest the
 #'   midpoint of the fitting range.
@@ -1091,7 +1367,14 @@ plot_model_world <- function(
   }
   check_count(scenario, 'scenario', 1, length(x$scenarios))
   check_count(realization, 'realization', 1, length(x$expected))
+  ot <- world_outcome_type(x)
   check_number(threshold, 'threshold')
+  if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
+    abort_suppose(
+      'For {.val {ot}} outcomes, {.arg threshold} must lie between 0 and 1.',
+      'threshold'
+    )
+  }
   if (!is.null(comparison) && !world_comparable(x, comparison)) {
     abort_suppose(
       'The comparison model needs the same fitting data, scenarios, response and units.'
@@ -1117,6 +1400,10 @@ draw_model_world <- function(
 ) {
   index <- scenario
   draw <- realization
+
+  if (identical(world_outcome_type(x), 'binary')) {
+    return(plot_model_world_binary(x, index, draw, threshold, comparison))
+  }
 
   d <- world_scenarios(x)
   a <- d[[x$varying]]
