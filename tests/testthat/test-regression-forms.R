@@ -101,3 +101,59 @@ test_that("a reviewed model of any shape is restored whole", {
     expect_identical(again$priors, spec$priors)
   }
 })
+
+test_that("a draft saved before derived features keeps its models and settings", {
+  f <- regression_fixture(12)
+  models <- function(spec) lapply(spec$models, `[[`, "model_terms")
+  reopen <- function(predictors) {
+    draft <- seal(
+      list(
+        form = "regression",
+        base_id = proposal_basis_id(f$record),
+        values = list(
+          design_id = f$design$id,
+          predictors = predictors,
+          location = 57,
+          intercept_sd = 8,
+          effect_sd = 6,
+          noise_sd = 4,
+          noise_shape = 5
+        )
+      ),
+      "suppose_form_draft"
+    )
+    encoded <- encode_inquiry_history(
+      f$record,
+      NULL,
+      list(),
+      forms = list(regression = draft)
+    )
+    spec <- NULL
+    shiny::testServer(
+      function(input, output, session) {
+        controller <- regression_server(
+          "r",
+          shiny::reactiveVal(f$record),
+          function() NULL
+        )
+      },
+      {
+        controller$restore(decode_inquiry_history(encoded)$forms$regression)
+        session$flushReact()
+        spec <<- controller$prior()$spec
+      }
+    )
+    spec
+  }
+
+  both <- reopen(c("temperature", "duration"))
+  expect_identical(
+    models(both),
+    list("temperature", c("temperature", "duration"))
+  )
+  expect_equal(
+    both$settings[c("location", "intercept_sd", "effect_sd", "noise_shape")],
+    list(location = 57, intercept_sd = 8, effect_sd = 6, noise_shape = 5)
+  )
+  expect_identical(models(reopen("duration")), list("duration"))
+})

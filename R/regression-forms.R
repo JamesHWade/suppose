@@ -23,6 +23,25 @@ regression_model_to_form <- function(model) {
   )
 }
 
+# Drafts saved with a conversation before features could be derived name one
+# ordered set of predictors: the baseline's, then the one to add.
+regression_form_from_saved <- function(values) {
+  if (
+    !"predictors" %in% names(values) ||
+      any(c("baseline", "extended") %in% names(values))
+  ) {
+    return(values)
+  }
+  predictors <- as.character(unlist(values$predictors))
+  model <- function(names) list(predictors = names, derived = list())
+  values$predictors <- NULL
+  values["baseline"] <- list(model(utils::head(predictors, 1)))
+  values["extended"] <- list(
+    if (length(predictors) > 1L) model(predictors)
+  )
+  values
+}
+
 regression_form_defaults <- function(record) {
   if (!length(record$predictors)) {
     abort_suppose(

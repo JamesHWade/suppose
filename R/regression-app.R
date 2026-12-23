@@ -138,16 +138,25 @@ regression_prior_details <- function(spec) {
   shiny::tagList(
     shiny::tags$h4("New regression assumptions to review"),
     shiny::tags$p(sprintf(
-      "At the reference values: expected outcome %.3g %s, marginal prior SD %.3g. Linear coefficients start at zero with marginal SD %.3g per meaningful change; derived features use marginal SD %.3g%s. Prior root expected measurement variance: %.3g %s; inverse-gamma shape %.3g.",
+      "At the reference values: expected outcome %.3g %s, marginal prior SD %.3g. Linear coefficients start at zero with marginal SD %.3g per meaningful change%s. Prior root expected measurement variance: %.3g %s; inverse-gamma shape %.3g.",
       spec$settings$location,
       spec$units,
       spec$settings$intercept_sd,
       spec$settings$effect_sd,
-      spec$settings$derived_sd,
-      if (isTRUE(spec$settings$derived_sd_suggested)) {
-        " (default suggestion: effect_sd / 2)"
-      } else {
+      # A regression saved before derived features has no such setting, and a
+      # missing value would make sprintf() drop the whole paragraph.
+      if (is.null(spec$settings$derived_sd)) {
         ""
+      } else {
+        sprintf(
+          "; derived features use marginal SD %.3g%s",
+          spec$settings$derived_sd,
+          if (isTRUE(spec$settings$derived_sd_suggested)) {
+            " (default suggestion: effect_sd / 2)"
+          } else {
+            ""
+          }
+        )
       },
       spec$settings$noise_sd,
       spec$units,

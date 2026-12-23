@@ -35,6 +35,7 @@ workbench_form_values <- function(record, form, values) {
     )
   } else if (form == "regression") {
     defaults <- regression_form_defaults(record)
+    values <- regression_form_from_saved(values)
   } else if (form == "design") {
     defaults <- research_design_defaults(record)
   } else if (form == "regression_test") {
