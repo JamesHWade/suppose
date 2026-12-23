@@ -31,6 +31,7 @@ regression_ui <- function(id) {
     ),
     shiny::uiOutput(ns("selection")),
     shiny::uiOutput(ns("model_selection")),
+    shiny::uiOutput(ns("drop_control")),
     shiny::uiOutput(ns("model_summary")),
     shiny::tags$details(
       shiny::tags$summary("Add or edit derived features"),
@@ -404,6 +405,15 @@ regression_model_controls <- function(baseline, extended) {
   )
 }
 
+# The extended model may only take something away from the baseline, such as its
+# squared term. The other controls then look the same as having no extended model.
+regression_only_drops <- function(baseline, extended) {
+  !is.null(extended) &&
+    length(baseline$derived) > 0L &&
+    !length(extended$derived) &&
+    setequal(extended$predictors, baseline$predictors)
+}
+
 regression_server <- function(
   id,
   current,
@@ -420,6 +430,7 @@ regression_server <- function(
     predictor_preview <- shiny::reactiveVal(NULL)
     baseline_derived <- shiny::reactiveVal(list())
     extended_derived <- shiny::reactiveVal(list())
+    only_drops <- shiny::reactiveVal(FALSE)
     derived_sd_val <- shiny::reactiveVal(NULL)
     status <- shiny::reactiveVal(
       "Attach predictor measurements, then ask chat to prepare a regression or preview the starting priors."
@@ -440,6 +451,7 @@ regression_server <- function(
         predictor_preview(NULL)
         baseline_derived(list())
         extended_derived(list())
+        only_drops(FALSE)
         derived_sd_val(NULL)
         initialized <<- FALSE
       },
@@ -471,6 +483,7 @@ regression_server <- function(
             list()
           }
         )
+        only_drops(regression_only_drops(defaults$baseline, defaults$extended))
         derived_sd_val(defaults$derived_sd)
         initialized <<- TRUE
       }
@@ -660,6 +673,21 @@ regression_server <- function(
         )
       )
     })
+    output$drop_control <- shiny::renderUI({
+      if (!length(baseline_derived())) {
+        return(NULL)
+      }
+      shiny::checkboxInput(
+        session$ns("only_drops"),
+        "Compare with the baseline minus its derived features",
+        value = shiny::isolate(only_drops())
+      )
+    })
+    shiny::observeEvent(
+      input$only_drops,
+      only_drops(isTRUE(input$only_drops)),
+      ignoreInit = TRUE
+    )
     output$derived_predictors_ui <- shiny::renderUI({
       d <- active_design()
       if (is.null(d)) {
@@ -794,7 +822,12 @@ regression_server <- function(
         derived = bd
       )
       left_out <- intersect(left_out, base_preds)
-      ext_model <- if (length(added_preds) || length(left_out) || length(ed)) {
+      ext_model <- if (
+        length(added_preds) ||
+          length(left_out) ||
+          length(ed) ||
+          (only_drops() && length(bd))
+      ) {
         list(
           predictors = union(setdiff(base_preds, left_out), added_preds),
           derived = ed
@@ -838,6 +871,8 @@ regression_server <- function(
       extended_derived(
         if (!is.null(v$extended)) v$extended$derived %||% list() else list()
       )
+      only_drops(regression_only_drops(v$baseline, v$extended))
+      shiny::updateCheckboxInput(session, "only_drops", value = only_drops())
       derived_sd_val(v$derived_sd)
       shiny::updateNumericInput(
         session,

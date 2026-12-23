@@ -405,6 +405,7 @@ replay_controls <- function(session, values) {
     `r-baseline` = none_is_null(controls$baseline),
     `r-added` = none_is_null(controls$added),
     `r-left_out` = none_is_null(controls$left_out),
+    `r-only_drops` = regression_only_drops(values$baseline, values$extended),
     `r-derived_sd` = values$derived_sd %||% NA_real_,
     `r-location` = values$location,
     `r-intercept_sd` = values$intercept_sd,
@@ -679,4 +680,86 @@ test_that("a focal predictor chosen for an earlier fit does not break the next p
     expect_s3_class(controller$result(), "suppose_regression")
     expect_no_error(output$`r-disagreement_plot`)
   })
+})
+
+test_that("a comparison that only drops a derived feature survives the drawer", {
+  skip_if_no_app()
+  skip_if_not_installed("ellmer")
+  f <- interacting_coating_fixture(36)
+  shiny::testServer(regression_drawer(f$record), {
+    session$setInputs(`r-design_id` = f$design$id)
+    draft(draft_regression_values(
+      f$record,
+      controller$form_state(),
+      baseline = list(
+        predictors = "temperature",
+        derived = list(list(
+          kind = "quadratic",
+          predictors = "temperature",
+          rationale = "Thermal peak"
+        ))
+      ),
+      extended = list(predictors = "temperature"),
+      location = 55
+    ))
+    session$flushReact()
+    drafted <- controller$prior()$values
+    replay_controls(session, drafted)
+    expect_identical(
+      controller$form_state()$version,
+      regression_form_version(drafted)
+    )
+    session$setInputs(`r-independent` = TRUE, `r-fit` = 1)
+    fitted <- controller$result()$spec$models
+    expect_length(fitted, 2L)
+    expect_identical(fitted[[2]]$model_terms, "temperature")
+  })
+})
+
+test_that("a person chooses whether to compare with a plainer model", {
+  skip_if_no_app()
+  f <- interacting_coating_fixture(36)
+  shiny::testServer(regression_drawer(f$record), {
+    extended <- function() controller$form_state()$values$extended
+    session$setInputs(
+      `r-design_id` = f$design$id,
+      `r-baseline` = "temperature"
+    )
+    expect_null(output$`r-drop_control`)
+    session$setInputs(
+      `r-derived_target` = "baseline",
+      `r-derived_kind` = "quadratic",
+      `r-derived_x` = "temperature",
+      `r-derived_rationale` = "Thermal peak",
+      `r-add_derived` = 1
+    )
+    expect_match(as.character(output$`r-drop_control`$html), "only_drops")
+    expect_null(extended())
+    session$setInputs(`r-only_drops` = TRUE)
+    expect_identical(extended()$predictors, "temperature")
+    expect_length(extended()$derived, 0L)
+    # With nothing left to drop, the choice no longer means anything.
+    session$setInputs(`r-clear_derived` = 1)
+    expect_null(extended())
+  })
+})
+
+test_that("a plot holds a predictor where its features can be computed", {
+  skip_if_not_installed("ggplot2")
+  f <- interacting_coating_fixture(36)
+  spec <- regression_prior(
+    f$record,
+    f$design$id,
+    regression_model(c("temperature", "duration")),
+    regression_model(
+      c("temperature", "duration"),
+      feature_log("duration", "Diminishing return")
+    ),
+    location = 55,
+    centers = c(duration = 0)
+  )
+  fit <- fit_regression(f$record, spec, independent = TRUE, reviewed = TRUE)
+  plot <- plot_regression(fit, "disagreement", focal = "temperature")
+  # The stated value must be the one used: the middle of 40 to 80 minutes.
+  expect_match(plot$labels$caption, "duration = 60 minutes", fixed = TRUE)
 })

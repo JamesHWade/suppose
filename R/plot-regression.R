@@ -44,14 +44,13 @@ regression_held_caption <- function(spec, held) {
     return(NULL)
   }
   parts <- vapply(
-    held,
+    names(held),
     function(nm) {
-      tr <- predictor_transform_for(spec$transforms, nm)
       sprintf(
         "%s = %s %s",
         nm,
-        format(tr$center, digits = 4, trim = TRUE),
-        tr$units
+        format(held[[nm]], digits = 4, trim = TRUE),
+        predictor_transform_for(spec$transforms, nm)$units
       )
     },
     character(1)
@@ -90,7 +89,8 @@ regression_search_caption <- function(x) {
 #' `1–5` predictors and derived features. In `"disagreement"` view, compares
 #' baseline and extended predictions across a feasible grid over 1 or 2 focal
 #' predictors while holding any remaining predictors in 3–5D models at their
-#' declared reference values and captioning those held-constant settings.
+#' declared reference values, or at the middle of their measured range when a
+#' derived feature cannot be computed there, and captioning those settings.
 #'
 #' @param x A result from [regression_prior()] or [fit_regression()].
 #' @param view One of `"prior"`, `"prediction"`, `"checks"`, `"residuals"`,
@@ -346,6 +346,21 @@ plot_regression <- function(
     }
     check_count(grid_n, "grid_n", 5, if (length(focal) == 2L) 22L else 100L)
     held <- setdiff(source_predictors, focal)
+    derived <- unlist(
+      lapply(regression_spec_models(spec), `[[`, "derived"),
+      recursive = FALSE
+    )
+    held <- stats::setNames(
+      lapply(held, function(nm) {
+        regression_reference_value(
+          spec,
+          derived,
+          nm,
+          x$predictor_values[[nm]]
+        )
+      }),
+      held
+    )
     held_note <- regression_held_caption(spec, held)
     grid_axes <- lapply(focal, function(nm) {
       limits <- range(x$predictor_values[[nm]])
@@ -357,9 +372,8 @@ plot_regression <- function(
     } else {
       expand.grid(grid_axes, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
     }
-    for (nm in held) {
-      tr <- predictor_transform_for(spec$transforms, nm)
-      grid_df[[nm]] <- tr$center
+    for (nm in names(held)) {
+      grid_df[[nm]] <- held[[nm]]
     }
     base_fields <- regression_fit_source_predictors(x$fits[[1]])
     ext_fields <- regression_fit_source_predictors(x$fits[[2]])

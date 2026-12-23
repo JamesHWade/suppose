@@ -39,5 +39,6 @@ Visualizes reviewed regression specifications and fitted results across
 \verb{1–5} predictors and derived features. In \code{"disagreement"} view, compares
 baseline and extended predictions across a feasible grid over 1 or 2 focal
 predictors while holding any remaining predictors in 3–5D models at their
-declared reference values and captioning those held-constant settings.
+declared reference values, or at the middle of their measured range when a
+derived feature cannot be computed there, and captioning those settings.
 }
