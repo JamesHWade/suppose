@@ -36,7 +36,7 @@
       predict_regression(r, data.frame(temperature = 150))
     Condition
       Error in `predict_regression()`:
-      ! Supply one to 500 cases with exactly the selected model's predictor columns.
+      ! Supply one to 500 cases with exactly the selected model's source predictor columns ("temperature" and "duration").
 
 # regression refuses assessment evidence, missing outcomes and repeated specimens
 

@@ -60,7 +60,7 @@ workbench_form_preview <- function(record, form, values) {
   fit <- if (form == "extension") {
     do.call(compare_extension, c(list(x = record), values))
   } else if (form == "regression") {
-    do.call(regression_prior, c(list(x = record), values))
+    regression_form_preview(record, values)
   } else if (form == "import") {
     measurement_form_preview(record, values)
   } else if (form == "design") {

@@ -70,7 +70,8 @@ test_that("chat stages one exact table with linked outcomes and predictors", {
   prior <- regression_prior(
     p$record,
     p$predictors$id,
-    c("temp", "time"),
+    baseline = regression_model("temp"),
+    extended = regression_model(c("temp", "time")),
     location = 100
   )
   fit <- fit_regression(
@@ -91,7 +92,7 @@ test_that("prior change previews expose excessive shrinkage and exclude observat
   spec <- regression_prior(
     p$record,
     p$predictors$id,
-    "temp",
+    baseline = regression_model("temp"),
     location = 100,
     effect_sd = 1,
     noise_sd = 10
@@ -105,7 +106,7 @@ test_that("prior change previews expose excessive shrinkage and exclude observat
   noisier <- regression_prior(
     p$record,
     p$predictors$id,
-    "temp",
+    baseline = regression_model("temp"),
     location = 100,
     effect_sd = 1,
     noise_sd = 50
@@ -114,7 +115,7 @@ test_that("prior change previews expose excessive shrinkage and exclude observat
   broader <- regression_prior(
     p$record,
     p$predictors$id,
-    "temp",
+    baseline = regression_model("temp"),
     location = 100,
     effect_sd = 10
   )

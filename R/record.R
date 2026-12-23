@@ -420,6 +420,8 @@ restore_record_types <- function(z) {
           "suppose_model_extension",
           "suppose_form_draft",
           "suppose_predictors",
+          "suppose_derived_feature",
+          "suppose_regression_model",
           "suppose_regression_spec",
           "suppose_regression",
           "suppose_regression_entry",
@@ -439,6 +441,13 @@ restore_record_types <- function(z) {
       suppose_judgment = c("observed", "issues"),
       suppose_analysis = "observation_ids",
       suppose_research_design = "recommended",
+      suppose_derived_feature = "predictors",
+      suppose_regression_model = c(
+        "predictors",
+        "source_predictors",
+        "model_terms"
+      ),
+      suppose_regression_spec = "source_predictors",
       suppose_regression_assessment = c(
         "evidence_ids",
         "issues",

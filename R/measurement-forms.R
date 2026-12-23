@@ -229,7 +229,7 @@ measurement_form_tools <- function(id, guard, state, receipt) {
     },
     paste(
       "Prepare one human-reviewed import of a CSV table pasted by the user.",
-      "Copy the CSV exactly (line-break normalization is allowed); map separate ID, outcome and up to two numeric predictors.",
+      "Copy the CSV exactly (line-break normalization is allowed); map separate ID, outcome and one to five numeric predictors.",
       "Supply predictor units in the same order. Outcomes are not predictors.",
       "Use stated provenance and exposure; keep unknown batch/specimen/time as unknown, never infer independence.",
       "A date without a time belongs in collection_note, not an invented UTC timestamp.",

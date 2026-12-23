@@ -11,7 +11,7 @@ regression_predictors(x, evidence_id, data, units, source, author)
 
 \item{evidence_id}{The exact retained observation attachment ID.}
 
-\item{data}{A data frame or CSV with \code{observation_id} and one or two finite
+\item{data}{A data frame or CSV with \code{observation_id} and one to five finite
 numeric predictor columns. Missing predictors are not silently dropped.}
 
 \item{units}{Named character vector of predictor units, matching the columns.}

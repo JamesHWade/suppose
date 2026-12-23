@@ -13,8 +13,20 @@ regression_form_defaults <- function(record) {
   if (length(previous)) {
     spec <- utils::tail(previous, 1)[[1]]$result$spec
     return(c(
-      list(design_id = d$id, predictors = spec$predictors),
-      spec$settings
+      list(
+        design_id = d$id,
+        predictors = unique(unlist(
+          lapply(regression_spec_models(spec), `[[`, "predictors"),
+          use.names = FALSE
+        ))
+      ),
+      spec$settings[c(
+        "location",
+        "intercept_sd",
+        "effect_sd",
+        "noise_sd",
+        "noise_shape"
+      )]
     ))
   }
   p <- utils::tail(record$revisions, 1)[[1]]$candidate
@@ -26,6 +38,28 @@ regression_form_defaults <- function(record) {
     effect_sd = if (is.null(p)) 5 else max(1, sqrt(mean(p$mean_sd^2))),
     noise_sd = if (is.null(p)) 5 else max(1, sqrt(mean(p$batch_sd^2))),
     noise_shape = 3
+  )
+}
+
+# The form holds a baseline predictor and optionally one to add, in that order.
+regression_form_preview <- function(record, values) {
+  predictors <- values$predictors
+  check_strings(predictors, "predictors")
+  if (!length(predictors) || length(predictors) > 2L) {
+    abort_suppose(
+      "Choose one baseline predictor and at most one to add for comparison."
+    )
+  }
+  do.call(
+    regression_prior,
+    c(
+      list(
+        x = record,
+        baseline = regression_model(predictors[1]),
+        extended = if (length(predictors) == 2L) regression_model(predictors)
+      ),
+      values[setdiff(names(values), "predictors")]
+    )
   )
 }
 

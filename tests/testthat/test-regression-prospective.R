@@ -3,10 +3,10 @@ test_that("joint Student-t predictions have correct simultaneous and contrast co
   entry <- research_regression(f$before, f$design$regression_id)
   fit <- regression_selected_fit(entry)
   p <- fit$posterior
-  design <- regression_model_matrix(
-    list(predictors = as.list(f$data[c("temperature", "duration")])),
-    entry$result$spec$transforms,
-    fit$terms[-1]
+  design <- regression_design_matrix(
+    f$data[c("temperature", "duration")],
+    entry$result$spec,
+    entry$choice
   )
   withr::local_seed(72)
   n <- 20000

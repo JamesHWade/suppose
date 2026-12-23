@@ -114,6 +114,8 @@ reference:
   contents:
   - regression_predictors
   - record_predictors
+  - regression_model
+  - derived_features
   - regression_prior
   - fit_regression
   - predict_regression

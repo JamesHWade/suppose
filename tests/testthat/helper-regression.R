@@ -58,10 +58,17 @@ regression_test_prior <- function(
   f,
   predictors = c("temperature", "duration")
 ) {
+  baseline <- regression_model(predictors[1])
+  extended <- if (length(predictors) >= 2L) {
+    regression_model(predictors)
+  } else {
+    NULL
+  }
   regression_prior(
     f$record,
     f$design$id,
-    predictors,
+    baseline = baseline,
+    extended = extended,
     location = 54,
     intercept_sd = 10,
     effect_sd = 20,

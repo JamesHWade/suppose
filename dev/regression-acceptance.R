@@ -29,7 +29,8 @@ write_record(
 extended_prior <- regression_prior(
   first,
   f$design$id,
-  c("temperature", "duration"),
+  baseline = regression_model("temperature"),
+  extended = regression_model(c("temperature", "duration")),
   location = 54,
   intercept_sd = 10,
   effect_sd = 20,

@@ -2,14 +2,15 @@ abort_suppose <- function(
   message,
   class = "input",
   ...,
-  call = rlang::caller_env()
+  call = rlang::caller_env(),
+  .envir = rlang::caller_env()
 ) {
   cli::cli_abort(
     message,
     class = c(paste0("suppose_", class), "suppose_error"),
     ...,
     call = call,
-    .envir = call
+    .envir = .envir
   )
 }
 check_text <- function(x, arg, optional = FALSE) {

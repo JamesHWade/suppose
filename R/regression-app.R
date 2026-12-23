@@ -9,7 +9,7 @@ regression_ui <- function(id) {
     shiny::tags$details(
       shiny::tags$summary("Attach predictor measurements"),
       shiny::tags$p(
-        "First retain outcomes under Measured observations for model updating. Upload predictor columns plus observation_id; IDs must match those outcomes exactly. Predictor measurements have their own source and units."
+        "First retain outcomes under Measured observations for model updating. Upload one to five numeric predictor columns plus observation_id; IDs must match those outcomes exactly. Predictor measurements have their own source and units."
       ),
       shiny::uiOutput(ns("evidence_selection")),
       shiny::fileInput(
@@ -88,6 +88,7 @@ regression_ui <- function(id) {
 }
 
 regression_prior_details <- function(spec) {
+  models <- regression_spec_models(spec)
   shiny::tagList(
     shiny::tags$h4("New regression assumptions to review"),
     shiny::tags$p(sprintf(
@@ -100,23 +101,31 @@ regression_prior_details <- function(spec) {
       spec$units,
       spec$settings$noise_shape
     )),
-    shiny::tags$ul(lapply(spec$transforms, function(t) {
-      shiny::tags$li(sprintf(
-        "%s: reference %.3g %s; meaningful change %.3g %s.",
-        t$name,
-        t$center,
-        t$units,
-        t$scale,
-        t$units
-      ))
-    })),
+    shiny::tags$ul(lapply(
+      source_predictor_transforms(spec$transforms),
+      function(t) {
+        shiny::tags$li(sprintf(
+          "%s: reference %.3g %s; meaningful change %.3g %s.",
+          t$name,
+          t$center,
+          t$units,
+          t$scale,
+          t$units
+        ))
+      }
+    )),
     if (length(spec$prior_changes)) {
       shiny::tagList(
         shiny::tags$h4("What these priors imply about change"),
         shiny::tags$ul(lapply(spec$prior_changes, function(d) {
           shiny::tags$li(sprintf(
-            "%s, %.3g to %.3g %s: central 90%% prior interval for the mean change is %.3g to %.3g %s.",
+            "%s%s, %.3g to %.3g %s: central 90%% prior interval for the mean change is %.3g to %.3g %s.",
             d$predictor,
+            if (is.null(d$conditioning)) {
+              ""
+            } else {
+              paste0(" [at ", d$conditioning, "]")
+            },
             d$from,
             d$to,
             d$predictor_units,
@@ -132,9 +141,9 @@ regression_prior_details <- function(spec) {
     },
     shiny::tags$p(paste(
       "Baseline:",
-      spec$predictors[1],
-      if (length(spec$predictors) == 2L) {
-        paste("; extended model adds", spec$predictors[2])
+      paste(models[[1]]$model_terms, collapse = " + "),
+      if (length(models) == 2L) {
+        paste("; extended:", paste(models[[2]]$model_terms, collapse = " + "))
       } else {
         ""
       }

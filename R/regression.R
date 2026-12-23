@@ -5,34 +5,49 @@
 #' `beta | variance ~ normal(mean, variance * V)`. Its rate is
 #' `(noise_shape - 1) * noise_sd^2`, so `noise_sd` is the square root of the
 #' expected variance, not the mean noise SD. Marginal coefficient SDs are
-#' `intercept_sd` and `effect_sd`. Coefficients share the uncertain variance:
+#' `intercept_sd`, `effect_sd` for linear predictors, and `derived_sd` for
+#' reviewed **Derived features**. Coefficients share the uncertain variance:
 #' conditional independence does not imply marginal independence.
 #'
 #' This is a new model specification, not an automatic conversion of earlier
 #' elicited priors or retained extensions. Defaults are suggestions for review.
-#' With two predictors, the first defines the baseline; the second is added.
-#' Both use the same measurements, prior for shared parameters, and transforms.
+#' Pass symmetric [regression_model()] specifications for `baseline` and
+#' optionally `extended` to support single-model fits, nested derived
+#' extensions (with identical priors on shared parameters), and non-nested
+#' transform alternatives (with explicit disclosure of changed parameter
+#' meanings).
+#'
 #' @param x A record.
 #' @param design_id Retained predictor dataset ID.
-#' @param predictors One or two predictor names, in baseline/extension order.
+#' @param baseline A [regression_model()] specifying the baseline model.
+#' @param extended Optional [regression_model()] specifying a second model to
+#'   compare on identical observations.
 #' @param location Prior mean of the outcome at the predictor reference values.
 #' @param intercept_sd,effect_sd Positive marginal prior coefficient SDs, in
 #'   outcome units and outcome units per meaningful predictor change.
+#' @param derived_sd Optional positive marginal prior coefficient SD for
+#'   derived features (in outcome units per meaningful change). Defaults
+#'   conservatively to `effect_sd / 2`, clearly labeled as a starting
+#'   suggestion.
 #' @param noise_sd Positive prior root expected measurement variance.
 #' @param noise_shape Inverse-gamma shape, greater than 2; default 3.
-#' @param centers,scales Optional named numeric vectors for all selected
-#'   predictors. Defaults use predictor midranges and half-ranges only, without
-#'   looking at outcomes. These are recorded reference values, not learned effects.
-#' @return A sealed specification with prior predictive intervals at all retained
-#'   predictor rows for review before [fit_regression()].
+#' @param centers,scales Optional named numeric vectors for any subset of the
+#'   selected source predictors. Defaults use predictor midranges and
+#'   half-ranges only, without looking at outcomes. These are recorded
+#'   reference values, not learned effects.
+#' @return A sealed `suppose_regression_spec` with frozen predictor-only
+#'   transforms, prior predictive intervals, and marginal or conditional prior
+#'   changes for review before [fit_regression()].
 #' @export
 regression_prior <- function(
   x,
   design_id,
-  predictors,
+  baseline,
+  extended = NULL,
   location = 0,
   intercept_sd = 10,
   effect_sd = 5,
+  derived_sd = NULL,
   noise_sd = 5,
   noise_shape = 3,
   centers = NULL,
@@ -40,61 +55,122 @@ regression_prior <- function(
 ) {
   validate_record(x)
   d <- regression_dataset(x, design_id)
-  check_strings(predictors, "predictors")
-  if (
-    !length(predictors) ||
-      length(predictors) > 2L ||
-      anyDuplicated(predictors) ||
-      !all(predictors %in% names(d$predictors))
-  ) {
+  baseline <- check_regression_model(baseline, "baseline")
+  if (!is.null(extended)) {
+    extended <- check_regression_model(extended, "extended")
+  }
+  raw_models <- list(baseline = baseline)
+  if (!is.null(extended)) {
+    raw_models$extended <- extended
+  }
+  source_predictors <- unique(unlist(
+    lapply(raw_models, `[[`, "source_predictors"),
+    use.names = FALSE
+  ))
+  missing_predictors <- setdiff(source_predictors, names(d$predictors))
+  if (length(missing_predictors)) {
     abort_suppose(
-      "Choose one baseline predictor and optionally one different added predictor."
+      "Selected predictor{?s} not found in this dataset: {.val {missing_predictors}}.",
+      "reference"
+    )
+  }
+  if (length(source_predictors) > 5L) {
+    abort_suppose(
+      "Regression supports at most 5 measured source predictors across models (found {length(source_predictors)}).",
+      "design"
     )
   }
   check_number(location, "location")
   for (name in c("intercept_sd", "effect_sd", "noise_sd")) {
     check_number(get(name), name, 0)
-    if (get(name) == 0) abort_suppose("Prior scales must be positive.")
+    if (get(name) == 0) {
+      abort_suppose("Prior scales must be positive.")
+    }
+  }
+  derived_sd_suggested <- is.null(derived_sd)
+  if (derived_sd_suggested) {
+    derived_sd <- effect_sd / 2
+  } else {
+    check_number(derived_sd, "derived_sd", 0)
+    if (derived_sd == 0) {
+      abort_suppose("Prior scales must be positive.")
+    }
   }
   check_number(noise_shape, "noise_shape", 2)
   if (noise_shape == 2) {
     abort_suppose("Use a variance prior shape greater than 2.")
   }
-  for (name in c("centers", "scales")) {
-    v <- get(name)
-    if (
-      !is.null(v) &&
-        (!is.numeric(v) ||
-          !all(is.finite(v)) ||
-          is.null(names(v)) ||
-          anyDuplicated(names(v)) ||
-          !setequal(names(v), predictors))
-    ) {
+  n_obs <- length(d$y)
+  for (label in names(raw_models)) {
+    m <- raw_models[[label]]
+    p <- 1L + length(m$model_terms)
+    min_n <- max(6L, p + 3L)
+    if (n_obs < min_n) {
       abort_suppose(
-        "Name one finite {.arg {name}} value for every selected predictor."
+        "Model {.val {label}} has {p} parameters (including intercept) and requires at least {min_n} complete observations (found {n_obs}).",
+        "design"
       )
     }
   }
-  if (!is.null(scales) && any(scales <= 0)) {
-    abort_suppose("Predictor scales must be positive.")
-  }
-  transforms <- lapply(predictors, function(name) {
-    limits <- range(d$predictors[[name]])
-    list(
-      name = name,
-      units = d$design$units[[name]],
-      center = if (is.null(centers)) mean(limits) else unname(centers[[name]]),
-      scale = if (is.null(scales)) diff(limits) / 2 else unname(scales[[name]])
+  predictor_transforms <- freeze_predictor_transforms(
+    d,
+    source_predictors,
+    centers = centers,
+    scales = scales
+  )
+  frozen_models <- lapply(names(raw_models), function(label) {
+    m <- raw_models[[label]]
+    frozen_derived <- lapply(m$derived, function(feat) {
+      freeze_derived_feature(feat, d, predictor_transforms)
+    })
+    structure(
+      list(
+        type = "suppose_regression_model",
+        label = label,
+        predictors = unname(m$predictors),
+        derived = frozen_derived,
+        source_predictors = unname(m$source_predictors),
+        model_terms = unname(m$model_terms)
+      ),
+      class = c("suppose_regression_model", "list")
     )
   })
-  priors <- lapply(seq_along(predictors), function(k) {
+  comparison_type <- regression_comparison_type(frozen_models)
+  all_derived <- unlist(
+    lapply(frozen_models, `[[`, "derived"),
+    recursive = FALSE
+  )
+  derived_transforms <- if (length(all_derived)) {
+    sigs <- vapply(all_derived, frozen_feature_signature, character(1))
+    unname(all_derived[!duplicated(sigs)])
+  } else {
+    list()
+  }
+  transforms <- list(
+    predictors = predictor_transforms,
+    derived = derived_transforms
+  )
+  priors <- lapply(frozen_models, function(m) {
+    sds <- c(
+      intercept_sd,
+      rep(effect_sd, length(m$predictors)),
+      rep(derived_sd, length(m$derived))
+    )
+    term_kinds <- c(
+      "intercept",
+      rep("predictor", length(m$predictors)),
+      vapply(m$derived, `[[`, character(1), "kind")
+    )
     list(
-      mean = c(location, rep(0, k)),
-      v_diagonal = (c(intercept_sd, rep(effect_sd, k)) / noise_sd)^2,
+      mean = c(location, rep(0, length(m$model_terms))),
+      v_diagonal = (sds / noise_sd)^2,
       shape = noise_shape,
       rate = (noise_shape - 1) * noise_sd^2,
-      terms = c("intercept", predictors[seq_len(k)]),
-      label = if (k == 1L) "baseline" else "extended"
+      terms = c("intercept", m$model_terms),
+      model_terms = m$model_terms,
+      source_predictors = m$source_predictors,
+      term_kinds = term_kinds,
+      label = m$label
     )
   })
   for (prior in priors) {
@@ -109,6 +185,36 @@ regression_prior <- function(
       )
     }
   }
+  has_derived <- length(derived_transforms) > 0L
+  assumptions <- c(
+    if (has_derived) {
+      "Independent normal observations with one unknown common measurement variance; no clusters, time dependence, or measurement error in predictors."
+    } else {
+      "Independent normal observations with one unknown common measurement variance; no clusters, time dependence, interactions or measurement error in predictors."
+    },
+    "Normal coefficient priors conditional on the same inverse-gamma variance; coefficients are marginally dependent through that variance.",
+    "A new prior specification: earlier fixed-noise models and additive-extension judgments are not automatically carried into this regression.",
+    "Predictor transformations and derived-feature constants are fixed from predictor values or supplied settings, never from outcomes.",
+    if (identical(comparison_type, "nested")) {
+      "Nested comparison: shared parameter priors and frozen transforms remain identical between baseline and extended models."
+    } else if (identical(comparison_type, "non_nested")) {
+      "Non-nested model comparison: baseline and extended models do not share all terms or transforms, so parameter meanings (including the intercept and shared slopes) can differ across models."
+    },
+    if (has_derived) {
+      "Derived features are deterministic modeling choices computed from recorded predictors, not new observations or discovered mechanisms."
+    },
+    if (has_derived && derived_sd_suggested) {
+      sprintf(
+        "Derived-feature prior SD defaulted conservatively to %.4g (half of effect_sd) as a starting suggestion; review conditional prior changes before fitting.",
+        derived_sd
+      )
+    },
+    unlist(
+      lapply(derived_transforms, function(f) f$assumption),
+      use.names = FALSE
+    ),
+    "These defaults are starting suggestions, not attributed beliefs. Prior and posterior predictions are model consequences, not empirical validation."
+  )
   spec <- list(
     record_id = x$record_id,
     basis_id = proposal_basis_id(x),
@@ -119,33 +225,30 @@ regression_prior <- function(
     units = d$evidence$data$target_units,
     predictor_units = d$design$units,
     observation_ids = d$ids,
-    predictors = predictors,
+    source_predictors = source_predictors,
+    models = frozen_models,
+    comparison_type = comparison_type,
     transforms = transforms,
     settings = list(
       location = location,
       intercept_sd = intercept_sd,
       effect_sd = effect_sd,
+      derived_sd = derived_sd,
+      derived_sd_suggested = derived_sd_suggested,
       noise_sd = noise_sd,
       noise_shape = noise_shape
     ),
     priors = priors,
-    assumptions = c(
-      "Independent normal observations with one unknown common measurement variance; no clusters, time dependence, interactions or measurement error in predictors.",
-      "Normal coefficient priors conditional on the same inverse-gamma variance; coefficients are marginally dependent through that variance.",
-      "A new prior specification: earlier fixed-noise models and additive-extension judgments are not automatically carried into this regression.",
-      "Predictor transformations are fixed from their values or supplied settings, never from outcomes. Shared parameter priors remain identical when adding a predictor.",
-      "These defaults are starting suggestions, not attributed beliefs. Prior and posterior predictions are model consequences, not empirical validation."
-    ),
+    assumptions = unname(assumptions),
     created_at = now_utc()
   )
   spec$prior_predictions <- lapply(priors, function(prior) {
-    design <- regression_model_matrix(d, transforms, prior$terms[-1])
     regression_predict_rows(
       prior$mean,
       diag(prior$v_diagonal),
       prior$shape,
       prior$rate,
-      design,
+      regression_design_matrix(d$predictors, spec, prior$label),
       d$ids
     )
   })
@@ -153,45 +256,169 @@ regression_prior <- function(
   seal(spec, "suppose_regression_spec")
 }
 
+regression_reference_row <- function(spec, model) {
+  out <- list()
+  for (name in model$source_predictors) {
+    tr <- predictor_transform_for(spec$transforms, name)
+    # If this predictor appears only in a log feature, use its frozen ref as reference.
+    log_feats <- Filter(
+      function(f) identical(f$kind, "log") && identical(f$predictors[1], name),
+      model$derived
+    )
+    if (!name %in% model$predictors && length(log_feats) == 1L) {
+      out[[name]] <- log_feats[[1]]$ref
+    } else {
+      out[[name]] <- tr$center
+    }
+  }
+  out
+}
+
+# Nested models share their priors, so the last model shows them all. Models that
+# are not nested each imply their own changes, and each needs review.
 regression_prior_changes <- function(spec, predictors) {
-  prior <- utils::tail(spec$priors, 1)[[1]]
-  lapply(seq_along(spec$transforms), function(i) {
-    t <- spec$transforms[[i]]
-    limits <- range(predictors[[t$name]])
-    contrast <- diff(limits) / t$scale
-    location <- contrast * prior$mean[i + 1L]
-    scale <- abs(contrast) *
-      sqrt(prior$rate / prior$shape * prior$v_diagonal[i + 1L])
+  shown <- if (identical(spec$comparison_type, "non_nested")) {
+    seq_along(spec$models)
+  } else {
+    length(spec$models)
+  }
+  unlist(
+    lapply(shown, function(k) {
+      regression_model_prior_changes(
+        spec,
+        spec$models[[k]],
+        spec$priors[[k]],
+        predictors
+      )
+    }),
+    recursive = FALSE
+  )
+}
+
+regression_model_prior_changes <- function(spec, model, prior, predictors) {
+  ref_row <- regression_reference_row(spec, model)
+  evaluate_change <- function(
+    name,
+    from,
+    to,
+    overrides = list(),
+    conditioning = NULL,
+    interpretation = NULL
+  ) {
+    tr <- predictor_transform_for(spec$transforms, name)
+    row_from <- ref_row
+    row_to <- ref_row
+    for (nm in names(overrides)) {
+      row_from[[nm]] <- overrides[[nm]]
+      row_to[[nm]] <- overrides[[nm]]
+    }
+    row_from[[name]] <- from
+    row_to[[name]] <- to
+    pair <- stats::setNames(
+      lapply(model$source_predictors, function(nm) {
+        c(row_from[[nm]], row_to[[nm]])
+      }),
+      model$source_predictors
+    )
+    design <- regression_design_matrix(pair, spec, model$label)
+    contrast <- drop(design[2, ] - design[1, ])
+    location <- sum(contrast * prior$mean)
+    scale <- sqrt(max(
+      0,
+      sum(contrast^2 * prior$v_diagonal) * prior$rate / prior$shape
+    ))
     interval <- location +
       stats::qt(c(0.05, 0.95), df = 2 * prior$shape) * scale
     list(
-      predictor = t$name,
-      from = limits[1],
-      to = limits[2],
-      predictor_units = t$units,
+      model = model$label,
+      predictor = name,
+      from = from,
+      to = to,
+      predictor_units = tr$units,
+      conditioning = conditioning,
       mean = location,
       lower = interval[1],
       upper = interval[2],
       units = spec$units,
       probability = 0.9,
-      interpretation = "Prior change in the population mean, holding other predictors fixed. Excludes new-measurement noise; not a causal effect or a guarantee of joint predictor support."
-    )
-  })
-}
-
-regression_model_matrix <- function(d, transforms, predictors) {
-  columns <- lapply(predictors, function(name) {
-    transform <- Filter(function(t) identical(t$name, name), transforms)[[1]]
-    (d$predictors[[name]] - transform$center) / transform$scale
-  })
-  result <- cbind(1, do.call(cbind, columns))
-  if (!all(is.finite(result))) {
-    abort_suppose(
-      "Predictor transformation exceeds the numerical range.",
-      "computation"
+      interpretation = interpretation %||%
+        "Prior change in the population mean, holding other predictors fixed. Excludes new-measurement noise; not a causal effect or a guarantee of joint predictor support."
     )
   }
-  result
+  changes <- list()
+  for (name in model$source_predictors) {
+    limits <- unname(range(predictors[[name]]))
+    midpoint <- mean(limits)
+    has_quad <- any(vapply(
+      model$derived,
+      function(f) {
+        identical(f$kind, "quadratic") && identical(f$predictors[1], name)
+      },
+      logical(1)
+    ))
+    partners <- unique(unlist(lapply(
+      Filter(
+        function(f) identical(f$kind, "interaction") && name %in% f$predictors,
+        model$derived
+      ),
+      function(f) setdiff(f$predictors, name)
+    )))
+    if (!has_quad && !length(partners)) {
+      changes[[length(changes) + 1L]] <- evaluate_change(
+        name,
+        limits[1],
+        limits[2]
+      )
+      next
+    }
+    if (has_quad) {
+      changes[[length(changes) + 1L]] <- evaluate_change(
+        name,
+        limits[1],
+        midpoint,
+        conditioning = "lower half of observed range (curvature active)",
+        interpretation = "Conditional prior change across the lower half of the predictor range with quadratic curvature included. Excludes new-measurement noise."
+      )
+      changes[[length(changes) + 1L]] <- evaluate_change(
+        name,
+        midpoint,
+        limits[2],
+        conditioning = "upper half of observed range (curvature active)",
+        interpretation = "Conditional prior change across the upper half of the predictor range with quadratic curvature included. Excludes new-measurement noise."
+      )
+    }
+    for (partner in partners) {
+      p_tr <- predictor_transform_for(spec$transforms, partner)
+      p_limits <- unname(range(predictors[[partner]]))
+      changes[[length(changes) + 1L]] <- evaluate_change(
+        name,
+        limits[1],
+        limits[2],
+        overrides = stats::setNames(list(p_limits[1]), partner),
+        conditioning = sprintf(
+          "%s = %s %s (low)",
+          partner,
+          format(p_limits[1], digits = 4, trim = TRUE),
+          p_tr$units
+        ),
+        interpretation = "Conditional prior slope across the predictor range when the interacting partner is at its low observed value. Excludes new-measurement noise."
+      )
+      changes[[length(changes) + 1L]] <- evaluate_change(
+        name,
+        limits[1],
+        limits[2],
+        overrides = stats::setNames(list(p_limits[2]), partner),
+        conditioning = sprintf(
+          "%s = %s %s (high)",
+          partner,
+          format(p_limits[2], digits = 4, trim = TRUE),
+          p_tr$units
+        ),
+        interpretation = "Conditional prior slope across the predictor range when the interacting partner is at its high observed value. Excludes new-measurement noise."
+      )
+    }
+  }
+  changes
 }
 
 regression_posterior <- function(design, y, prior) {
@@ -254,7 +481,9 @@ regression_predict_rows <- function(mean, v, shape, rate, design, ids) {
 #' Posterior parameters and leave-one-out predictions use exact conjugate
 #' calculations. Posterior predictive checks draw the shared variance and joint
 #' coefficient vector, then replicate all outcomes together. No MCMC is used.
-#' Leave-one-out fits hold priors and transformations fixed in every fold.
+#' Leave-one-out fits hold priors and predictor transformations fixed in every
+#' fold.
+#'
 #' @param x A record.
 #' @param spec A result from [regression_prior()].
 #' @param independent Explicit assertion of independent measurement units.
@@ -262,8 +491,9 @@ regression_predict_rows <- function(mean, v, shape, rate, design, ids) {
 #' @param reviewed Explicit confirmation of reviewing the new prior assumptions.
 #' @param draws Number of joint posterior predictive replicates (200 to 5000).
 #' @param seed Reproducible predictive-check seed; does not alter the caller RNG.
-#' @return A sealed result with exact fits, predictive checks and optional paired
-#'   leave-one-out comparison. No result is retained automatically.
+#' @return A sealed `suppose_regression` with exact fits, predictive checks,
+#'   and optional paired leave-one-out comparison. No result is retained
+#'   automatically.
 #' @export
 fit_regression <- function(
   x,
@@ -303,10 +533,19 @@ fit_regression <- function(
   }
   fits <- lapply(seq_along(spec$priors), function(k) {
     prior <- spec$priors[[k]]
-    design <- regression_model_matrix(d, spec$transforms, prior$terms[-1])
-    if (qr(design)$rank < ncol(design)) {
+    model <- spec$models[[k]]
+    design <- regression_design_matrix(d$predictors, spec, prior$label)
+    p <- ncol(design)
+    min_n <- max(6L, p + 3L)
+    if (length(d$y) < min_n) {
       abort_suppose(
-        "Selected predictors are collinear; review the model before fitting.",
+        "Model {.val {prior$label}} has {p} parameters and requires at least {min_n} complete observations (found {length(d$y)}).",
+        "design"
+      )
+    }
+    if (qr(design)$rank < p) {
+      abort_suppose(
+        "Selected terms for {.val {prior$label}} are collinear; review the model before fitting.",
         "design"
       )
     }
@@ -320,7 +559,14 @@ fit_regression <- function(
       d$ids
     )
     loo <- lapply(seq_along(d$y), function(i) {
-      fold <- regression_posterior(design[-i, , drop = FALSE], d$y[-i], prior)
+      fold_design <- design[-i, , drop = FALSE]
+      if (qr(fold_design)$rank < p) {
+        abort_suppose(
+          "Leaving out observation {.val {d$ids[i]}} makes the {.val {prior$label}} design matrix rank-deficient; review leverage or simplify the model before fitting.",
+          "design"
+        )
+      }
+      fold <- regression_posterior(fold_design, d$y[-i], prior)
       pred <- regression_predict_rows(
         fold$mean,
         fold$v,
@@ -349,6 +595,7 @@ fit_regression <- function(
       scale <- sqrt(post$v[i, i] * post$rate / post$shape)
       list(
         term = prior$terms[i],
+        kind = prior$term_kinds[i],
         mean = post$mean[i],
         lower = post$mean[i] - q * scale,
         upper = post$mean[i] + q * scale
@@ -356,6 +603,9 @@ fit_regression <- function(
     })
     list(
       label = prior$label,
+      source_predictors = model$source_predictors,
+      model_terms = model$model_terms,
+      derived = model$derived,
       terms = prior$terms,
       posterior = list(
         mean = post$mean,
@@ -381,10 +631,11 @@ fit_regression <- function(
     difference <- vapply(fits[[2]]$loo, `[[`, numeric(1), "log_score") -
       vapply(fits[[1]]$loo, `[[`, numeric(1), "log_score")
     comparison <- list(
+      comparison_type = spec$comparison_type,
       extended_minus_baseline = sum(difference),
       paired_se = sqrt(length(difference) * stats::var(difference)),
       pointwise = as.list(stats::setNames(difference, d$ids)),
-      interpretation = "Positive values favor the extended model for leave-one-out prediction of exchangeable observations. The paired standard error is approximate, especially with small samples or influential points. It is not a posterior model probability, an independent prospective test or protection against repeated model-search selection bias."
+      interpretation = "Positive values favor the extended model for leave-one-out prediction of exchangeable observations. The paired standard error is approximate, especially with small samples or influential points. An improved LOO score is not a discovered mechanism, a posterior model probability, an independent prospective test, or protection against repeated model-search selection bias."
     )
   }
   seal(
@@ -398,7 +649,7 @@ fit_regression <- function(
       reviewed = TRUE,
       draws = draws,
       seed = seed,
-      method = "normal-inverse-gamma-regression-v1",
+      method = "normal-inverse-gamma-regression-v2",
       created_at = now_utc()
     ),
     "suppose_regression"
@@ -564,11 +815,14 @@ regression_inventory <- function(x) {
   lapply(x$regressions, function(e) {
     list(
       id = e$id,
+      evidence_id = e$result$spec$evidence_id,
       choice = e$choice,
       reason = e$reason,
       author = e$author,
       independent_units_confirmed = e$result$independent,
       revision = e$result$spec$revision,
+      source_predictors = regression_spec_source_predictors(e$result$spec),
+      comparison_type = e$result$spec$comparison_type,
       assumptions = e$result$spec$assumptions,
       settings = e$result$spec$settings,
       transforms = e$result$spec$transforms,
@@ -576,6 +830,9 @@ regression_inventory <- function(x) {
       fits = lapply(e$result$fits, function(f) {
         list(
           label = f$label,
+          source_predictors = regression_fit_source_predictors(f),
+          model_terms = f$model_terms %||% f$terms[-1],
+          derived = f$derived %||% list(),
           terms = f$terms,
           coefficients = f$coefficients,
           noise = f$noise,
@@ -592,16 +849,21 @@ regression_inventory <- function(x) {
 
 #' Predict new cases with a fitted regression
 #'
-#' Uses the fitted prior transformations without recalibration. Intervals are
-#' marginal central 90% intervals for uncertain means and single future outcomes;
-#' they are not simultaneous intervals or a frozen prospective test.
+#' Accepts original measured `source_predictors` in original units and applies
+#' the fitted frozen transformations without recalibration. Domain restrictions
+#' for any derived features (for example `x > 0` for log or reciprocal, `x >= 0`
+#' for sqrt, or `T_K > 0` for Arrhenius) are validated early. Intervals are
+#' marginal central 90% intervals for uncertain means and single future
+#' outcomes; they are not simultaneous intervals or a frozen prospective test.
+#'
 #' @param x A result from [fit_regression()].
-#' @param data Data frame containing exactly the selected model's numeric
-#'   predictor columns, in their original units; one to 500 cases.
+#' @param data Data frame containing exactly the selected model's original
+#'   measured `source_predictors` in their original units; one to 500 cases.
 #' @param model Fitted model label; defaults to the last fitted model.
-#' @return A list with fit/model references, units, predictive rows and flags for
-#'   values outside the observed predictor ranges. No outcomes are observed or
-#'   assessments recorded by this function.
+#' @return A list with fit/model references, source predictors, model terms,
+#'   units, predictive rows, and per-predictor flags for values outside the
+#'   observed predictor ranges. No outcomes are observed or assessments
+#'   recorded by this function.
 #' @export
 predict_regression <- function(
   x,
@@ -615,7 +877,7 @@ predict_regression <- function(
     abort_suppose("Select a fitted model label.")
   }
   f <- fits[[1]]
-  fields <- f$terms[-1]
+  fields <- regression_fit_source_predictors(f)
   if (
     !is.data.frame(data) ||
       nrow(data) < 1L ||
@@ -624,7 +886,7 @@ predict_regression <- function(
       !setequal(names(data), fields)
   ) {
     abort_suppose(
-      "Supply one to 500 cases with exactly the selected model's predictor columns."
+      "Supply one to 500 cases with exactly the selected model's source predictor columns ({.val {fields}})."
     )
   }
   for (field in fields) {
@@ -634,11 +896,7 @@ predict_regression <- function(
       )
     }
   }
-  design <- regression_model_matrix(
-    list(predictors = as.list(data)),
-    x$spec$transforms,
-    fields
-  )
+  design <- regression_design_matrix(data, x$spec, model)
   p <- f$posterior
   rows <- regression_predict_rows(
     p$mean,
@@ -649,19 +907,23 @@ predict_regression <- function(
     paste0("case", seq_len(nrow(data)))
   )
   for (i in seq_along(rows)) {
-    rows[[i]]$outside_observed_range <- any(vapply(
+    outside_flags <- vapply(
       fields,
       function(field) {
         limits <- range(x$predictor_values[[field]])
         data[[field]][i] < limits[1] || data[[field]][i] > limits[2]
       },
       logical(1)
-    ))
+    )
+    rows[[i]]$outside_observed_range <- any(outside_flags)
+    rows[[i]]$outside_predictors <- unname(fields[outside_flags])
     rows[[i]]$predictors <- as.list(data[i, fields, drop = FALSE])
   }
   list(
     fit_id = x$id,
     model = model,
+    source_predictors = fields,
+    model_terms = f$model_terms %||% f$terms[-1],
     units = x$spec$units,
     rows = rows,
     interpretation = "Marginal model predictions under the recorded assumptions. Outside-range flags do not certify interpolation support, causal meaning or prospective validation."

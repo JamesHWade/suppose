@@ -1,5 +1,13 @@
 # suppose (development version)
 
+* `regression_prior()` now takes a `baseline` model and an optional `extended` model, each built with `regression_model()`, instead of one ordered set of predictors. A model can use one to five measured predictors and up to eight terms.
+
+* Regressions can include reviewed derived features: `feature_interaction()`, `feature_quadratic()`, `feature_log()`, `feature_sqrt()`, `feature_reciprocal()` and `feature_arrhenius()`. Each needs a scientific rationale. Their constants come from predictor values and never from outcomes, and `predict_regression()` still takes the original columns in the original units.
+
+* `regression_prior()` reports what the priors imply at low and high values of an interacting predictor, and in each half of a curved predictor's range. When two models are not nested, it reports both.
+
+* Regressions saved by earlier versions still open, predict, and continue in the workbench.
+
 * The conversation workbench now requires Deputy 0.0.0.9002 or later, declared in DESCRIPTION. Suppose no longer checks at run time which Deputy functions exist, and an `agent_factory` used with an older Deputy stops with a message naming the version it needs.
 
 * `record_analysis()` accepts a Deputy execution record with fields beyond those its version 1 format defines, and stores only the version 1 fields, so every retained analysis keeps the same shape. Before, any field Deputy added to that format would have made every analysis fail to record. A record missing a version 1 field, or with another schema version, is still refused; the error now names the missing fields.

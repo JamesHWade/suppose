@@ -3,10 +3,10 @@ test_that("powered posteriors match the original fit and the full joint log dens
   e <- research_regression(f$record, f$regression_id)
   fit <- regression_selected_fit(e)
   prior <- tail(e$result$spec$priors, 1)[[1]]
-  design <- regression_model_matrix(
-    list(predictors = e$result$predictor_values),
-    e$result$spec$transforms,
-    fit$terms[-1]
+  design <- regression_design_matrix(
+    e$result$predictor_values,
+    e$result$spec,
+    e$choice
   )
   y <- as.numeric(unlist(e$result$observed))
   original <- regression_power_posterior(design, y, prior, 1, 1)
@@ -112,7 +112,8 @@ test_that("a small prior-sensitive case changes rankings while an informed case 
   spec <- regression_prior(
     small$record,
     small$design$id,
-    c("temperature", "duration"),
+    baseline = regression_model("temperature"),
+    extended = regression_model(c("temperature", "duration")),
     location = 54,
     intercept_sd = 10,
     effect_sd = 3,

@@ -44,7 +44,7 @@ of a claim.
 | Check a future cohort | Frozen normal interval for the fixed-noise model, or joint Student-t region / sample-mean contrast for regression | Complete designated cohort; exact IDs, settings, timing and protocol |
 | Inspect sensitivity | Exact one-at-a-time prior or likelihood power scaling | Fixed-noise normal update or proper normal/inverse-gamma regression; utility changes separate |
 | Explore model growth | Add one shared independent normal coefficient | Prior implications, not fitting that extension |
-| Fit regression | Proper normal/inverse-gamma model | One or two numeric predictors; unknown common variance |
+| Fit regression | Proper normal/inverse-gamma model | One to five numeric predictors, with reviewed derived features; unknown common variance |
 | Compare regressions | Exact leave-one-out refits with fixed priors and transforms | Exploratory predictive comparison |
 | Design a measurement | Exact expected loss reduction through alloptr | One setting per alternative; independent replicates |
 
@@ -77,8 +77,13 @@ does not imply marginal independence.
 
 Posterior fits and leave-one-out refits are exact conjugate calculations.
 Only predictive checks use simulation. A better predictive score does not
-establish causal meaning or adequate fit. The current implementation does not
-support interactions, arbitrary formulas, or hierarchical models.
+establish causal meaning or adequate fit. Arbitrary formulas and hierarchical
+models are not supported.
+
+Derived features enter as extra columns of the design matrix. Interactions and
+squares use centered and scaled predictors; the other features are transformed
+first, then centered and scaled. Every constant is computed from the predictors
+or supplied by the user, and stays fixed in each leave-one-out refit.
 
 ## Prospective assessment
 

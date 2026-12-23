@@ -7,10 +7,12 @@
 regression_prior(
   x,
   design_id,
-  predictors,
+  baseline,
+  extended = NULL,
   location = 0,
   intercept_sd = 10,
   effect_sd = 5,
+  derived_sd = NULL,
   noise_sd = 5,
   noise_shape = 3,
   centers = NULL,
@@ -22,24 +24,34 @@ regression_prior(
 
 \item{design_id}{Retained predictor dataset ID.}
 
-\item{predictors}{One or two predictor names, in baseline/extension order.}
+\item{baseline}{A \code{\link[=regression_model]{regression_model()}} specifying the baseline model.}
+
+\item{extended}{Optional \code{\link[=regression_model]{regression_model()}} specifying a second model to
+compare on identical observations.}
 
 \item{location}{Prior mean of the outcome at the predictor reference values.}
 
 \item{intercept_sd, effect_sd}{Positive marginal prior coefficient SDs, in
 outcome units and outcome units per meaningful predictor change.}
 
+\item{derived_sd}{Optional positive marginal prior coefficient SD for
+derived features (in outcome units per meaningful change). Defaults
+conservatively to \code{effect_sd / 2}, clearly labeled as a starting
+suggestion.}
+
 \item{noise_sd}{Positive prior root expected measurement variance.}
 
 \item{noise_shape}{Inverse-gamma shape, greater than 2; default 3.}
 
-\item{centers, scales}{Optional named numeric vectors for all selected
-predictors. Defaults use predictor midranges and half-ranges only, without
-looking at outcomes. These are recorded reference values, not learned effects.}
+\item{centers, scales}{Optional named numeric vectors for any subset of the
+selected source predictors. Defaults use predictor midranges and
+half-ranges only, without looking at outcomes. These are recorded
+reference values, not learned effects.}
 }
 \value{
-A sealed specification with prior predictive intervals at all retained
-predictor rows for review before \code{\link[=fit_regression]{fit_regression()}}.
+A sealed \code{suppose_regression_spec} with frozen predictor-only
+transforms, prior predictive intervals, and marginal or conditional prior
+changes for review before \code{\link[=fit_regression]{fit_regression()}}.
 }
 \description{
 Fits use independent normal observations and an unknown common variance.
@@ -47,12 +59,16 @@ The proper prior is \code{variance ~ inverse-gamma(shape, rate)} and
 \code{beta | variance ~ normal(mean, variance * V)}. Its rate is
 \code{(noise_shape - 1) * noise_sd^2}, so \code{noise_sd} is the square root of the
 expected variance, not the mean noise SD. Marginal coefficient SDs are
-\code{intercept_sd} and \code{effect_sd}. Coefficients share the uncertain variance:
+\code{intercept_sd}, \code{effect_sd} for linear predictors, and \code{derived_sd} for
+reviewed \strong{Derived features}. Coefficients share the uncertain variance:
 conditional independence does not imply marginal independence.
 }
 \details{
 This is a new model specification, not an automatic conversion of earlier
 elicited priors or retained extensions. Defaults are suggestions for review.
-With two predictors, the first defines the baseline; the second is added.
-Both use the same measurements, prior for shared parameters, and transforms.
+Pass symmetric \code{\link[=regression_model]{regression_model()}} specifications for \code{baseline} and
+optionally \code{extended} to support single-model fits, nested derived
+extensions (with identical priors on shared parameters), and non-nested
+transform alternatives (with explicit disclosure of changed parameter
+meanings).
 }
