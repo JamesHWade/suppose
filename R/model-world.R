@@ -191,8 +191,8 @@ inspect_model <- function(
   )
   autocor_info <- brms_resolve_autocor_scope(info, autocor_scope, scenarios)
 
-  # Terms left out of the prediction need no scenario values, unless another term
-  # uses the same column.
+  # Terms left out of the prediction, and columns that only say how the outcome
+  # was recorded, need no scenario values unless another term uses them too.
   used_vars <- c(
     info$fixed_vars,
     group_info$used_vars,
@@ -204,7 +204,7 @@ inspect_model <- function(
   )
   required_predictors <- setdiff(
     info$all_vars,
-    c(info$response, cens_info$vars, omitted_vars)
+    c(info$response, setdiff(cens_info$vars, used_vars), omitted_vars)
   )
   missing_scen <- setdiff(required_predictors, names(scenarios))
   extra_scen <- setdiff(

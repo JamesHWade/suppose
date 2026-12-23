@@ -261,6 +261,30 @@ test_that("cens() may be an expression", {
   )
 })
 
+test_that("a column that marks censoring can also be a predictor", {
+  skip_if_not_installed("brms")
+  d <- data.frame(x = 1:6, time = 1:6, event = c(1, 1, 1, 1, 0, 0))
+  fit <- brms_fit_with_draws(
+    time | cens(1 - event) ~ x + event,
+    d,
+    cbind(
+      b_Intercept = 1,
+      b_x = rep(0, 60),
+      b_event = 2,
+      sigma = 1,
+      Intercept = 0
+    ),
+    family = stats::gaussian()
+  )
+  look <- function(...) {
+    scenarios <- data.frame(x = 1:3, ...)
+    units <- stats::setNames(rep("unit", ncol(scenarios)), names(scenarios))
+    inspect_defaults(fit, scenarios, "x", units, threshold = 1)
+  }
+  expect_equal(unique(unlist(look(event = 1)$expected)), 3)
+  expect_error(look(), "Missing: \"event\"")
+})
+
 series_fit <- function(ac, draws, extra = NULL, family = stats::gaussian()) {
   d <- expand.grid(day = 1:5, site = c("a", "b"), stringsAsFactors = TRUE)
   d$x <- as.numeric(d$day)
