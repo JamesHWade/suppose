@@ -46,6 +46,14 @@ _Avoid_: Independent observation of the target system
 **Simulation run**:
 A recorded execution of a simulator at identified conditions and parameters. It can provide evidence about the simulator's behavior; using it as evidence about an external system requires an explicit justification connecting the model to that system.
 
+**Model world**:
+A portable snapshot of coherent **Simulation runs** produced by a fitted **Model** over declared **Scenarios**, retaining its structure, assumptions, and provenance. Exploring a **Model world** inspects what the **Model** implies and does not constitute **Observations** of the external system.
+_Avoid_: Fitted model, empirical dataset
+
+**Prediction level**:
+The declared scope of group-level variation included in a hierarchical **Model**'s **Predictions**: a specific observed group, a new unseen group, or the population average omitting group-to-group variation.
+_Avoid_: Random effect default, marginal prediction
+
 **Surrogate**:
 A model used to approximate a more expensive response or simulator, with a declared domain and uncertainty representation.
 _Avoid_: Mechanism, claim
