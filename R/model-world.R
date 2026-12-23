@@ -367,7 +367,8 @@ inspect_model <- function(
   # predictors have none.
   # Counts from cohorts of another size do not share the scenarios' axis, so they
   # are left out rather than shown beside it.
-  other_predictors <- setdiff(required_predictors, c(varying, trials_info$vars))
+  trials_only <- setdiff(trials_info$vars, info$fixed_vars)
+  other_predictors <- setdiff(required_predictors, c(varying, trials_only))
   other_cohorts <- identical(response_scale, 'count') &&
     !all(trials_info$fitted %in% trials_info$values)
   keep_fitting <- !other_cohorts && !length(other_predictors)

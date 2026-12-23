@@ -311,3 +311,25 @@ test_that("trials() may be an expression, and counts keep to their own cohort si
   expect_equal(unique(unlist(count$expected)), 10)
   expect_length(count$fitting_points, 0L)
 })
+
+test_that("a cohort size that also predicts the rate counts as a predictor", {
+  skip_if_not_installed("brms")
+  d <- data.frame(x = 1:6, n = rep(c(10L, 20L), 3), y = 1:6)
+  points <- function(formula, draws) {
+    fit <- brms_fit_with_draws(formula, d, draws, family = stats::binomial())
+    w <- inspect_defaults(
+      fit,
+      data.frame(x = 1:3, n = 10L),
+      "x",
+      c(x = "mm", n = "visitors"),
+      threshold = 0.5,
+      scale = "proportion"
+    )
+    length(w$fitting_points)
+  }
+  draws <- cbind(b_Intercept = 0, b_x = rep(0, 60), b_n = 0.1, Intercept = 0)
+  expect_identical(points(y | trials(n) ~ x, draws[, -3]), 6L)
+  # Cohorts of 20 have another expected rate, so they do not belong beside these
+  # predictions for cohorts of 10.
+  expect_identical(points(y | trials(n) ~ x + n, draws), 0L)
+})

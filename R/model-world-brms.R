@@ -102,6 +102,16 @@ brms_parse_trials <- function(
   )
 }
 
+# Variables the model uses as predictors, whatever else they are used for.
+brms_fixed_vars <- function(parts) {
+  unique(unlist(
+    lapply(parts, function(part) {
+      lapply(part[c("fe", "sm", "offset", "covars")], all.vars)
+    }),
+    use.names = FALSE
+  ))
+}
+
 brms_introspect_model <- function(model, call = rlang::caller_env()) {
   if (!inherits(model, "brmsfit")) {
     abort_suppose("{.arg model} must be a fitted {.cls brmsfit}.", call = call)
@@ -340,6 +350,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
     is_nl = is_nl,
     nl_formulas = nl_formulas,
     smooths = unique(smooth_labels),
+    fixed_vars = brms_fixed_vars(all_parts),
     formula_text = paste(
       deparse(form$formula, width.cutoff = 500L),
       collapse = " "
