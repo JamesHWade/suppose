@@ -198,13 +198,14 @@ inspect_model <- function(
     group_info$used_vars,
     autocor_info$used_vars
   )
+  needed_vars <- c(used_vars, trials_info$vars)
   omitted_vars <- setdiff(
     c(group_info$unused_vars, autocor_info$unused_vars),
-    c(used_vars, trials_info$vars)
+    needed_vars
   )
   required_predictors <- setdiff(
     info$all_vars,
-    c(info$response, setdiff(cens_info$vars, used_vars), omitted_vars)
+    c(info$response, setdiff(cens_info$vars, needed_vars), omitted_vars)
   )
   missing_scen <- setdiff(required_predictors, names(scenarios))
   extra_scen <- setdiff(
@@ -609,8 +610,10 @@ inspect_model <- function(
   keep_fitting <- !other_cohorts && !length(other_predictors)
   fitting_points <- if (keep_fitting) {
     raw_y <- if (is.null(binary)) as.numeric(outcome) else binary$values
+    raw_y2 <- cens_info$y2
     if (identical(response_scale, 'proportion')) {
       raw_y <- raw_y / trials_info$fitted
+      raw_y2 <- if (!is.null(raw_y2)) raw_y2 / trials_info$fitted
     }
     raw_x <- if (varying_is_cat) {
       as.character(model$data[[varying]])
@@ -622,7 +625,7 @@ inspect_model <- function(
       if (cens_info$present) {
         point$censoring <- cens_info$status[i]
         if (identical(cens_info$status[i], 'interval')) {
-          point$y_upper <- cens_info$y2[i]
+          point$y_upper <- raw_y2[i]
         }
       }
       point

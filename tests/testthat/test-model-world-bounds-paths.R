@@ -261,6 +261,42 @@ test_that("cens() may be an expression", {
   )
 })
 
+test_that("an interval of counts is shown on the scale of the outcome", {
+  skip_if_not_installed("brms")
+  d <- data.frame(
+    x = 1:6,
+    n = c(10L, 20L, 10L, 20L, 10L, 20L),
+    y = c(4L, 4L, 5L, 6L, 7L, 8L),
+    upper = c(8L, 8L, 5L, 6L, 7L, 8L),
+    seen = c("interval", "interval", rep("none", 4))
+  )
+  fit <- function(formula) {
+    brms_fit_with_draws(
+      formula,
+      d,
+      cbind(b_Intercept = 0, b_x = rep(0, 60), Intercept = 0),
+      family = stats::binomial()
+    )
+  }
+  look <- function(fit) {
+    inspect_defaults(
+      fit,
+      data.frame(x = 1:3, n = 10L),
+      "x",
+      c(x = "mm", n = "accounts"),
+      threshold = 0.5
+    )$fitting_points
+  }
+  shown <- look(fit(y | trials(n) + cens(seen, upper) ~ x))
+  # 4 to 8 successes of 10, then of 20.
+  expect_equal(vapply(shown[1:2], `[[`, 0, "y"), c(0.4, 0.2))
+  expect_equal(vapply(shown[1:2], `[[`, 0, "y_upper"), c(0.8, 0.4))
+  expect_null(shown[[3]]$y_upper)
+  # The bound may be the number of trials itself.
+  shown <- look(fit(y | trials(n) + cens(seen, n) ~ x))
+  expect_equal(vapply(shown[1:2], `[[`, 0, "y_upper"), c(1, 1))
+})
+
 test_that("a column that marks censoring can also be a predictor", {
   skip_if_not_installed("brms")
   d <- data.frame(x = 1:6, time = 1:6, event = c(1, 1, 1, 1, 0, 0))
