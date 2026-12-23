@@ -346,14 +346,21 @@ model_world_server <- function(
       shiny::req(w)
       w
     })
+    # Setting the same world again does not count as a change, so keeping a
+    # review leaves the controls, and the settings in them, alone.
+    control_world <- shiny::reactiveVal(NULL)
+    shiny::observe(control_world(world()))
     output$scenario_control <- shiny::renderUI({
-      w <- world()
+      # The browser shows the control it last received when the window reopens.
+      input$mounted
+      w <- shiny::req(control_world())
       vals <- shiny::isolate(pending_values())
       init_val <- if (identical(vals$model, w$id)) vals$scenario else NULL
       world_scenario_control(ns, w, init_val)
     })
     output$threshold_control <- shiny::renderUI({
-      w <- world()
+      input$mounted
+      w <- shiny::req(control_world())
       vals <- shiny::isolate(pending_values())
       init_vals <- if (identical(vals$model, w$id)) vals else list()
       world_threshold_control(ns, w, init_vals)

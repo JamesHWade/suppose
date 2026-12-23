@@ -279,6 +279,40 @@ test_that("the workbench describes the count and smooth examples", {
   expect_match(smooth[["implications"]], "within the supplied fitting range")
 })
 
+test_that("the controls change with the model, not with the record", {
+  skip_if_no_app()
+  drawn <- character()
+  local_mocked_bindings(
+    world_scenario_control = function(ns, w, value = NULL) {
+      drawn <<- c(drawn, w$title)
+      shiny::tags$div()
+    }
+  )
+  first <- suppose_model_example("linear")
+  second <- suppose_model_example("smooth")
+  current <- shiny::reactiveVal(elicitation_record(claim("Q", "A")))
+  shiny::testServer(
+    model_world_server,
+    args = list(current = current, guard = function() NULL),
+    {
+      session$setInputs(model = first$id, mounted = 1, scenario = 70)
+      invisible(output$scenario_control)
+      expect_identical(unique(drawn), first$title)
+      # Keeping a model or a review makes a new record. Redrawing the control
+      # then would put the scenario back to where it started.
+      drawn <<- character()
+      current(record_model_world(current(), first))
+      session$flushReact()
+      expect_length(drawn, 0L)
+      session$setInputs(model = second$id)
+      expect_identical(drawn, second$title)
+      # A window opened again needs its controls drawn again.
+      session$setInputs(mounted = 2)
+      expect_identical(drawn, rep(second$title, 2))
+    }
+  )
+})
+
 test_that("snapshots from schema 14 stay as they were saved", {
   linear <- suppose_model_example("linear")
   expect_false(world_uses_schema15(linear))
