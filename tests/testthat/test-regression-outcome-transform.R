@@ -539,6 +539,50 @@ test_that("downstream prospective tests freeze lambda, sensitivity discloses mod
   }
 })
 
+test_that("the joint test region holds its coverage among reachable outcomes", {
+  # One square-root outcome centered below the lowest reachable value, -2.
+  one <- regression_joint_cutoff(-4, matrix(1), 20, 0.9, lambda = 0.5)
+  expect_equal(one$reachable, stats::pt(2, 20, lower.tail = FALSE))
+  expect_equal(
+    sqrt(one$cutoff),
+    stats::qt(0.1 * one$reachable, 20, lower.tail = FALSE),
+    tolerance = 1e-6
+  )
+  # The ordinary region would stop short of every positive outcome.
+  expect_lt(-4 + sqrt(stats::qf(0.9, 1, 20)), -2)
+
+  # Rejection sampling from the same joint distribution, in three outcomes.
+  scale <- matrix(c(1, 0.5, 0.2, 0.5, 1.4, 0.3, 0.2, 0.3, 0.8), 3)
+  covered <- function(location, lambda) {
+    joint <- regression_joint_cutoff(location, scale, 9, 0.8, lambda)
+    n <- 2e5
+    noise <- matrix(stats::rnorm(n * 3), n) %*% chol(scale)
+    z <- sweep(noise / sqrt(stats::rchisq(n, 9) / 9), 2, location, "+")
+    keep <- rowSums(lambda * z + 1 <= 0) == 0
+    distance <- stats::mahalanobis(z[keep, ], location, scale)
+    c(mean(distance <= joint$cutoff), mean(keep), joint$reachable)
+  }
+  withr::local_seed(8)
+  for (case in list(
+    list(location = c(-1, 0, -2.5), lambda = 0.5),
+    list(location = c(0.4, -0.5, 0.9), lambda = -1)
+  )) {
+    got <- covered(case$location, case$lambda)
+    expect_equal(got[1], 0.8, tolerance = 0.01)
+    expect_equal(got[2], got[3], tolerance = 0.02)
+  }
+
+  # A log reaches every modeled value, so the ordinary region is right.
+  expect_equal(
+    regression_joint_cutoff(c(0, 1, 2), scale, 9, 0.8, lambda = 0),
+    list(cutoff = 3 * stats::qf(0.8, 3, 9), reachable = 1)
+  )
+  expect_error(
+    regression_joint_cutoff(c(-400, -400, -400), scale, 9, 0.8, lambda = 0.5),
+    class = "suppose_domain"
+  )
+})
+
 test_that("draft_regression and /regression drawer expose outcome transforms, fold-lambda stability, and round-trip", {
   skip_if_no_app()
   skip_if_not_installed("ellmer")
@@ -726,5 +770,65 @@ test_that("a comparison that only drops the outcome transform survives the drawe
       "temperature, fitted to log(y)",
       fixed = TRUE
     )
+  })
+})
+
+test_that("reopening a transformed regression shows its transforms in the controls", {
+  skip_if_no_app()
+  f <- skewed_positive_fixture(20, seed = 5L)
+  spec <- regression_prior(
+    f$record,
+    f$design$id,
+    baseline = regression_model(
+      "temperature",
+      outcome_transform = outcome_transform("box_cox", lambda = 0.25)
+    ),
+    extended = regression_model("temperature", outcome_transform = "log"),
+    location = 4,
+    intercept_sd = 3,
+    effect_sd = 2,
+    noise_sd = 0.5
+  )
+  record <- record_regression(
+    f$record,
+    fit_regression(f$record, spec, TRUE, TRUE, draws = 200, seed = 1),
+    "baseline",
+    "Reviewer",
+    "Keep the fixed power",
+    TRUE
+  )
+  shown <- new.env(parent = emptyenv())
+  local_mocked_bindings(
+    updateSelectInput = function(session, inputId, ..., selected = NULL) {
+      shown[[inputId]] <- selected
+    },
+    updateNumericInput = function(session, inputId, ..., value = NULL) {
+      shown[[inputId]] <- value
+    },
+    .package = "shiny"
+  )
+  shiny::testServer(regression_drawer(record), {
+    session$flushReact()
+    expect_identical(shown$baseline_outcome_transform, "box_cox")
+    expect_equal(shown$baseline_box_cox_lambda, 0.25)
+    expect_identical(shown$extended_outcome_transform, "log")
+    # The browser then reports the controls back, one change at a time.
+    session$setInputs(
+      `r-baseline_outcome_transform` = "none",
+      `r-baseline_box_cox_lambda` = 0.5,
+      `r-extended_outcome_transform` = "none",
+      `r-extended_box_cox_lambda` = 0.5
+    )
+    session$setInputs(
+      `r-baseline_outcome_transform` = shown$baseline_outcome_transform,
+      `r-baseline_box_cox_lambda` = shown$baseline_box_cox_lambda,
+      `r-extended_outcome_transform` = shown$extended_outcome_transform
+    )
+    values <- controller$form_state()$values
+    expect_identical(
+      values$baseline$outcome_transform,
+      list(kind = "box_cox", lambda = 0.25)
+    )
+    expect_identical(values$extended$outcome_transform, list(kind = "log"))
   })
 })

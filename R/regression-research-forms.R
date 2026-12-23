@@ -254,11 +254,20 @@ regression_test_text <- function(c) {
     )
   } else {
     sprintf(
-      "Frozen rule: all %d outcomes are checked together against one %.1f%% joint prediction region (Student-t, %.1f degrees of freedom). Joint squared distance must be no greater than %.4g. Marginal intervals are not the simultaneous rule.",
+      "Frozen rule: all %d outcomes are checked together against one %.1f%% joint prediction region (Student-t, %.1f degrees of freedom). Joint squared distance must be no greater than %.4g. Marginal intervals are not the simultaneous rule.%s",
       length(c$planned),
       100 * p$coverage,
       p$df,
-      p$joint_cutoff
+      p$joint_cutoff,
+      # Said once it would show at the precision used here.
+      if ((p$joint_reachable %||% 1) < 0.9995) {
+        sprintf(
+          " The region is set among the %.1f%% of modeled predictions that positive outcomes can produce.",
+          100 * p$joint_reachable
+        )
+      } else {
+        ""
+      }
     )
   }
 }

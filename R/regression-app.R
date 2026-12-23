@@ -576,41 +576,7 @@ regression_server <- function(
     )
     shiny::observe({
       if (!initialized && length(current()$predictors)) {
-        defaults <- regression_form_defaults(current())
-        for (name in c(
-          "location",
-          "intercept_sd",
-          "effect_sd",
-          "noise_sd",
-          "noise_shape"
-        )) {
-          shiny::updateNumericInput(session, name, value = defaults[[name]])
-        }
-        shiny::updateNumericInput(
-          session,
-          "derived_sd",
-          value = defaults$derived_sd %||% NA_real_
-        )
-        baseline_derived(defaults$baseline$derived %||% list())
-        extended_derived(
-          if (!is.null(defaults$extended)) {
-            defaults$extended$derived %||% list()
-          } else {
-            list()
-          }
-        )
-        only_drops(regression_only_drops(defaults$baseline, defaults$extended))
-        derived_sd_val(defaults$derived_sd)
-        baseline_ot_val(
-          defaults$baseline$outcome_transform %||% list(kind = "none")
-        )
-        extended_ot_val(
-          if (!is.null(defaults$extended)) {
-            defaults$extended$outcome_transform %||% list(kind = "none")
-          } else {
-            list(kind = "none")
-          }
-        )
+        sync_ui_from_values(regression_form_defaults(current()))
         initialized <<- TRUE
       }
     })

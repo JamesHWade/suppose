@@ -8,6 +8,68 @@ regression_matrix_rows <- function(x) {
   lapply(seq_len(nrow(x)), function(i) unname(x[i, ]))
 }
 
+# The squared joint distance that holds `coverage` of the predictions. Without a
+# transform, or with a log, it is an F quantile. Any other power leaves some
+# modeled values that no positive outcome can produce. An observed cohort is
+# never one of those, so counting them would make the region too small.
+#
+# In one direction from the location, the distance has a known distribution and
+# the reachable values form one interval. Averaging over directions is exact for
+# one outcome and needs simulated directions for more.
+regression_joint_cutoff <- function(
+  location,
+  scale,
+  df,
+  coverage,
+  lambda = 0,
+  directions = 10000L
+) {
+  k <- length(location)
+  if (abs(lambda) <= 1e-7) {
+    return(list(cutoff = k * stats::qf(coverage, k, df), reachable = 1))
+  }
+  unit <- if (k == 1L) {
+    matrix(c(1, -1))
+  } else {
+    withr::with_seed(1L, {
+      u <- matrix(stats::rnorm(directions * k), directions, k)
+    })
+    u <- u / sqrt(rowSums(u^2))
+    rbind(u, -u)
+  }
+  # An outcome is reachable where room + distance * step is above zero.
+  room <- sign(lambda) * (location + 1 / lambda)
+  step <- sign(lambda) * unit %*% chol(scale)
+  crossing <- -sweep(1 / step, 2, room, "*")
+  from <- apply(ifelse(step > 0, crossing, 0), 1, max, 0)
+  # A negative crossing lies behind, so nothing ahead is reachable.
+  to <- pmax(0, apply(ifelse(step < 0, crossing, Inf), 1, min))
+  beyond <- function(distance) {
+    stats::pf(distance^2 / k, k, df, lower.tail = FALSE)
+  }
+  nearer <- beyond(from)
+  farther <- pmin(beyond(to), nearer)
+  share <- function(tail) pmax(0, nearer - pmax(tail, farther))
+  reachable <- mean(share(0))
+  # Below this the prediction itself is in doubt, and too few directions reach
+  # any outcome to place the region well.
+  if (reachable < 0.01) {
+    abort_suppose(
+      "Under 1% of this joint prediction matches positive outcomes, too little to set a prediction region. Review the outcome transform or the planned settings.",
+      "domain"
+    )
+  }
+  tail <- stats::uniroot(
+    function(tail) mean(share(tail)) - coverage * reachable,
+    c(0, 1),
+    tol = reachable * 1e-9
+  )$root
+  list(
+    cutoff = k * stats::qf(tail, k, df, lower.tail = FALSE),
+    reachable = reachable
+  )
+}
+
 regression_joint_prediction <- function(entry, settings, coverage) {
   check_number(coverage, "coverage", 0.01, 0.999)
   f <- regression_selected_fit(entry)
@@ -31,6 +93,13 @@ regression_joint_prediction <- function(entry, settings, coverage) {
     )
   }
   chol(scale)
+  joint <- regression_joint_cutoff(
+    location,
+    scale,
+    2 * p$shape,
+    coverage,
+    if (has_ot) ot$lambda else 0
+  )
   list(
     location = location,
     scale = regression_matrix_rows(scale),
@@ -41,8 +110,8 @@ regression_joint_prediction <- function(entry, settings, coverage) {
     outcome_transform = ot,
     original_scale_predictions = if (has_ot) marginal$rows else NULL,
     domain_warning = if (has_ot) marginal$domain_warning else NULL,
-    joint_cutoff = nrow(settings) *
-      stats::qf(coverage, nrow(settings), 2 * p$shape),
+    joint_cutoff = joint$cutoff,
+    joint_reachable = if (has_ot) joint$reachable else NULL,
     outside_observed_range = vapply(
       marginal$rows,
       `[[`,
@@ -112,6 +181,9 @@ regression_future_ids <- function(x, source) {
 #' the squared Mahalanobis distance divided by the number of outcomes is compared
 #' with an F quantile. This handles dependence and multiplicity jointly, rather
 #' than treating marginal intervals as simultaneous intervals.
+#' With a square-root or Box-Cox outcome, the cutoff instead holds the stated
+#' coverage among modeled values that a positive outcome can produce, because
+#' an observed cohort can only be one of those.
 #' The mean-difference rule compares the future sample mean in B minus A with one
 #' exact Student-t interval; its variance includes future measurement noise.
 #' Both rules require every planned measurement and do not permit partial tests.
