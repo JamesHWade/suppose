@@ -35,6 +35,11 @@
 #'   selected source predictors. Defaults use predictor midranges and
 #'   half-ranges only, without looking at outcomes. These are recorded
 #'   reference values, not learned effects.
+#' @param outcome_transform Optional [outcome_transform()] (or `"none"`,
+#'   `"log"`, `"sqrt"`, `"box_cox_learned"`). When supplied, applies to models
+#'   that did not already declare their own outcome transform. Priors
+#'   (`location`, `intercept_sd`, `effect_sd`, `derived_sd`, `noise_sd`) are
+#'   validated on the **modeled (transformed) scale**.
 #' @return A sealed `suppose_regression_spec` with frozen predictor-only
 #'   transforms, prior predictive intervals, and marginal or conditional prior
 #'   changes for review before [fit_regression()].
@@ -51,7 +56,8 @@ regression_prior <- function(
   noise_sd = 5,
   noise_shape = 3,
   centers = NULL,
-  scales = NULL
+  scales = NULL,
+  outcome_transform = NULL
 ) {
   validate_record(x)
   d <- regression_dataset(x, design_id)
@@ -59,9 +65,42 @@ regression_prior <- function(
   if (!is.null(extended)) {
     extended <- check_regression_model(extended, "extended")
   }
+  shared_ot <- if (is.null(outcome_transform)) {
+    NULL
+  } else {
+    as_outcome_transform(outcome_transform)
+  }
+  resolve_model_ot <- function(m, label) {
+    model_ot <- as_outcome_transform(m$outcome_transform)
+    if (is.null(shared_ot)) {
+      return(model_ot)
+    }
+    if (!outcome_transform_is_active(model_ot)) {
+      return(shared_ot)
+    }
+    if (
+      !identical(
+        outcome_transform_signature(model_ot),
+        outcome_transform_signature(shared_ot)
+      )
+    ) {
+      abort_suppose(
+        "Model {.val {label}} already specifies outcome transform {.val {model_ot$label}}, which conflicts with {.arg outcome_transform} ({.val {shared_ot$label}}).",
+        "transform"
+      )
+    }
+    model_ot
+  }
+  baseline$outcome_transform <- resolve_model_ot(baseline, "baseline")
+  if (!is.null(extended)) {
+    extended$outcome_transform <- resolve_model_ot(extended, "extended")
+  }
   raw_models <- list(baseline = baseline)
   if (!is.null(extended)) {
     raw_models$extended <- extended
+  }
+  for (m in raw_models) {
+    check_positive_outcomes(d$y, m$outcome_transform)
   }
   source_predictors <- unique(unlist(
     lapply(raw_models, `[[`, "source_predictors"),
@@ -130,7 +169,8 @@ regression_prior <- function(
         predictors = unname(m$predictors),
         derived = frozen_derived,
         source_predictors = unname(m$source_predictors),
-        model_terms = unname(m$model_terms)
+        model_terms = unname(m$model_terms),
+        outcome_transform = m$outcome_transform
       ),
       class = c("suppose_regression_model", "list")
     )
@@ -186,6 +226,36 @@ regression_prior <- function(
     }
   }
   has_derived <- length(derived_transforms) > 0L
+  ot_assumptions <- unlist(
+    lapply(frozen_models, function(m) {
+      ot <- m$outcome_transform
+      if (!outcome_transform_is_active(ot)) {
+        return(NULL)
+      }
+      c(
+        sprintf(
+          "Outcome transform on %s: %s (requires strictly positive outcomes y > 0). All prior parameters (location, intercept_sd, effect_sd, derived_sd, noise_sd) are specified and validated on the modeled (transformed) scale.",
+          m$label,
+          ot$label
+        ),
+        if (isTRUE(ot$learned)) {
+          sprintf(
+            "Data-learned Box-Cox on %s: lambda is estimated from training outcomes via bounded profile log-likelihood over [%s, %s] during fit_regression() and re-estimated strictly inside every LOO fold using only y[-i]. Learned lambda is outcome-dependent, not fixed a priori. Posterior and predictive intervals are conditional on the estimated lambda and leave out its uncertainty. The prior is set before the modeled scale is known.",
+            m$label,
+            format(ot$bounds[1], digits = 4, trim = TRUE),
+            format(ot$bounds[2], digits = 4, trim = TRUE)
+          )
+        } else {
+          sprintf(
+            "Fixed Box-Cox transform on %s: lambda = %s is fixed a priori; original-scale LOO adds the exact Jacobian (lambda - 1) * log(y_i).",
+            m$label,
+            format(ot$lambda, digits = 4, trim = TRUE)
+          )
+        }
+      )
+    }),
+    use.names = FALSE
+  )
   assumptions <- c(
     if (has_derived) {
       "Independent normal observations with one unknown common measurement variance; no clusters, time dependence, or measurement error in predictors."
@@ -213,6 +283,7 @@ regression_prior <- function(
       lapply(derived_transforms, function(f) f$assumption),
       use.names = FALSE
     ),
+    ot_assumptions,
     "These defaults are starting suggestions, not attributed beliefs. Prior and posterior predictions are model consequences, not empirical validation."
   )
   spec <- list(
@@ -242,16 +313,41 @@ regression_prior <- function(
     assumptions = unname(assumptions),
     created_at = now_utc()
   )
-  spec$prior_predictions <- lapply(priors, function(prior) {
-    regression_predict_rows(
+  prior_domain_warnings <- list()
+  spec$prior_predictions <- lapply(seq_along(priors), function(k) {
+    prior <- priors[[k]]
+    model <- frozen_models[[k]]
+    design <- regression_design_matrix(d$predictors, spec, prior$label)
+    z_rows <- regression_predict_rows(
       prior$mean,
       diag(prior$v_diagonal),
       prior$shape,
       prior$rate,
-      regression_design_matrix(d$predictors, spec, prior$label),
+      design,
       d$ids
     )
+    ot <- model$outcome_transform
+    if (outcome_transform_is_active(ot) && !isTRUE(ot$learned)) {
+      bt <- regression_backtransform_rows(
+        z_rows,
+        ot$lambda,
+        draws = 2000L,
+        seed = 1L
+      )
+      if (!is.null(bt$domain_warning)) {
+        prior_domain_warnings[[prior$label]] <<- bt$domain_warning
+      }
+      return(bt$rows)
+    }
+    if (outcome_transform_is_active(ot) && isTRUE(ot$learned)) {
+      return(lapply(z_rows, function(r) {
+        r$modeled_scale_only <- TRUE
+        r
+      }))
+    }
+    z_rows
   })
+  spec$prior_domain_warnings <- prior_domain_warnings
   spec$prior_changes <- regression_prior_changes(spec, d$predictors)
   seal(spec, "suppose_regression_spec")
 }
@@ -323,6 +419,12 @@ regression_prior_changes <- function(spec, predictors) {
 }
 
 regression_model_prior_changes <- function(spec, model, prior, predictors) {
+  ot <- model$outcome_transform %||% outcome_transform("none")
+  change_units <- if (outcome_transform_is_active(ot)) {
+    sprintf("modeled scale (%s of %s)", ot$label, spec$units)
+  } else {
+    spec$units
+  }
   ref_row <- regression_reference_row(spec, model, predictors)
   evaluate_change <- function(
     name,
@@ -366,7 +468,7 @@ regression_model_prior_changes <- function(spec, model, prior, predictors) {
       mean = location,
       lower = interval[1],
       upper = interval[2],
-      units = spec$units,
+      units = change_units,
       probability = 0.9,
       interpretation = interpretation %||%
         "Prior change in the population mean, holding other predictors fixed. Excludes new-measurement noise; not a causal effect or a guarantee of joint predictor support."
@@ -576,8 +678,19 @@ fit_regression <- function(
         "design"
       )
     }
-    post <- regression_posterior(design, d$y, prior)
-    predictions <- regression_predict_rows(
+    ot <- model$outcome_transform %||% outcome_transform("none")
+    has_ot <- outcome_transform_is_active(ot)
+    check_positive_outcomes(d$y, ot)
+    fitted_lambda <- if (!has_ot) {
+      NULL
+    } else if (isTRUE(ot$learned)) {
+      estimate_box_cox_lambda(design, d$y, bounds = ot$bounds)
+    } else {
+      ot$lambda
+    }
+    y_modeled <- if (has_ot) box_cox_forward(d$y, fitted_lambda) else d$y
+    post <- regression_posterior(design, y_modeled, prior)
+    z_predictions <- regression_predict_rows(
       post$mean,
       post$v,
       post$shape,
@@ -585,6 +698,37 @@ fit_regression <- function(
       design,
       d$ids
     )
+    domain_warning <- NULL
+    max_domain_violation_rate <- 0
+    if (has_ot) {
+      bt <- regression_backtransform_rows(
+        z_predictions,
+        fitted_lambda,
+        draws = max(2000L, draws),
+        seed = seed
+      )
+      predictions <- bt$rows
+      domain_warning <- bt$domain_warning
+      max_domain_violation_rate <- bt$max_domain_violation_rate
+    } else {
+      predictions <- z_predictions
+    }
+    prior_scale_warning <- if (has_ot && isTRUE(ot$learned)) {
+      learned_scale_warning(
+        y_modeled,
+        regression_predict_rows(
+          prior$mean,
+          diag(prior$v_diagonal),
+          prior$shape,
+          prior$rate,
+          design,
+          d$ids
+        ),
+        prior,
+        fitted_lambda
+      )
+    }
+    fold_lambdas <- numeric()
     loo <- lapply(seq_along(d$y), function(i) {
       fold_design <- design[-i, , drop = FALSE]
       if (qr(fold_design)$rank < p) {
@@ -593,7 +737,25 @@ fit_regression <- function(
           "design"
         )
       }
-      fold <- regression_posterior(fold_design, d$y[-i], prior)
+      if (has_ot && isTRUE(ot$learned)) {
+        lam_i <- estimate_box_cox_lambda(
+          fold_design,
+          d$y[-i],
+          bounds = ot$bounds
+        )
+        fold_lambdas[i] <<- lam_i
+        z_train <- box_cox_forward(d$y[-i], lam_i)
+        z_test <- box_cox_forward(d$y[i], lam_i)
+      } else if (has_ot) {
+        lam_i <- fitted_lambda
+        z_train <- y_modeled[-i]
+        z_test <- y_modeled[i]
+      } else {
+        lam_i <- NULL
+        z_train <- d$y[-i]
+        z_test <- d$y[i]
+      }
+      fold <- regression_posterior(fold_design, z_train, prior)
       pred <- regression_predict_rows(
         fold$mean,
         fold$v,
@@ -602,12 +764,23 @@ fit_regression <- function(
         design[i, , drop = FALSE],
         d$ids[i]
       )[[1]]
-      pred$log_score <- stats::dt(
-        (d$y[i] - pred$mean) / pred$outcome_scale,
+      lpd_modeled <- stats::dt(
+        (z_test - pred$mean) / pred$outcome_scale,
         df = pred$df,
         log = TRUE
       ) -
         log(pred$outcome_scale)
+      if (has_ot) {
+        jac <- box_cox_jacobian(d$y[i], lam_i)
+        pred$log_score_modeled <- lpd_modeled
+        pred$jacobian <- jac
+        pred$log_score <- lpd_modeled + jac
+        if (isTRUE(ot$learned)) {
+          pred$fold_lambda <- lam_i
+        }
+      } else {
+        pred$log_score <- lpd_modeled
+      }
       pred
     })
     scores <- vapply(loo, `[[`, numeric(1), "log_score")
@@ -628,11 +801,41 @@ fit_regression <- function(
         upper = post$mean[i] + q * scale
       )
     })
+    fitted_ot <- if (!has_ot) {
+      ot
+    } else if (isTRUE(ot$learned)) {
+      structure(
+        list(
+          type = "suppose_outcome_transform",
+          kind = "box_cox_learned",
+          lambda = fitted_lambda,
+          bounds = ot$bounds,
+          learned = TRUE,
+          label = sprintf(
+            "learned Box-Cox (lambda_hat = %.4g, fold range [%.4g, %.4g])",
+            fitted_lambda,
+            min(fold_lambdas),
+            max(fold_lambdas)
+          ),
+          fold_lambdas = unname(fold_lambdas),
+          fold_lambda_range = unname(range(fold_lambdas)),
+          fold_lambda_sd = stats::sd(fold_lambdas)
+        ),
+        class = c("suppose_outcome_transform", "list")
+      )
+    } else {
+      ot
+    }
+    ppc_d <- list(y = y_modeled, predictors = d$predictors)
     list(
       label = prior$label,
       source_predictors = model$source_predictors,
       model_terms = model$model_terms,
       derived = model$derived,
+      outcome_transform = fitted_ot,
+      domain_warning = domain_warning,
+      prior_scale_warning = prior_scale_warning,
+      max_domain_violation_rate = max_domain_violation_rate,
       terms = prior$terms,
       posterior = list(
         mean = post$mean,
@@ -649,8 +852,21 @@ fit_regression <- function(
       predictions = predictions,
       loo = loo,
       elpd = sum(scores),
-      checks = regression_ppc(d, design, post, draws, seed),
-      computation = "Exact normal/inverse-gamma conditioning and exact leave-one-out refits. No sampler convergence diagnostics apply."
+      checks = regression_ppc(
+        ppc_d,
+        design,
+        post,
+        draws,
+        seed,
+        modeled_scale = has_ot
+      ),
+      computation = if (!has_ot) {
+        "Exact normal/inverse-gamma conditioning and exact leave-one-out refits. No sampler convergence diagnostics apply."
+      } else if (isTRUE(ot$learned)) {
+        "Exact normal/inverse-gamma conditioning on the learned Box-Cox scale with Jacobian-adjusted original-scale LOO; lambda_-i is re-estimated strictly inside every LOO fold from training outcomes only."
+      } else {
+        "Exact normal/inverse-gamma conditioning on the fixed Box-Cox transformed scale with Jacobian-adjusted original-scale LOO. No sampler convergence diagnostics apply."
+      }
     )
   })
   comparison <- NULL
@@ -699,7 +915,14 @@ regression_ppc_contrast <- function(target, basis) {
   res
 }
 
-regression_ppc <- function(d, design, post, draws, seed) {
+regression_ppc <- function(
+  d,
+  design,
+  post,
+  draws,
+  seed,
+  modeled_scale = FALSE
+) {
   withr::with_seed(seed, {
     n <- length(d$y)
     p <- ncol(design)
@@ -841,7 +1064,11 @@ regression_ppc <- function(d, design, post, draws, seed) {
         } else {
           "not_flagged"
         },
-        interpretation = "Posterior predictive discrepancy check, reusing fitted data. Tail areas are not model probabilities; no flag does not establish adequate fit. Monte Carlo error applies to these simulated checks, not the exact fit."
+        interpretation = if (isTRUE(modeled_scale)) {
+          "Posterior predictive discrepancy check evaluated on the modeled (Box-Cox transformed) outcome scale, reusing fitted data. Tail areas are not model probabilities; no flag does not establish adequate fit."
+        } else {
+          "Posterior predictive discrepancy check, reusing fitted data. Tail areas are not model probabilities; no flag does not establish adequate fit. Monte Carlo error applies to these simulated checks, not the exact fit."
+        }
       )
     })
   })
@@ -1003,6 +1230,9 @@ regression_inventory <- function(x) {
           source_predictors = regression_fit_source_predictors(f),
           model_terms = f$model_terms %||% f$terms[-1],
           derived = f$derived %||% list(),
+          outcome_transform = regression_fit_outcome_transform(f),
+          domain_warning = f$domain_warning,
+          prior_scale_warning = f$prior_scale_warning,
           terms = f$terms,
           coefficients = f$coefficients,
           noise = f$noise,
@@ -1030,23 +1260,34 @@ regression_inventory <- function(x) {
 #' @param data Data frame containing exactly the selected model's original
 #'   measured `source_predictors` in their original units; one to 500 cases.
 #' @param model Fitted model label; defaults to the last fitted model.
+#' @param draws Number of draws used to back-transform intervals when an outcome
+#'   transform is active (200 to 10000; default 2000).
+#' @param seed Reproducible seed for outcome-transform back-transformation draws;
+#'   does not alter the caller RNG.
 #' @return A list with fit/model references, source predictors, model terms,
-#'   units, predictive rows, and per-predictor flags for values outside the
-#'   observed predictor ranges. No outcomes are observed or assessments
-#'   recorded by this function.
+#'   units, predictive rows, per-predictor flags for values outside the
+#'   observed predictor ranges, and (for outcome-transformed models)
+#'   `outcome_transform`, `max_domain_violation_rate`, and `domain_warning`.
+#'   No outcomes are observed or assessments recorded by this function.
 #' @export
 predict_regression <- function(
   x,
   data,
-  model = utils::tail(x$fits, 1)[[1]]$label
+  model = utils::tail(x$fits, 1)[[1]]$label,
+  draws = 2000L,
+  seed = 1L
 ) {
   check_seal(x, "suppose_regression")
   check_text(model, "model")
+  check_count(draws, "draws", 200, 10000)
+  check_count(seed, "seed", 0, .Machine$integer.max)
   fits <- Filter(function(f) identical(f$label, model), x$fits)
   if (length(fits) != 1L) {
     abort_suppose("Select a fitted model label.")
   }
   f <- fits[[1]]
+  ot <- regression_fit_outcome_transform(f)
+  has_ot <- outcome_transform_is_active(ot)
   fields <- regression_fit_source_predictors(f)
   if (
     !is.data.frame(data) ||
@@ -1068,7 +1309,7 @@ predict_regression <- function(
   }
   design <- regression_design_matrix(data, x$spec, model)
   p <- f$posterior
-  rows <- regression_predict_rows(
+  z_rows <- regression_predict_rows(
     p$mean,
     do.call(rbind, p$v),
     p$shape,
@@ -1076,6 +1317,21 @@ predict_regression <- function(
     design,
     paste0("case", seq_len(nrow(data)))
   )
+  domain_warning <- NULL
+  max_domain_violation_rate <- 0
+  if (has_ot) {
+    bt <- regression_backtransform_rows(
+      z_rows,
+      ot$lambda,
+      draws = draws,
+      seed = seed
+    )
+    rows <- bt$rows
+    domain_warning <- bt$domain_warning
+    max_domain_violation_rate <- bt$max_domain_violation_rate
+  } else {
+    rows <- z_rows
+  }
   for (i in seq_along(rows)) {
     outside_flags <- vapply(
       fields,
@@ -1094,8 +1350,19 @@ predict_regression <- function(
     model = model,
     source_predictors = fields,
     model_terms = f$model_terms %||% f$terms[-1],
+    outcome_transform = ot,
+    max_domain_violation_rate = max_domain_violation_rate,
+    domain_warning = domain_warning,
     units = x$spec$units,
     rows = rows,
-    interpretation = "Marginal model predictions under the recorded assumptions. Outside-range flags do not certify interpolation support, causal meaning or prospective validation."
+    interpretation = if (has_ot) {
+      sprintf(
+        "Marginal model predictions back-transformed to original units (%s) via draws under %s. Outside-range flags do not certify interpolation support, causal meaning or prospective validation.",
+        x$spec$units,
+        ot$label
+      )
+    } else {
+      "Marginal model predictions under the recorded assumptions. Outside-range flags do not certify interpolation support, causal meaning or prospective validation."
+    }
   )
 }

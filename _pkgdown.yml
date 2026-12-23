@@ -116,6 +116,7 @@ reference:
   - record_predictors
   - regression_model
   - derived_features
+  - outcome_transform
   - regression_prior
   - fit_regression
   - predict_regression

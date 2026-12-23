@@ -19,7 +19,10 @@ regression_model_to_form <- function(model) {
   }
   list(
     predictors = unname(as.character(model$predictors %||% character())),
-    derived = lapply(model$derived %||% list(), derived_feature_to_form)
+    derived = lapply(model$derived %||% list(), derived_feature_to_form),
+    outcome_transform = outcome_transform_to_form(
+      model$outcome_transform %||% "none"
+    )
   )
 }
 
@@ -80,7 +83,8 @@ regression_form_defaults <- function(record) {
     design_id = d$id,
     baseline = list(
       predictors = names(d$units)[1],
-      derived = list()
+      derived = list(),
+      outcome_transform = list(kind = "none")
     ),
     extended = NULL,
     location = if (is.null(p)) 0 else mean(p$means),
@@ -99,9 +103,15 @@ regression_form_version <- function(values) {
     if (is.null(model)) {
       return(NULL)
     }
+    # Bounds left out mean the default bounds.
+    outcome <- model$outcome_transform
+    if (identical(outcome$kind, "box_cox_learned") && is.null(outcome$bounds)) {
+      outcome <- outcome_transform_to_form(outcome$kind)
+    }
     list(
       predictors = sort(as.character(model$predictors)),
-      derived = sort(vapply(model$derived, object_id, character(1)))
+      derived = sort(vapply(model$derived, object_id, character(1))),
+      outcome_transform = outcome
     )
   }
   values["baseline"] <- list(unordered(values$baseline))
@@ -154,6 +164,26 @@ regression_derived_arg_type <- function() {
   )
 }
 
+regression_outcome_transform_arg_type <- function() {
+  ellmer::type_object(
+    .description = "Optional outcome transform (requires strictly positive y > 0). Priors apply on the modeled scale.",
+    kind = ellmer::type_enum(
+      c("none", "log", "sqrt", "box_cox", "box_cox_learned"),
+      "Outcome transform family."
+    ),
+    lambda = ellmer::type_number(
+      "Required finite Box-Cox power when kind is 'box_cox'.",
+      required = FALSE
+    ),
+    bounds = ellmer::type_array(
+      ellmer::type_number(),
+      "Optional length-2 search bounds for 'box_cox_learned' (default [-2, 2]).",
+      required = FALSE
+    ),
+    .required = FALSE
+  )
+}
+
 regression_model_arg_type <- function(description) {
   ellmer::type_object(
     .description = description,
@@ -163,6 +193,7 @@ regression_model_arg_type <- function(description) {
       required = FALSE
     ),
     derived = regression_derived_arg_type(),
+    outcome_transform = regression_outcome_transform_arg_type(),
     .required = FALSE
   )
 }

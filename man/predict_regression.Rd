@@ -4,7 +4,13 @@
 \alias{predict_regression}
 \title{Predict new cases with a fitted regression}
 \usage{
-predict_regression(x, data, model = utils::tail(x$fits, 1)[[1]]$label)
+predict_regression(
+  x,
+  data,
+  model = utils::tail(x$fits, 1)[[1]]$label,
+  draws = 2000L,
+  seed = 1L
+)
 }
 \arguments{
 \item{x}{A result from \code{\link[=fit_regression]{fit_regression()}}.}
@@ -13,12 +19,19 @@ predict_regression(x, data, model = utils::tail(x$fits, 1)[[1]]$label)
 measured \code{source_predictors} in their original units; one to 500 cases.}
 
 \item{model}{Fitted model label; defaults to the last fitted model.}
+
+\item{draws}{Number of draws used to back-transform intervals when an outcome
+transform is active (200 to 10000; default 2000).}
+
+\item{seed}{Reproducible seed for outcome-transform back-transformation draws;
+does not alter the caller RNG.}
 }
 \value{
 A list with fit/model references, source predictors, model terms,
-units, predictive rows, and per-predictor flags for values outside the
-observed predictor ranges. No outcomes are observed or assessments
-recorded by this function.
+units, predictive rows, per-predictor flags for values outside the
+observed predictor ranges, and (for outcome-transformed models)
+\code{outcome_transform}, \code{max_domain_violation_rate}, and \code{domain_warning}.
+No outcomes are observed or assessments recorded by this function.
 }
 \description{
 Accepts original measured \code{source_predictors} in original units and applies

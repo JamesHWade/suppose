@@ -120,6 +120,52 @@ regression_ui <- function(id) {
         "These are new regression assumptions. Initial suggestions may use the current elicited prior, but never realized outcome values. Reference values and meaningful changes use predictor midranges and half-ranges. The R API also accepts explicit transformations."
       )
     ),
+    shiny::tags$details(
+      shiny::tags$summary("Outcome transformation (optional, requires y > 0)"),
+      shiny::p(
+        "Priors apply on the modeled (transformed) scale. Leave-one-out scores include the exact Jacobian so competing models compare on the original outcome scale. Learned Box-Cox estimates lambda inside every LOO fold from training data only."
+      ),
+      shiny::selectInput(
+        ns("baseline_outcome_transform"),
+        "Baseline outcome transform",
+        c(
+          "None (original scale)" = "none",
+          "Log: log(y)" = "log",
+          "Square root Box-Cox (lambda = 0.5)" = "sqrt",
+          "Fixed Box-Cox lambda" = "box_cox",
+          "Learned Box-Cox (profile likelihood)" = "box_cox_learned"
+        ),
+        selected = "none"
+      ),
+      shiny::numericInput(
+        ns("baseline_box_cox_lambda"),
+        "Baseline fixed Box-Cox lambda (when Fixed Box-Cox selected)",
+        0.5,
+        min = -5,
+        max = 5,
+        step = 0.1
+      ),
+      shiny::selectInput(
+        ns("extended_outcome_transform"),
+        "Extended outcome transform",
+        c(
+          "None (original scale)" = "none",
+          "Log: log(y)" = "log",
+          "Square root Box-Cox (lambda = 0.5)" = "sqrt",
+          "Fixed Box-Cox lambda" = "box_cox",
+          "Learned Box-Cox (profile likelihood)" = "box_cox_learned"
+        ),
+        selected = "none"
+      ),
+      shiny::numericInput(
+        ns("extended_box_cox_lambda"),
+        "Extended fixed Box-Cox lambda (when Fixed Box-Cox selected)",
+        0.5,
+        min = -5,
+        max = 5,
+        step = 0.1
+      )
+    ),
     shiny::actionButton(ns("preview"), "Preview regression priors"),
     shiny::uiOutput(ns("prior_card")),
     shiny::uiOutput(ns("result_card")),
@@ -226,17 +272,33 @@ regression_prior_details <- function(spec) {
     shiny::tags$p(paste(
       "Baseline:",
       paste(models[[1]]$model_terms, collapse = " + "),
+      if (outcome_transform_is_active(models[[1]]$outcome_transform)) {
+        paste0(" [outcome: ", models[[1]]$outcome_transform$label, "]")
+      } else {
+        ""
+      },
       if (length(models) == 2L) {
         paste0(
           "; extended (",
           spec$comparison_type,
           "): ",
-          paste(models[[2]]$model_terms, collapse = " + ")
+          paste(models[[2]]$model_terms, collapse = " + "),
+          if (outcome_transform_is_active(models[[2]]$outcome_transform)) {
+            paste0(" [outcome: ", models[[2]]$outcome_transform$label, "]")
+          } else {
+            ""
+          }
         )
       } else {
         ""
       }
     )),
+    if (length(spec$prior_domain_warnings)) {
+      shiny::tags$p(
+        class = "alert alert-warning",
+        paste(unlist(spec$prior_domain_warnings), collapse = " ")
+      )
+    },
     shiny::tags$details(
       shiny::tags$summary("Full assumptions and references"),
       shiny::tags$ul(lapply(spec$assumptions, shiny::tags$li)),
@@ -270,12 +332,37 @@ regression_result_details <- function(result) {
       "Exact Bayesian regression with unknown common noise. No sampling convergence checks are required. Predictive discrepancy checks use reproducible joint simulations."
     ),
     lapply(result$fits, function(f) {
+      ot <- regression_fit_outcome_transform(f)
+      has_ot <- outcome_transform_is_active(ot)
       shiny::tagList(
         shiny::tags$h5(paste(
           f$label,
           "\u2014",
-          paste(f$terms[-1], collapse = " + ")
+          paste(f$terms[-1], collapse = " + "),
+          if (has_ot) paste0(" [outcome: ", ot$label, "]") else ""
         )),
+        if (has_ot && isTRUE(ot$learned) && length(ot$fold_lambdas)) {
+          shiny::tags$p(sprintf(
+            "Learned Box-Cox stability: full-data lambda_hat = %.4g; per-fold lambda_-i range [%.4g, %.4g], SD %.4g (estimated strictly from training rows inside each LOO fold).",
+            ot$lambda,
+            ot$fold_lambda_range[1],
+            ot$fold_lambda_range[2],
+            ot$fold_lambda_sd
+          ))
+        } else if (has_ot) {
+          shiny::tags$p(sprintf(
+            "Fixed outcome transform: %s (lambda = %.4g fixed a priori). Coefficients and noise SD below are on the modeled scale; predictions and plots are back-transformed to %s.",
+            ot$kind,
+            ot$lambda,
+            result$spec$units
+          ))
+        },
+        if (!is.null(f$domain_warning)) {
+          shiny::tags$p(class = "alert alert-warning", f$domain_warning)
+        },
+        if (!is.null(f$prior_scale_warning)) {
+          shiny::tags$p(class = "alert alert-warning", f$prior_scale_warning)
+        },
         if (length(f$derived)) {
           shiny::tags$ul(lapply(f$derived, function(d) {
             shiny::tags$li(sprintf(
@@ -288,9 +375,10 @@ regression_result_details <- function(result) {
           }))
         },
         shiny::tags$p(sprintf(
-          "Measurement noise SD: median %.3g %s; central 90%% interval %.3g to %.3g. Leave-one-out log predictive score: %.2f.",
+          "Measurement noise SD%s: median %.3g %s; central 90%% interval %.3g to %.3g. Original-scale leave-one-out log predictive score: %.2f.",
+          if (has_ot) " (modeled scale)" else "",
           f$noise$median,
-          result$spec$units,
+          if (has_ot) "modeled units" else result$spec$units,
           f$noise$lower,
           f$noise$upper,
           f$elpd
@@ -395,6 +483,16 @@ regression_selected <- function(input, name, default) {
   unname(selected[nzchar(selected)])
 }
 
+# The drawer has no control for a learned transform's bounds, so bounds from a
+# draft stay until another kind is chosen.
+regression_outcome_choice <- function(kind, lambda, previous) {
+  kind <- kind %||% "none"
+  if (identical(kind, "box_cox")) {
+    return(list(kind = kind, lambda = lambda %||% 0.5))
+  }
+  if (identical(kind, previous$kind)) previous else list(kind = kind)
+}
+
 # The drawer describes the extended model by how it differs from the baseline.
 # Any pair of models can be written this way, including one that replaces a
 # linear predictor with a derived feature.
@@ -441,6 +539,8 @@ regression_server <- function(
     extended_derived <- shiny::reactiveVal(list())
     only_drops <- shiny::reactiveVal(FALSE)
     derived_sd_val <- shiny::reactiveVal(NULL)
+    baseline_ot_val <- shiny::reactiveVal(list(kind = "none"))
+    extended_ot_val <- shiny::reactiveVal(list(kind = "none"))
     status <- shiny::reactiveVal(
       "Attach predictor measurements, then ask chat to prepare a regression or preview the starting priors."
     )
@@ -462,6 +562,8 @@ regression_server <- function(
         extended_derived(list())
         only_drops(FALSE)
         derived_sd_val(NULL)
+        baseline_ot_val(list(kind = "none"))
+        extended_ot_val(list(kind = "none"))
         initialized <<- FALSE
       },
       ignoreInit = TRUE,
@@ -494,6 +596,16 @@ regression_server <- function(
         )
         only_drops(regression_only_drops(defaults$baseline, defaults$extended))
         derived_sd_val(defaults$derived_sd)
+        baseline_ot_val(
+          defaults$baseline$outcome_transform %||% list(kind = "none")
+        )
+        extended_ot_val(
+          if (!is.null(defaults$extended)) {
+            defaults$extended$outcome_transform %||% list(kind = "none")
+          } else {
+            list(kind = "none")
+          }
+        )
         initialized <<- TRUE
       }
     })
@@ -783,6 +895,28 @@ regression_server <- function(
       ignoreInit = TRUE,
       ignoreNULL = FALSE
     )
+    shiny::observeEvent(
+      list(input$baseline_outcome_transform, input$baseline_box_cox_lambda),
+      {
+        baseline_ot_val(regression_outcome_choice(
+          input$baseline_outcome_transform,
+          input$baseline_box_cox_lambda,
+          baseline_ot_val()
+        ))
+      },
+      ignoreInit = TRUE
+    )
+    shiny::observeEvent(
+      list(input$extended_outcome_transform, input$extended_box_cox_lambda),
+      {
+        extended_ot_val(regression_outcome_choice(
+          input$extended_outcome_transform,
+          input$extended_box_cox_lambda,
+          extended_ot_val()
+        ))
+      },
+      ignoreInit = TRUE
+    )
     output$model_summary <- shiny::renderUI({
       v <- values()
       describe <- function(model, label) {
@@ -826,20 +960,25 @@ regression_server <- function(
       left_out <- regression_selected(input, "left_out", default$left_out)
       bd <- baseline_derived()
       ed <- extended_derived()
+      b_ot <- baseline_ot_val()
+      e_ot <- extended_ot_val()
       base_model <- list(
         predictors = base_preds,
-        derived = bd
+        derived = bd,
+        outcome_transform = b_ot
       )
       left_out <- intersect(left_out, base_preds)
       ext_model <- if (
         length(added_preds) ||
           length(left_out) ||
           length(ed) ||
+          !identical(e_ot$kind, "none") ||
           (only_drops() && length(bd))
       ) {
         list(
           predictors = union(setdiff(base_preds, left_out), added_preds),
-          derived = ed
+          derived = ed,
+          outcome_transform = e_ot
         )
       } else {
         NULL
@@ -880,6 +1019,40 @@ regression_server <- function(
       extended_derived(
         if (!is.null(v$extended)) v$extended$derived %||% list() else list()
       )
+      b_ot <- outcome_transform_to_form(
+        v$baseline$outcome_transform %||% "none"
+      )
+      e_ot <- if (!is.null(v$extended)) {
+        outcome_transform_to_form(v$extended$outcome_transform %||% "none")
+      } else {
+        list(kind = "none")
+      }
+      baseline_ot_val(b_ot)
+      extended_ot_val(e_ot)
+      shiny::updateSelectInput(
+        session,
+        "baseline_outcome_transform",
+        selected = b_ot$kind
+      )
+      if (!is.null(b_ot$lambda)) {
+        shiny::updateNumericInput(
+          session,
+          "baseline_box_cox_lambda",
+          value = b_ot$lambda
+        )
+      }
+      shiny::updateSelectInput(
+        session,
+        "extended_outcome_transform",
+        selected = e_ot$kind
+      )
+      if (!is.null(e_ot$lambda)) {
+        shiny::updateNumericInput(
+          session,
+          "extended_box_cox_lambda",
+          value = e_ot$lambda
+        )
+      }
       only_drops(regression_only_drops(v$baseline, v$extended))
       shiny::updateCheckboxInput(session, "only_drops", value = only_drops())
       derived_sd_val(v$derived_sd)

@@ -65,6 +65,17 @@ design_regression <- function(
   }
   result <- entry$result
   f <- Filter(function(f) identical(f$label, entry$choice), result$fits)[[1]]
+  ot <- regression_fit_outcome_transform(f)
+  if (outcome_transform_is_active(ot)) {
+    abort_suppose(
+      c(
+        "{.fn design_regression} does not support outcome-transformed fits ({ot$label}).",
+        "i" = "Linear contrasts on g_lambda(y) do not equal original-unit linear utility or original-unit contrast variance.",
+        "i" = "Use an untransformed model for exact linear-contrast BED."
+      ),
+      "outcome_transform"
+    )
+  }
   fields <- regression_fit_source_predictors(f)
   check_text(purpose, "purpose")
   if (!purpose %in% c("estimate", "decide")) {

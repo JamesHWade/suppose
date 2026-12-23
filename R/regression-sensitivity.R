@@ -147,6 +147,8 @@ sensitivity_regression <- function(
   entry <- research_regression(x, regression_id)
   research_current_model(x, entry)
   f <- regression_selected_fit(entry)
+  ot <- regression_fit_outcome_transform(f)
+  has_ot <- outcome_transform_is_active(ot)
   check_count(draws, "draws", 200, 5000)
   check_count(seed, "seed", 0, .Machine$integer.max)
   check_number(meaningful_gain, "meaningful_gain")
@@ -195,7 +197,8 @@ sensitivity_regression <- function(
       "contrast"
     )
   }
-  y <- as.numeric(unlist(entry$result$observed))
+  y_raw <- as.numeric(unlist(entry$result$observed))
+  y <- if (has_ot) box_cox_forward(y_raw, ot$lambda) else y_raw
   prior <- Filter(
     function(p) identical(p$label, entry$choice),
     entry$result$spec$priors
@@ -335,11 +338,17 @@ sensitivity_regression <- function(
       source_predictors = regression_fit_source_predictors(f),
       model_terms = f$model_terms %||% f$terms[-1],
       derived = f$derived %||% list(),
+      outcome_transform = ot,
       observation_ids = entry$result$spec$observation_ids,
       contrast = lapply(seq_len(2), function(i) {
         as.list(contrast[i, , drop = FALSE])
       }),
-      units = entry$result$spec$units,
+      units = if (has_ot) {
+        sprintf("modeled scale (%s of %s)", ot$label, entry$result$spec$units)
+      } else {
+        entry$result$spec$units
+      },
+      outcome_units = entry$result$spec$units,
       meaningful_gain = meaningful_gain,
       powers = powers,
       components = components,
@@ -352,6 +361,18 @@ sensitivity_regression <- function(
       seed = seed,
       method = "exact-joint-normal-inverse-gamma-power-sensitivity-v1",
       interpretation = c(
+        if (has_ot) {
+          sprintf(
+            "Outcome transform (%s, lambda = %.4g%s) is held fixed across every sensitivity variant. Prior and likelihood perturbations and reported contrasts act on the modeled (transformed) scale and do not re-estimate lambda. The meaningful gain is read on that scale too, not in original units.",
+            ot$kind,
+            ot$lambda,
+            if (isTRUE(ot$learned)) {
+              ", learned from training data"
+            } else {
+              ", fixed a priori"
+            }
+          )
+        },
         "One component changes at a time. Power one is the original model. Prior power acts on the joint beta/variance density in its declared parameterization; it does not cover alternative model families or dependence assumptions.",
         "Utility variants keep the original posterior and change only the explicit preference threshold. Experiment costs and feasible settings stay fixed.",
         "Predictive-check tail areas have finite simulation uncertainty. Exact contrast probabilities and design scores do not use Monte Carlo estimates.",

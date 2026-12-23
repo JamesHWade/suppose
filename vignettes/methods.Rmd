@@ -85,6 +85,13 @@ squares use centered and scaled predictors; the other features are transformed
 first, then centered and scaled. Every constant is computed from the predictors
 or supplied by the user, and stays fixed in each leave-one-out refit.
 
+An outcome transform $g_\lambda(y)=(y^\lambda-1)/\lambda$, or $\log y$ at
+$\lambda=0$, fits the same model to $g_\lambda(y)$. Each held-out score adds
+$(\lambda-1)\log y_i$, the log Jacobian, so scores refer to the original outcome
+whatever the transform. A learned $\lambda$ maximizes the profile likelihood and is
+estimated again without the held-out outcome in every fold. Intervals are
+conditional on that estimate and leave out its uncertainty.
+
 ## Prospective assessment
 
 A commitment fixes measurement IDs, source, protocol, model basis, deadline,
