@@ -71,6 +71,8 @@ to 7,996.
 
 ## Not built
 
+Tracked in [#20](https://github.com/JamesHWade/suppose/issues/20) (milestone: `Next — Expansion & Hosted Pane`):
+
 - SC-3, the embedded layout; SC-4, the MCP entry point that registers these
   functions as `suppose_*` tools and the `turn-settled` host call.
 - SC-6: locking and compare-and-swap on record digests for records shared by

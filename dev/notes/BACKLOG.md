@@ -1,5 +1,7 @@
 # Suppose backlog
 
+> **Live tracker:** Active (`Now — Core Product Delight`) and upcoming (`Next — Expansion & Hosted Pane`) work is now tracked in [GitHub Issues](https://github.com/JamesHWade/suppose/issues). This file serves as the completed historical ledger (`SUP-001`–`SUP-038`), issue cross-reference, and parking lot for deferred M4/research-spike ideas.
+
 Created September 7, 2026. This is the implementation backlog for the direction in
 [CONCEPT.md](../../CONCEPT.md), using the vocabulary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -148,9 +150,10 @@ later outcome is identified but the implementation approach still needs to be
 worked out against concrete examples and current APIs. Acceptance checkboxes below reflect the implemented checkpoint. Completing a prerequisite does not automatically complete
 dependent work or its validation.
 
-Stable `SUP-###` IDs identify work across future tracker changes. This file is
-the local source of truth until an issue tracker is explicitly established; if
-migrated, replace detailed status tracking here with links to the actual issues.
+Stable `SUP-###` IDs identify work across tracker changes. Active and upcoming
+work is now tracked in [GitHub Issues](https://github.com/JamesHWade/suppose/issues)
+using milestones and triage labels (see `docs/agents/issue-tracker.md` and
+`docs/agents/triage-labels.md`); detailed live status lives on those issues.
 
 ## Milestones
 
@@ -223,34 +226,34 @@ claim records, elicitation inputs, and numerical probe. That initial chunk is no
 | [SUP-008](#sup-008) | Save and reopen a complete elicitation record | P0 | implemented | [SUP-003](#sup-003), [SUP-006](#sup-006) |
 | [SUP-009](#sup-009) | Deliver the first complete workbench flow | P0 | implemented | [SUP-007](#sup-007), [SUP-008](#sup-008) |
 | [SUP-010](#sup-010) | Add an ellmer assistant that proposes reviewable changes | P0 | implemented | [SUP-004](#sup-004), [SUP-006](#sup-006), [SUP-009](#sup-009) |
-| [SUP-011](#sup-011) | Validate and document the first-session experience | P0 | partial | [SUP-009](#sup-009), [SUP-010](#sup-010), [SUP-026](#sup-026), [SUP-027](#sup-027) |
+| [SUP-011](#sup-011) | Validate and document the first-session experience | P0 | partial · [#15](https://github.com/JamesHWade/suppose/issues/15) (`ready-for-human`) | [SUP-009](#sup-009), [SUP-010](#sup-010), [SUP-026](#sup-026), [SUP-027](#sup-027) |
 | [SUP-012](#sup-012) | Import observations with provenance and evidence roles | P1 | implemented | [SUP-008](#sup-008), [SUP-011](#sup-011) |
 | [SUP-013](#sup-013) | Update beliefs from observations and inspect model fit | P1 | implemented | [SUP-006](#sup-006), [SUP-012](#sup-012) |
 | [SUP-014](#sup-014) | Commit to and assess a prospective test | P1 | done | [SUP-012](#sup-012), [SUP-013](#sup-013) |
 | [SUP-015](#sup-015) | Show sensitivity to prior and likelihood assumptions | P1 | done | [SUP-013](#sup-013) |
 | [SUP-016](#sup-016) | Review predictive changes when a model grows | P1 | implemented | [SUP-007](#sup-007), [SUP-013](#sup-013) |
-| [SUP-017](#sup-017) | Support a user-supplied model or simulator | P2 | partial | [SUP-008](#sup-008), [SUP-016](#sup-016) |
-| [SUP-018](#sup-018) | Demonstrate the same workflow for a product forecast | P2 | needs-design | [SUP-014](#sup-014) |
-| [SUP-019](#sup-019) | Connect claims to a decision and its consequences | P2 | needs-design | [SUP-018](#sup-018), [SUP-015](#sup-015) |
-| [SUP-020](#sup-020) | Propose a useful next measurement through alloptr | P2 | needs-design | [SUP-014](#sup-014), [SUP-017](#sup-017) |
-| [SUP-021](#sup-021) | Store and retrieve accepted records through Graft | P3 | needs-design | [SUP-008](#sup-008), [SUP-011](#sup-011) |
-| [SUP-022](#sup-022) | Bring source-grounded research into a claim review | P3 | needs-design | [SUP-012](#sup-012), [SUP-010](#sup-010) |
-| [SUP-023](#sup-023) | Retain and compare judgments from multiple experts | P3 | needs-design | [SUP-004](#sup-004), [SUP-008](#sup-008), [SUP-011](#sup-011) |
-| [SUP-024](#sup-024) | Review consequential evidence changes over time | P3 | needs-design | [SUP-014](#sup-014), [SUP-021](#sup-021), [SUP-022](#sup-022) |
-| [SUP-025](#sup-025) | Review a portfolio of decisions with shared claims | P3 | needs-design | [SUP-019](#sup-019), [SUP-024](#sup-024) |
+| [SUP-017](#sup-017) | Support a user-supplied model or simulator | P2 | partial · [#18](https://github.com/JamesHWade/suppose/issues/18) (`Now`) | [SUP-008](#sup-008), [SUP-016](#sup-016) |
+| [SUP-018](#sup-018) | Demonstrate the same workflow for a product forecast | P2 | tracked · [#17](https://github.com/JamesHWade/suppose/issues/17) (`Now`) | [SUP-014](#sup-014) |
+| [SUP-019](#sup-019) | Connect claims to a decision and its consequences | P2 | tracked · [#22](https://github.com/JamesHWade/suppose/issues/22) (`Next`) | [SUP-018](#sup-018), [SUP-015](#sup-015) |
+| [SUP-020](#sup-020) | Propose a useful next measurement through a campaign backend | P2 | tracked · [#21](https://github.com/JamesHWade/suppose/issues/21), [#23](https://github.com/JamesHWade/suppose/issues/23) (`Next`) | [SUP-014](#sup-014), [SUP-017](#sup-017) |
+| [SUP-021](#sup-021) | Store and retrieve accepted records through Graft | P3 | parked | [SUP-008](#sup-008), [SUP-011](#sup-011) |
+| [SUP-022](#sup-022) | Bring source-grounded research into a claim review | P3 | parked | [SUP-012](#sup-012), [SUP-010](#sup-010) |
+| [SUP-023](#sup-023) | Retain and compare judgments from multiple experts | P3 | parked | [SUP-004](#sup-004), [SUP-008](#sup-008), [SUP-011](#sup-011) |
+| [SUP-024](#sup-024) | Review consequential evidence changes over time | P3 | parked | [SUP-014](#sup-014), [SUP-021](#sup-021), [SUP-022](#sup-022) |
+| [SUP-025](#sup-025) | Review a portfolio of decisions with shared claims | P3 | parked | [SUP-019](#sup-019), [SUP-024](#sup-024) |
 | [SUP-026](#sup-026) | Review tidyverse API design and consistent cli conditions | P0 | implemented | [SUP-003](#sup-003), [SUP-006](#sup-006) |
 | [SUP-027](#sup-027) | Ship the Suppose CLI through ir and rx | P0 | implemented | [SUP-007](#sup-007), [SUP-008](#sup-008), [SUP-026](#sup-026) |
 | [SUP-028](#sup-028) | Close a fitted Bayesian model-revision loop | P1 | implemented | [SUP-012](#sup-012), [SUP-013](#sup-013), [SUP-016](#sup-016) |
 | [SUP-029](#sup-029) | Review exact Bayesian next-measurement benefits | P1 | implemented | SUP-028 |
 | [SUP-030](#sup-030) | Freeze and assess regression-specific future measurements | P1 | implemented | SUP-014, SUP-028, SUP-029 |
-| [SUP-031](#sup-031) | Propose scientific interactions and transformations | P1 | ready | SUP-028 |
-| [SUP-032](#sup-032) | Connect richer reference models to projection predictive selection | P2 | needs-design | SUP-017, SUP-031 |
-| [SUP-033](#sup-033) | Evaluate multi-setting and nonlinear decision designs | P2 | needs-design | SUP-019, SUP-020, SUP-029 |
-| [SUP-034](#sup-034) | Evaluate Action-BED learned design and action policies | P3 | needs-design | SUP-017, SUP-033 |
-| [SUP-035](#sup-035) | Evaluate Bayesian equation alternatives as experimental hypotheses | P3 | needs-design | SUP-030, SUP-031, SUP-032, SUP-033 |
+| [SUP-031](#sup-031) | Propose scientific interactions and transformations | P1 | tracked · [#16](https://github.com/JamesHWade/suppose/issues/16) (`Now`) | SUP-028 |
+| [SUP-032](#sup-032) | Connect richer reference models to projection predictive selection | P2 | tracked · [#19](https://github.com/JamesHWade/suppose/issues/19) (`Now`) | SUP-017, SUP-031 |
+| [SUP-033](#sup-033) | Evaluate multi-setting and nonlinear decision designs | P2 | tracked · [#21](https://github.com/JamesHWade/suppose/issues/21), [#23](https://github.com/JamesHWade/suppose/issues/23) (`Next`) | SUP-019, SUP-020, SUP-029 |
+| [SUP-034](#sup-034) | Evaluate Action-BED learned design and action policies | P3 | parked | SUP-017, SUP-033 |
+| [SUP-035](#sup-035) | Evaluate Bayesian equation alternatives as experimental hypotheses | P3 | parked | SUP-030, SUP-031, SUP-032, SUP-033 |
 | [SUP-036](#sup-036) | Review sensitivity of regression and design choices | P1 | implemented | SUP-015, SUP-028, SUP-029 |
 | [SUP-037](#sup-037) | Continue a reviewed research plan without rebuilding its form | P1 | implemented | SUP-029 |
-| [SUP-038](#sup-038) | Explore the world implied by a model | P1 | in-progress | SUP-008, SUP-017 |
+| [SUP-038](#sup-038) | Explore the world implied by a model | P1 | implemented | SUP-008, SUP-017 |
 
 ## Work items
 
