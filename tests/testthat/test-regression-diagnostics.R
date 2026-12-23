@@ -86,12 +86,12 @@ test_that("regression_ppc flags omitted curvature and pairwise interactions and 
   }
   base_inter <- find_check(
     fit$fits[[1]],
-    "residual_interaction_temperature_duration"
+    "residual_interaction_temperature:duration"
   )
   base_curv <- find_check(fit$fits[[1]], "residual_curvature_temperature")
   ext_inter <- find_check(
     fit$fits[[2]],
-    "residual_interaction_temperature_duration"
+    "residual_interaction_temperature:duration"
   )
   ext_curv <- find_check(fit$fits[[2]], "residual_curvature_temperature")
 
@@ -100,6 +100,44 @@ test_that("regression_ppc flags omitted curvature and pairwise interactions and 
   expect_identical(ext_inter$status, "not_flagged")
   expect_identical(ext_curv$status, "not_flagged")
   expect_gt(fit$comparison$extended_minus_baseline, 40)
+})
+
+test_that("each pair of predictors keeps its own interaction check", {
+  n <- 24
+  f <- regression_fixture(n)
+  # Joined with an underscore, a:b_c and a_b:c would have the same name.
+  data <- withr::with_seed(5, {
+    data.frame(
+      observation_id = f$data$observation_id,
+      a = stats::rnorm(n),
+      b_c = stats::rnorm(n),
+      a_b = stats::rnorm(n),
+      c = stats::rnorm(n)
+    )
+  })
+  x <- f$record
+  x$predictors <- NULL
+  design <- regression_predictors(
+    x,
+    x$observations[[1]]$id,
+    data,
+    c(a = "mm", b_c = "mm", a_b = "mm", c = "mm"),
+    "synthetic:names",
+    "Synthetic analyst"
+  )
+  x <- record_predictors(x, design)
+  spec <- regression_prior(
+    x,
+    design$id,
+    baseline = regression_model("a"),
+    location = 54,
+    intercept_sd = 10,
+    effect_sd = 20,
+    noise_sd = 3
+  )
+  fit <- fit_regression(x, spec, TRUE, TRUE, draws = 200)
+  checks <- vapply(fit$fits[[1]]$checks, `[[`, character(1), "statistic")
+  expect_length(grep("^residual_interaction_", checks), choose(4, 2))
 })
 
 test_that("plot_regression disagreement view handles 1D, 2D, and 3-5D held-constant captions", {

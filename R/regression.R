@@ -785,7 +785,8 @@ regression_ppc <- function(d, design, post, draws, seed) {
           if (is.null(inter)) {
             next
           }
-          statistics[[paste0("residual_interaction_", a, "_", b)]] <- list(
+          # Predictor names can contain "_" but never ":".
+          statistics[[paste0("residual_interaction_", a, ":", b)]] <- list(
             upper_only = TRUE,
             observed = apply(observed_residual, 1, function(r) {
               abs(stats::cor(r, inter))
