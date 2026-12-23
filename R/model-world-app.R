@@ -1,20 +1,25 @@
 world_inventory <- function(x) {
   validate_model_world(x)
   ot <- world_outcome_type(x)
+  vt <- world_varying_type(x)
   out <- list(
     id = x$id,
     title = x$title,
     scope = x$scope,
     source = x$source,
     outcome_type = ot,
+    varying_type = vt,
     threshold = x$threshold,
     lower_bound = x$lower_bound,
     varying = x$varying,
     units = x$units,
     outcome_units = x$outcome_units,
     training_range = x$training_range,
+    observed_levels = x$observed_levels,
     response_scale = x$response_scale,
     trials = x$trials,
+    group_scope = x$group_scope,
+    sample_new_levels = x$sample_new_levels,
     structure = x$structure,
     assumptions = x$assumptions,
     capabilities = x$capabilities,
@@ -58,12 +63,55 @@ world_setting_label <- function(w, index) {
 
 world_value_label <- function(w, index, predictor) {
   value <- w$scenarios[[index]][[predictor]]
-  paste(format(value, trim = TRUE), w$units[[predictor]])
+  if (is.character(value)) {
+    paste0(value, ' (', w$units[[predictor]], ')')
+  } else {
+    paste(format(value, trim = TRUE), w$units[[predictor]])
+  }
+}
+
+world_format_group_scope <- function(w) {
+  if (is.null(w$group_scope)) {
+    return(NULL)
+  }
+  parts <- vapply(
+    names(w$group_scope),
+    function(g) paste0(g, ' = ', w$group_scope[[g]]),
+    character(1)
+  )
+  txt <- paste0('Prediction level: ', paste(parts, collapse = '; '), '.')
+  if (!is.null(w$sample_new_levels)) {
+    txt <- paste0(
+      txt,
+      ' Unseen groups sampled via sample_new_levels = "',
+      w$sample_new_levels,
+      '".'
+    )
+  }
+  txt
 }
 
 world_scenario_control <- function(ns, w, value = NULL) {
   label <- paste0(w$varying, ' (', w$units[[w$varying]], ')')
   ref <- world_reference_index(w)
+  if (identical(world_varying_type(w), 'categorical')) {
+    levels_all <- vapply(
+      w$scenarios,
+      function(s) as.character(s[[w$varying]]),
+      character(1)
+    )
+    sel <- as.character(value %||% levels_all[ref])
+    if (!length(sel) || !sel %in% levels_all) {
+      sel <- levels_all[ref]
+    }
+    return(shiny::selectInput(
+      ns('scenario'),
+      label,
+      choices = levels_all,
+      selected = sel,
+      selectize = FALSE
+    ))
+  }
   settings <- vapply(w$scenarios, function(s) s[[w$varying]], numeric(1))
   sel <- suppressWarnings(as.numeric(value %||% settings[ref]))
   if (!length(sel) || !is.finite(sel)) {
@@ -264,7 +312,7 @@ model_world_ui <- function(id, worlds, values = list()) {
       shiny::tags$details(
         shiny::tags$summary('Bring your own model'),
         shiny::p(
-          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes, counts, events and proportions, with smooths, nonlinear formulas and formulas for distributional parameters. See ?inspect_model for supported models.'
+          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes, counts, events and proportions, with categorical predictors, groups, smooths and nonlinear formulas. See ?inspect_model for supported models.'
         ),
         shiny::p(
           'The exported JSON contains predictions and reviews, not executable model objects. See the model-world guide for the full example and supported capabilities.'
@@ -430,6 +478,21 @@ model_world_server <- function(
     index <- shiny::reactive({
       w <- world()
       raw <- input$scenario
+      if (identical(world_varying_type(w), 'categorical')) {
+        levels_all <- vapply(
+          w$scenarios,
+          function(s) as.character(s[[w$varying]]),
+          character(1)
+        )
+        if (is.null(raw) || !length(raw)) {
+          return(world_reference_index(w))
+        }
+        hit <- match(as.character(raw)[1], levels_all)
+        if (is.na(hit)) {
+          return(world_reference_index(w))
+        }
+        return(hit)
+      }
       shiny::req(raw)
       val <- suppressWarnings(as.numeric(raw))
       shiny::req(is.finite(val))
@@ -535,6 +598,7 @@ model_world_server <- function(
     output$intro <- shiny::renderUI({
       w <- world()
       fixed_cols <- setdiff(names(w$units), w$varying)
+      group_note <- world_format_group_scope(w)
       shiny::tagList(
         if (
           (w$provenance$max_rhat %||% Inf) > 1.01 ||
@@ -548,6 +612,9 @@ model_world_server <- function(
         },
         shiny::h3(w$title),
         shiny::p(w$scope),
+        if (!is.null(group_note)) {
+          shiny::p(class = 'world-alert', group_note)
+        },
         if (!is.null(w$response_scale) && !is.null(w$trials)) {
           shiny::p(
             class = 'hint',
@@ -610,11 +677,18 @@ model_world_server <- function(
         s <- current_summary()
         ot <- world_outcome_type(w)
         setting_txt <- world_setting_label(w, index())
-        range_txt <- sprintf(
-          'Fitting range %g to %g',
-          w$training_range[1],
-          w$training_range[2]
-        )
+        range_txt <- if (identical(world_varying_type(w), 'categorical')) {
+          paste(
+            'Observed levels:',
+            paste(w$observed_levels, collapse = ', ')
+          )
+        } else {
+          sprintf(
+            'Fitting range %g to %g',
+            w$training_range[1],
+            w$training_range[2]
+          )
+        }
         if (identical(ot, 'binary')) {
           return(sprintf(
             '%s. At %s, median event probability is %.1f percent (central 90 percent interval %.1f to %.1f percent), with %.1f percent simulated 1 outcomes across draws. Experiment %d shown. %s.',
@@ -656,6 +730,14 @@ model_world_server <- function(
       desc <- if (identical(ot, 'binary')) {
         paste(
           'Purple line/dot: one coherent expected event-probability draw. Shaded band/interval: pointwise central 90% interval for the event probability (no [0, 1] future-outcome quantile band). Orange dots: simulated 0/1 outcomes from that same draw. Experiment',
+          draw(),
+          'of',
+          length(w$expected),
+          '.'
+        )
+      } else if (identical(world_varying_type(w), 'categorical')) {
+        paste(
+          'Discrete level comparisons with no interpolation between categories. Purple dots: one shared expected-response draw. Orange triangles: simulated outcomes from that same draw. Vertical intervals: pointwise central 90% intervals for expected responses (inner) and future outcomes (outer). Experiment',
           draw(),
           'of',
           length(w$expected),
@@ -902,10 +984,18 @@ model_world_server <- function(
           ))
         }
       }
-      range_msg <- if (outside) {
-        'This scenario is outside the supplied fitting range. The prediction extends the chosen model structure; these fitting data do not directly check it here.'
+      range_msg <- if (identical(world_varying_type(w), 'categorical')) {
+        if (outside) {
+          'This level was not observed in the supplied fitting data. The prediction extends the chosen model structure to an unseen category.'
+        } else {
+          'This level was observed in the supplied fitting data. That alone does not establish applicability, adequacy or a causal effect.'
+        }
       } else {
-        'This scenario is within the supplied fitting range. That alone does not establish applicability, adequacy or a causal effect.'
+        if (outside) {
+          'This scenario is outside the supplied fitting range. The prediction extends the chosen model structure; these fitting data do not directly check it here.'
+        } else {
+          'This scenario is within the supplied fitting range. That alone does not establish applicability, adequacy or a causal effect.'
+        }
       }
       shiny::tagList(
         change_ui,
@@ -1209,6 +1299,7 @@ world_comparable <- function(x, y) {
     identical(x$provenance$data_hash, y$provenance$data_hash) &&
     identical(x$response_scale, y$response_scale) &&
     identical(x$trials, y$trials) &&
+    identical(x$group_scope, y$group_scope) &&
     identical(world_outcome_type(x), world_outcome_type(y))
 }
 
@@ -1217,8 +1308,11 @@ plot_model_world_caption <- function(x, comparison = NULL, extra = NULL) {
   if (!is.null(comparison)) {
     notes <- c(
       notes,
-      'Teal dashed line: comparison model median expected response.'
+      'Teal dashed line or marker: comparison model median expected response.'
     )
+  }
+  if (!is.null(x$group_scope)) {
+    notes <- c(notes, world_format_group_scope(x))
   }
   if (identical(world_outcome_type(x), 'count')) {
     notes <- c(notes, 'Count model: non-negative integer outcomes.')
@@ -1234,11 +1328,18 @@ plot_model_world_caption <- function(x, comparison = NULL, extra = NULL) {
   if (!length(notes)) NULL else paste(notes, collapse = ' ')
 }
 
-world_plot_fitting_points <- function(p, x) {
+world_plot_fitting_points <- function(p, x, x_levels = NULL) {
   if (!length(x$fitting_points)) {
     return(p)
   }
   pts <- do.call(rbind, lapply(x$fitting_points, as.data.frame))
+  if (!is.null(x_levels)) {
+    pts <- pts[pts$x %in% x_levels, , drop = FALSE]
+    if (!nrow(pts)) {
+      return(p)
+    }
+    pts$x <- factor(pts$x, levels = x_levels)
+  }
   p +
     ggplot2::geom_point(
       data = pts,
@@ -1248,6 +1349,117 @@ world_plot_fitting_points <- function(p, x) {
       alpha = 0.45,
       size = 1.2
     )
+}
+
+plot_model_world_categorical <- function(
+  x,
+  index,
+  draw,
+  threshold,
+  comparison
+) {
+  ot <- world_outcome_type(x)
+  d <- world_scenarios(x)
+  levels_ord <- as.character(d[[x$varying]])
+  x_fac <- factor(levels_ord, levels = levels_ord)
+  e <- world_matrix(x, 'expected')
+  y <- world_matrix(x, 'future')
+  interval <- function(m, p) {
+    apply(m, 2, stats::quantile, probs = p, names = FALSE)
+  }
+  frame <- data.frame(
+    x = x_fac,
+    elo = interval(e, 0.05),
+    ehi = interval(e, 0.95),
+    ylo = interval(y, 0.05),
+    yhi = interval(y, 0.95),
+    curve = e[draw, ],
+    outcome = y[draw, ],
+    unseen = !levels_ord %in% x$observed_levels
+  )
+  unseen <- levels_ord[frame$unseen]
+  extra <- if (length(unseen)) {
+    paste(
+      'Unseen level(s) not in fitting data:',
+      paste(unseen, collapse = ', '),
+      '.'
+    )
+  }
+  p <- ggplot2::ggplot(frame, ggplot2::aes(x = .data$x))
+  if (!identical(ot, 'binary')) {
+    p <- p +
+      ggplot2::geom_linerange(
+        ggplot2::aes(ymin = .data$ylo, ymax = .data$yhi),
+        color = '#e6dbea',
+        linewidth = 5.5,
+        alpha = 0.85
+      )
+  }
+  p <- p +
+    ggplot2::geom_linerange(
+      ggplot2::aes(ymin = .data$elo, ymax = .data$ehi),
+      color = '#b7a0ce',
+      linewidth = if (identical(ot, 'binary')) 4.5 else 3,
+      alpha = 0.85
+    ) +
+    ggplot2::geom_hline(
+      yintercept = threshold,
+      color = '#826d30',
+      linetype = 3
+    ) +
+    ggplot2::geom_vline(
+      xintercept = index,
+      color = '#b74d08',
+      linewidth = 0.4,
+      linetype = 2
+    ) +
+    ggplot2::geom_point(
+      ggplot2::aes(y = .data$curve),
+      color = '#633b83',
+      size = 2.8
+    ) +
+    ggplot2::geom_point(
+      ggplot2::aes(y = .data$outcome),
+      color = '#b74d08',
+      shape = 17,
+      size = 2.4,
+      alpha = 0.85,
+      position = ggplot2::position_nudge(x = 0.14)
+    ) +
+    ggplot2::labs(
+      x = paste0(x$varying, ' (', x$units[[x$varying]], ')'),
+      y = if (identical(ot, 'binary')) {
+        paste0('Event probability: ', x$response, ' (', x$outcome_units, ')')
+      } else {
+        paste0(x$response, ' (', x$outcome_units, ')')
+      },
+      caption = plot_model_world_caption(x, comparison, extra = extra)
+    ) +
+    ggplot2::theme_minimal(base_size = 13) +
+    ggplot2::theme(
+      panel.grid.minor = ggplot2::element_blank(),
+      plot.background = ggplot2::element_rect(fill = '#fffdf9', color = NA)
+    )
+  if (identical(ot, 'binary')) {
+    p <- p + ggplot2::coord_cartesian(ylim = c(-0.04, 1.04))
+  }
+  p <- world_plot_fitting_points(p, x, x_levels = levels_ord)
+  if (!is.null(comparison)) {
+    p <- p +
+      ggplot2::geom_point(
+        data = data.frame(
+          x = x_fac,
+          y = apply(world_matrix(comparison, 'expected'), 2, stats::median)
+        ),
+        ggplot2::aes(x = .data$x, y = .data$y),
+        inherit.aes = FALSE,
+        color = '#197a75',
+        shape = 18,
+        size = 3,
+        position = ggplot2::position_nudge(x = -0.14)
+      )
+  }
+  p
 }
 
 plot_model_world_binary <- function(x, index, draw, threshold, comparison) {
@@ -1337,9 +1549,11 @@ plot_model_world_binary <- function(x, index, draw, threshold, comparison) {
 #' optional comparison line is its median expected response, not a matched draw.
 #' Events show the uncertainty of their probability, with simulated outcomes at 0
 #' and 1.
+#' A categorical predictor gets separate intervals, with no line between levels.
 #' @param x A snapshot from [inspect_model()] or [suppose_model_example()].
 #' @param scenario Scenario row to mark. Defaults to the setting nearest the
 #'   midpoint of the fitting range.
+#'   For a categorical predictor, it defaults to the first fitted level.
 #' @param realization Retained posterior draw to display.
 #' @param threshold Meaningful response threshold.
 #' @param comparison Optional snapshot with identical fitting data, scenarios,
@@ -1401,6 +1615,9 @@ draw_model_world <- function(
   index <- scenario
   draw <- realization
 
+  if (identical(world_varying_type(x), 'categorical')) {
+    return(plot_model_world_categorical(x, index, draw, threshold, comparison))
+  }
   if (identical(world_outcome_type(x), 'binary')) {
     return(plot_model_world_binary(x, index, draw, threshold, comparison))
   }

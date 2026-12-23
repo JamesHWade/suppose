@@ -102,11 +102,21 @@ brms_parse_trials <- function(
   )
 }
 
-# Variables the model uses as predictors, whatever else they are used for.
+# Variables used outside group-level terms. A prediction that leaves those terms
+# out still needs these.
 brms_fixed_vars <- function(parts) {
   unique(unlist(
     lapply(parts, function(part) {
       lapply(part[c("fe", "sm", "offset", "covars")], all.vars)
+    }),
+    use.names = FALSE
+  ))
+}
+
+brms_group_term_vars <- function(rows) {
+  unique(unlist(
+    lapply(seq_len(NROW(rows)), function(i) {
+      c(all.vars(rows$gcall[[i]]$allvars), all.vars(rows$form[[i]]))
     }),
     use.names = FALSE
   ))
@@ -238,6 +248,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
   # Special terms can sit in the formula of any parameter.
   all_parts <- c(bt$dpars %||% list(), bt$nlpars %||% list())
   smooth_labels <- character()
+  group_rows <- list()
   for (nm in names(all_parts)) {
     part <- all_parts[[nm]]
     if (!is.list(part)) {
@@ -276,11 +287,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
       )
     }
     if (is.data.frame(part$re) && nrow(part$re) > 0L) {
-      abort_suppose(
-        "Group-level terms ({.val {unique(as.character(part$re$group))}}) are not supported: a prediction would need to say which groups it describes.",
-        "unsupported",
-        call = call
-      )
+      group_rows[[length(group_rows) + 1L]] <- part$re
     }
   }
   has_autocor <- any(vapply(
@@ -299,6 +306,19 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
     )
   }
 
+  re_df <- if (length(group_rows)) do.call(rbind, group_rows) else NULL
+  if (any(re_df$gtype == "mm")) {
+    abort_suppose(
+      "Multi-membership terms ({.fn mm}) are not supported: a prediction level would need a set of groups and weights for every scenario.",
+      "unsupported",
+      call = call
+    )
+  }
+  groups <- if (!is.null(re_df)) {
+    unique(as.character(re_df$group))
+  } else {
+    character()
+  }
   # Formulas for parameters other than the mean.
   dpar_names <- names(bt$dpars %||% list())
   aux_dpars <- setdiff(dpar_names, "mu")
@@ -351,6 +371,8 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
     nl_formulas = nl_formulas,
     smooths = unique(smooth_labels),
     fixed_vars = brms_fixed_vars(all_parts),
+    re_df = re_df,
+    groups = groups,
     formula_text = paste(
       deparse(form$formula, width.cutoff = 500L),
       collapse = " "
@@ -358,18 +380,201 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
   )
 }
 
+brms_resolve_group_scope <- function(
+  info,
+  group_scope,
+  sample_new_levels,
+  model_data,
+  scenarios,
+  call = rlang::caller_env()
+) {
+  groups <- info$groups
+  if (!length(groups)) {
+    if (!is.null(group_scope)) {
+      abort_suppose(
+        "{.arg group_scope} applies only to hierarchical models with group-level terms ({.code |}).",
+        "group_scope",
+        call = call
+      )
+    }
+    return(list(
+      has_groups = FALSE,
+      scopes = NULL,
+      sample_new_levels = NULL,
+      re_formula = NULL,
+      allow_new_levels = FALSE,
+      used_vars = character(),
+      unused_vars = character()
+    ))
+  }
+  valid_scopes <- c("new_group", "observed_group", "population_mean")
+  if (is.null(group_scope)) {
+    abort_suppose(
+      c(
+        "Hierarchical models with group-level terms ({.val {groups}}) require an explicit {.arg group_scope} with no silent default.",
+        "i" = "Supply one of {.val {valid_scopes}} as a scalar or a named character vector keyed by grouping factor."
+      ),
+      "group_scope",
+      call = call
+    )
+  }
+  if (
+    !is.character(group_scope) || anyNA(group_scope) || !length(group_scope)
+  ) {
+    abort_suppose(
+      "{.arg group_scope} must be a character scalar or named vector using {.val {valid_scopes}}.",
+      "group_scope",
+      call = call
+    )
+  }
+  if (length(group_scope) == 1L && is.null(names(group_scope))) {
+    scopes <- stats::setNames(rep(group_scope, length(groups)), groups)
+  } else {
+    if (
+      is.null(names(group_scope)) ||
+        anyDuplicated(names(group_scope)) ||
+        !setequal(names(group_scope), groups)
+    ) {
+      abort_suppose(
+        "Named {.arg group_scope} must specify every grouping factor exactly once: {.val {groups}}.",
+        "group_scope",
+        call = call
+      )
+    }
+    scopes <- group_scope[groups]
+  }
+  if (!all(scopes %in% valid_scopes)) {
+    abort_suppose(
+      "Each {.arg group_scope} entry must be one of {.val {valid_scopes}}.",
+      "group_scope",
+      call = call
+    )
+  }
+  sample_new_levels <- rlang::arg_match(
+    sample_new_levels,
+    c("gaussian", "uncertainty"),
+    error_call = call
+  )
+  # Validate supplied group levels in scenarios against model_data.
+  active_groups <- names(scopes)[scopes != "population_mean"]
+  for (g in active_groups) {
+    g_vars <- strsplit(g, ":", fixed = TRUE)[[1]]
+    missing_g <- setdiff(g_vars, names(scenarios))
+    if (length(missing_g)) {
+      abort_suppose(
+        "Group scope {.val {scopes[[g]]}} for {.val {g}} requires column(s) {.val {missing_g}} in {.arg scenarios}.",
+        "group_scope",
+        call = call
+      )
+    }
+    if (length(g_vars) == 1L) {
+      obs_vals <- unique(as.character(model_data[[g_vars]]))
+      scen_vals <- unique(as.character(scenarios[[g_vars]]))
+    } else {
+      obs_vals <- unique(apply(
+        model_data[g_vars],
+        1,
+        paste,
+        collapse = ":"
+      ))
+      scen_vals <- unique(apply(
+        scenarios[g_vars],
+        1,
+        paste,
+        collapse = ":"
+      ))
+    }
+    if (identical(scopes[[g]], "observed_group")) {
+      unseen <- setdiff(scen_vals, obs_vals)
+      if (length(unseen)) {
+        abort_suppose(
+          "Group scope {.val observed_group} for {.val {g}} cannot use unseen level(s) {.val {unseen}}; choose observed levels or use {.code group_scope = \"new_group\"}.",
+          "group_scope",
+          call = call
+        )
+      }
+    } else if (identical(scopes[[g]], "new_group")) {
+      already_seen <- intersect(scen_vals, obs_vals)
+      if (length(already_seen)) {
+        abort_suppose(
+          "Group scope {.val new_group} for {.val {g}} expects an unseen group label, not observed level(s) {.val {already_seen}}; use {.code group_scope = \"observed_group\"} or supply a new label.",
+          "group_scope",
+          call = call
+        )
+      }
+    }
+  }
+  is_active <- info$re_df$group %in% active_groups
+  # Construct re_formula for brms::posterior_epred / posterior_predict.
+  if (!length(active_groups)) {
+    re_formula <- NA
+  } else if (length(active_groups) == length(groups)) {
+    re_formula <- NULL
+  } else {
+    keep_rows <- info$re_df[is_active, , drop = FALSE]
+    parts <- vapply(
+      seq_len(nrow(keep_rows)),
+      function(i) {
+        rhs <- paste(
+          deparse(keep_rows$form[[i]][[2]], width.cutoff = 500L),
+          collapse = " "
+        )
+        sep <- if (isFALSE(keep_rows$cor[i])) {
+          "||"
+        } else if (
+          !is.null(keep_rows$id) &&
+            !is.na(keep_rows$id[i]) &&
+            nzchar(keep_rows$id[i])
+        ) {
+          paste0("| ", keep_rows$id[i], " |")
+        } else {
+          "|"
+        }
+        term <- keep_rows$gcall[[i]]
+        # gr(site, by = arm) has to be repeated in full to match the fitted term.
+        group <- if (nzchar(term$by)) term$label else keep_rows$group[i]
+        sprintf("(%s %s %s)", rhs, sep, group)
+      },
+      character(1)
+    )
+    re_formula <- stats::as.formula(paste(
+      "~",
+      paste(unique(parts), collapse = " + ")
+    ))
+  }
+  uses_new <- any(scopes == "new_group")
+  list(
+    has_groups = TRUE,
+    scopes = as.list(scopes),
+    sample_new_levels = if (uses_new) sample_new_levels else NULL,
+    re_formula = re_formula,
+    allow_new_levels = uses_new,
+    used_vars = brms_group_term_vars(info$re_df[is_active, , drop = FALSE]),
+    unused_vars = brms_group_term_vars(info$re_df[!is_active, , drop = FALSE])
+  )
+}
+
 # Expected and future outcomes for the same posterior draws, from one prepared set
 # of predictions.
+# Asking brms for each separately would invent a new group twice, so the two would
+# describe different groups.
 brms_predict_scenarios <- function(
   model,
   scenarios,
-  draw_ids
+  draw_ids,
+  args = list()
 ) {
-  prepared <- brms::prepare_predictions(
-    model,
-    newdata = scenarios,
-    draw_ids = draw_ids,
-    check_response = FALSE
+  prepared <- do.call(
+    brms::prepare_predictions,
+    c(
+      list(
+        model,
+        newdata = scenarios,
+        draw_ids = draw_ids,
+        check_response = FALSE
+      ),
+      args
+    )
   )
   list(
     # posterior_epred() has no defaults for these once predictions are prepared.
@@ -404,6 +609,9 @@ brms_extract_diagnostics <- function(model) {
       return(vals)
     }
     tables <- list(obj$fixed, obj$spec_pars, obj$splines)
+    if (is.list(obj$random)) {
+      tables <- c(tables, unname(obj$random))
+    }
     for (tbl in tables) {
       if ((is.matrix(tbl) || is.data.frame(tbl)) && col %in% colnames(tbl)) {
         vals <- c(vals, as.numeric(tbl[, col]))

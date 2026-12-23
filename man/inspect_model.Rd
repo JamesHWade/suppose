@@ -19,17 +19,21 @@ inspect_model(
   lower_bound = NULL,
   draws = 400L,
   seed = 47L,
-  scale = c("proportion", "count")
+  scale = c("proportion", "count"),
+  group_scope = NULL,
+  sample_new_levels = c("gaussian", "uncertainty")
 )
 }
 \arguments{
 \item{model}{A fitted \code{brmsfit}.}
 
-\item{scenarios}{A data frame of numeric predictor settings, 2 to 101 rows.
-Include any variable in \code{trials()}.}
+\item{scenarios}{A data frame of 2 to 101 predictor settings, with numbers or
+category labels. Include every predictor the prediction uses, and any
+variable in \code{trials()}.}
 
-\item{varying}{Name of the predictor shown on the horizontal axis. Other
-predictors must be constant across these scenarios.}
+\item{varying}{Name of the predictor shown on the horizontal axis: increasing
+numbers, or distinct categories. Other predictors must be constant across
+these scenarios.}
 
 \item{units}{Named character vector giving units for every predictor.}
 
@@ -43,9 +47,10 @@ predictors must be constant across these scenarios.}
 
 \item{assumptions}{Author-supplied scientific assumptions, as text.}
 
-\item{training_range}{Observed range of \code{varying} in the fitting data.
-Defaults to the actual range. If supplied, it must match that range.
-Being inside a marginal fitting range does not establish applicability.}
+\item{training_range}{Observed range of a numeric \code{varying} in the fitting
+data. Defaults to the actual range. If supplied, it must match that range.
+Being inside a marginal fitting range does not establish applicability. For
+a categorical \code{varying}, the fitted levels are recorded instead.}
 
 \item{threshold}{Meaningful response threshold in outcome units, or a
 probability from 0 to 1 for \code{bernoulli} models and proportions.}
@@ -59,6 +64,14 @@ probability from 0 to 1 for \code{bernoulli} models and proportions.}
 \item{scale}{For \code{binomial} models, show the \code{"proportion"} of trials or the
 \code{"count"} of events. Fitted counts are shown only when every fitted cohort
 matches a scenario's number of trials.}
+
+\item{group_scope}{Prediction level for a model with group-level terms:
+\code{"new_group"}, \code{"observed_group"} or \code{"population_mean"}. Give one value, or
+a character vector named by grouping factor.}
+
+\item{sample_new_levels}{How a new group's effects are drawn: \code{"gaussian"}
+from the fitted group distribution, or \code{"uncertainty"} from the fitted
+groups' own draws.}
 }
 \value{
 A sealed \code{suppose_model_world} containing scenarios, predictions,
@@ -76,18 +89,26 @@ The model's formula is read with \code{\link[brms:brmsterms]{brms::brmsterms()}}
 \code{gaussian} and \code{student} (identity or log link), \code{lognormal} (identity),
 \code{Gamma} (log or identity), \code{Beta} (logit), \code{poisson} and \code{negbinomial} (log),
 and \code{bernoulli} and \code{binomial} (logit, probit or cloglog). Formulas may use
-numeric predictors, arithmetic, \code{s()} smooths, formulas for distributional
-parameters such as \code{sigma ~ x}, nonlinear formulas (\code{nl = TRUE}), and
-\code{trials()}.
+numeric and categorical predictors, arithmetic, \code{s()} smooths, formulas for
+distributional parameters such as \code{sigma ~ x}, nonlinear formulas
+(\code{nl = TRUE}), group-level terms, and \code{trials()}.
 
 These need another prediction contract and are refused with a reason:
 multivariate models, custom families and Stan code, responses computed inside
 the formula such as \code{log(y)}, other response additions such as \code{weights()},
-categorical predictors, group-level terms, autocorrelation, special terms
-such as \code{mo()} and \code{gp()}, prior-only fits, and fits not made by MCMC
-sampling.
+autocorrelation, special terms such as \code{mo()}, \code{gp()} and \code{mm()}, prior-only
+fits, and fits not made by MCMC sampling.
 
 Predictions are conditional on the supplied inputs; they do not model their
 distribution. The fit remains in the caller's R session and is not serialized
 into a record.
 }
+\section{Prediction levels}{
+
+A model with group-level terms describes several kinds of future outcome, so
+\code{group_scope} has no default. \code{"observed_group"} predicts for a fitted group.
+\code{"new_group"} predicts for a group the model has not seen: each simulated
+experiment happens in one such group, and its expected outcomes include that
+group's effect. \code{"population_mean"} leaves group effects out.
+}
+
