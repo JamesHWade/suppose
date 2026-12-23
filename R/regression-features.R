@@ -913,7 +913,11 @@ regression_comparison_type <- function(frozen_models) {
   ext <- frozen_models[[2]]
   # Keyed by meaning, so the same interaction written either way round matches.
   term_sigs <- function(m) {
-    lin <- stats::setNames(paste0("linear:", m$predictors), m$predictors)
+    # paste0() alone turns no predictors into one unnamed signature.
+    lin <- stats::setNames(
+      paste0("linear:", m$predictors, recycle0 = TRUE),
+      m$predictors
+    )
     der <- if (length(m$derived)) {
       stats::setNames(
         vapply(m$derived, frozen_feature_signature, character(1)),

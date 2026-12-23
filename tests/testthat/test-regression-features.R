@@ -719,3 +719,33 @@ test_that("prior changes work when a supplied center is outside a feature's doma
     )
   }
 })
+
+test_that("models made only of derived features compare as nested or not", {
+  f <- regression_fixture()
+  log_duration <- feature_log("duration", rationale = "Diminishing returns")
+  sqrt_temperature <- feature_sqrt("temperature", rationale = "Softer rise")
+  compare <- function(baseline, extended) {
+    regression_prior(
+      f$record,
+      f$design$id,
+      baseline = regression_model(derived = baseline),
+      extended = regression_model(derived = extended),
+      location = 54,
+      intercept_sd = 10,
+      effect_sd = 20,
+      noise_sd = 3
+    )$comparison_type
+  }
+  expect_identical(
+    compare(list(log_duration), list(log_duration, sqrt_temperature)),
+    "nested"
+  )
+  expect_identical(
+    compare(list(log_duration), list(sqrt_temperature)),
+    "non_nested"
+  )
+  expect_error(
+    compare(list(log_duration), list(log_duration)),
+    class = "suppose_design"
+  )
+})
