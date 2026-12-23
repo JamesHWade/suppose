@@ -15,12 +15,12 @@ plot_model_world(
 \arguments{
 \item{x}{A snapshot from \code{\link[=inspect_model]{inspect_model()}} or \code{\link[=suppose_model_example]{suppose_model_example()}}.}
 
-\item{scenario}{Scenario row to mark. Defaults to the row nearest the midpoint
-of the supplied fitting range.}
+\item{scenario}{Scenario row to mark. Defaults to the setting nearest the
+midpoint of the fitting range.}
 
 \item{realization}{Retained posterior draw to display.}
 
-\item{threshold}{Meaningful response threshold in outcome units.}
+\item{threshold}{Meaningful response threshold.}
 
 \item{comparison}{Optional snapshot with identical fitting data, scenarios,
 response and units.}

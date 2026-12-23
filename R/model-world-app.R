@@ -1,10 +1,12 @@
 world_inventory <- function(x) {
   validate_model_world(x)
-  list(
+  ot <- world_outcome_type(x)
+  out <- list(
     id = x$id,
     title = x$title,
     scope = x$scope,
     source = x$source,
+    outcome_type = ot,
     threshold = x$threshold,
     lower_bound = x$lower_bound,
     varying = x$varying,
@@ -31,6 +33,49 @@ world_inventory <- function(x) {
       )
     })
   )
+  out
+}
+
+# Decimals that keep outcomes within one unit of zero, such as a Beta model's,
+# from all rounding to the same number.
+world_number_format <- function(w) {
+  if (max(abs(unlist(w$expected))) < 1) '%.3f' else '%.1f'
+}
+
+world_setting_label <- function(w, index) {
+  world_value_label(w, index, w$varying)
+}
+
+world_value_label <- function(w, index, predictor) {
+  value <- w$scenarios[[index]][[predictor]]
+  paste(format(value, trim = TRUE), w$units[[predictor]])
+}
+
+world_scenario_control <- function(ns, w, value = NULL) {
+  label <- paste0(w$varying, ' (', w$units[[w$varying]], ')')
+  ref <- world_reference_index(w)
+  settings <- vapply(w$scenarios, function(s) s[[w$varying]], numeric(1))
+  sel <- suppressWarnings(as.numeric(value %||% settings[ref]))
+  if (!length(sel) || !is.finite(sel)) {
+    sel <- settings[ref]
+  }
+  world_range_input(
+    ns('scenario'),
+    label,
+    min = min(settings),
+    max = max(settings),
+    value = sel,
+    step = min(diff(settings)),
+    values = settings
+  )
+}
+
+world_threshold_control <- function(ns, w, values = list()) {
+  shiny::numericInput(
+    ns('threshold'),
+    paste0('Outcome threshold (', w$outcome_units, ')'),
+    value = values$threshold %||% w$threshold
+  )
 }
 
 model_world_ui <- function(id, worlds, values = list()) {
@@ -40,8 +85,6 @@ model_world_ui <- function(id, worlds, values = list()) {
     selected <- names(worlds)[1]
   }
   w <- worlds[[selected]]
-  settings <- vapply(w$scenarios, function(s) s[[w$varying]], numeric(1))
-  center <- settings[which.min(abs(settings - mean(w$training_range)))]
   compatible <- Filter(
     function(other) world_comparable(w, other) && w$id != other$id,
     worlds
@@ -56,14 +99,14 @@ model_world_ui <- function(id, worlds, values = list()) {
 
   shiny::tagList(
     suppose_dependency(
-      "model-world",
-      stylesheet = "model-world.css",
-      script = "world-range.js"
+      'model-world',
+      stylesheet = 'model-world.css',
+      script = 'world-range.js'
     ),
     shiny::tags$script(shiny::HTML(paste0(
-      "setTimeout(function(){Shiny.setInputValue(\"",
-      ns("mounted"),
-      "\",Date.now(),{priority:\"event\"});},150);"
+      'setTimeout(function(){Shiny.setInputValue("',
+      ns('mounted'),
+      '",Date.now(),{priority:"event"});},150);'
     ))),
     shiny::tags$div(
       class = 'model-world',
@@ -93,19 +136,13 @@ model_world_ui <- function(id, worlds, values = list()) {
           class = 'world-control-pane',
           shiny::tags$div(
             class = 'world-controls',
-            world_range_input(
-              ns('scenario'),
-              paste0(w$varying, ' (', w$units[[w$varying]], ')'),
-              min = min(settings),
-              max = max(settings),
-              value = values$scenario %||% center,
-              step = min(diff(settings)),
-              values = settings
+            htmltools::tagAppendChildren(
+              shiny::uiOutput(ns('scenario_control')),
+              world_scenario_control(ns, w, values$scenario)
             ),
-            shiny::numericInput(
-              ns('threshold'),
-              paste0('Outcome threshold (', w$outcome_units, ')'),
-              value = values$threshold %||% w$threshold
+            htmltools::tagAppendChildren(
+              shiny::uiOutput(ns('threshold_control')),
+              world_threshold_control(ns, w, values)
             ),
             world_range_input(
               ns('realization'),
@@ -201,7 +238,7 @@ model_world_ui <- function(id, worlds, values = list()) {
       shiny::tags$details(
         shiny::tags$summary('Bring your own model'),
         shiny::p(
-          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The initial adapter supports a bounded set of univariate brms models. Stan and tidymodels adapters are not yet available.'
+          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes and counts, with smooths, nonlinear formulas and formulas for distributional parameters. See ?inspect_model for supported models.'
         ),
         shiny::p(
           'The exported JSON contains predictions and reviews, not executable model objects. See the model-world guide for the full example and supported capabilities.'
@@ -216,6 +253,25 @@ model_world_ui <- function(id, worlds, values = list()) {
   )
 }
 
+world_example_names <- function() {
+  eval(formals(suppose_model_example)$example)
+}
+
+# The bundled examples never change, and checking one reads every draw, so each
+# R process loads them once.
+world_example_cache <- new.env(parent = emptyenv())
+
+world_examples <- function() {
+  if (is.null(world_example_cache$worlds)) {
+    names <- world_example_names()
+    world_example_cache$worlds <- lapply(
+      stats::setNames(names, names),
+      suppose_model_example
+    )
+  }
+  world_example_cache$worlds
+}
+
 model_world_server <- function(
   id,
   current,
@@ -225,16 +281,14 @@ model_world_server <- function(
   followup = function(text) NULL
 ) {
   shiny::moduleServer(id, function(input, output, session) {
-    examples <- list(
-      linear = suppose_model_example('linear'),
-      curved = suppose_model_example('curved'),
-      waiting = suppose_model_example('waiting')
-    )
+    ns <- session$ns
+    examples <- world_examples()
     status <- shiny::reactiveVal(
       'Starting models are simulations. Your interpretation is retained only after review.'
     )
     last <- shiny::reactiveVal(NULL)
     review_basis <- shiny::reactiveVal(NULL)
+    pending_values <- shiny::reactiveVal(list())
     handled <- shiny::reactiveValues()
     actions <- c(
       'next_draw',
@@ -292,6 +346,18 @@ model_world_server <- function(
       shiny::req(w)
       w
     })
+    output$scenario_control <- shiny::renderUI({
+      w <- world()
+      vals <- shiny::isolate(pending_values())
+      init_val <- if (identical(vals$model, w$id)) vals$scenario else NULL
+      world_scenario_control(ns, w, init_val)
+    })
+    output$threshold_control <- shiny::renderUI({
+      w <- world()
+      vals <- shiny::isolate(pending_values())
+      init_vals <- if (identical(vals$model, w$id)) vals else list()
+      world_threshold_control(ns, w, init_vals)
+    })
     shiny::observeEvent(list(world()$id, input$mounted), {
       w <- world()
       key <- w$id
@@ -299,37 +365,12 @@ model_world_server <- function(
         return()
       }
       initialized(key)
-      n <- length(w$scenarios)
-      vals <- vapply(w$scenarios, function(s) s[[w$varying]], numeric(1))
-      center <- which.min(abs(vals - mean(w$training_range)))
-      world_update_slider(
-        session,
-        'scenario',
-        min = min(vals),
-        max = max(vals),
-        value = vals[center],
-        step = min(diff(vals)),
-        values = vals,
-        label = paste(
-          'Scenario along',
-          w$varying,
-          '(',
-          w$units[[w$varying]],
-          ')'
-        )
-      )
       world_update_slider(
         session,
         'realization',
         min = 1,
         max = length(w$expected),
         value = 1
-      )
-      shiny::updateNumericInput(
-        session,
-        'threshold',
-        value = w$threshold,
-        label = paste0('Outcome threshold (', w$outcome_units, ')')
       )
       ws <- Filter(
         function(other) world_comparable(w, other) && other$id != w$id,
@@ -354,14 +395,13 @@ model_world_server <- function(
       )
     })
     index <- shiny::reactive({
-      shiny::req(input$scenario)
+      w <- world()
+      raw <- input$scenario
+      shiny::req(raw)
+      val <- suppressWarnings(as.numeric(raw))
+      shiny::req(is.finite(val))
       which.min(abs(
-        vapply(
-          world()$scenarios,
-          function(s) s[[world()$varying]],
-          numeric(1)
-        ) -
-          input$scenario
+        vapply(w$scenarios, function(s) s[[w$varying]], numeric(1)) - val
       ))
     })
     draw <- shiny::reactive({
@@ -369,8 +409,10 @@ model_world_server <- function(
       min(length(world()$expected), max(1L, as.integer(input$realization)))
     })
     threshold <- shiny::reactive({
-      shiny::req(is.finite(input$threshold))
-      input$threshold
+      raw <- input$threshold
+      val <- suppressWarnings(as.numeric(raw))
+      shiny::req(length(val) == 1L && is.finite(val))
+      val
     })
     comparison <- shiny::reactive({
       w <- available()[[input$comparison %||% 'none']]
@@ -379,6 +421,15 @@ model_world_server <- function(
       } else {
         w
       }
+    })
+    current_summary <- shiny::reactive({
+      w <- world()
+      world_summary(
+        w,
+        index(),
+        threshold = threshold(),
+        validated = TRUE
+      )
     })
     review_payload <- function() {
       list(
@@ -442,6 +493,7 @@ model_world_server <- function(
     })
     output$intro <- shiny::renderUI({
       w <- world()
+      fixed_cols <- setdiff(names(w$units), w$varying)
       shiny::tagList(
         if (
           (w$provenance$max_rhat %||% Inf) > 1.01 ||
@@ -455,18 +507,22 @@ model_world_server <- function(
         },
         shiny::h3(w$title),
         shiny::p(w$scope),
-        if (length(w$units) > 1) {
+        if (length(fixed_cols)) {
           shiny::p(paste(
-            "Other predictors held fixed:",
+            'Other predictors held fixed:',
             paste(
               vapply(
-                setdiff(names(w$units), w$varying),
-                function(n) paste(n, "=", w$scenarios[[1]][[n]], w$units[[n]]),
+                fixed_cols,
+                function(n) paste(n, '=', world_value_label(w, 1L, n)),
                 character(1)
               ),
-              collapse = "; "
+              collapse = '; '
             ),
-            ". Unadjusted fitting points are omitted from this conditional view."
+            if (!length(w$fitting_points)) {
+              '. Unadjusted fitting points are omitted from this conditional view.'
+            } else {
+              '.'
+            }
           ))
         },
         shiny::p(class = 'hint', w$source)
@@ -489,49 +545,74 @@ model_world_server <- function(
     })
     output$plot <- shiny::renderPlot(
       {
-        plot_model_world(world(), index(), draw(), threshold(), comparison())
+        draw_model_world(
+          world(),
+          index(),
+          draw(),
+          threshold = threshold(),
+          comparison = comparison()
+        )
       },
       res = 110,
       alt = function() {
         w <- world()
-        s <- world_summary(w, index(), threshold())
+        s <- current_summary()
+        setting_txt <- world_setting_label(w, index())
+        range_txt <- sprintf(
+          'Fitting range %g to %g',
+          w$training_range[1],
+          w$training_range[2]
+        )
+        fmt <- world_number_format(w)
         sprintf(
-          '%s. At %g %s, median expected outcome %.1f %s; central 90 percent interval for a future outcome %.1f to %.1f. Purple shared-draw curve and orange simulated outcomes show experiment %d. Bands are pointwise intervals. Fitting range %g to %g.',
+          paste0(
+            '%s. At %s, median expected outcome ',
+            fmt,
+            ' %s; central 90 percent interval for a future outcome ',
+            fmt,
+            ' to ',
+            fmt,
+            '. Purple shared-draw curve and orange simulated outcomes show experiment %d. Bands are pointwise intervals. %s.'
+          ),
           w$title,
-          w$scenarios[[index()]][[w$varying]],
-          w$units[[w$varying]],
+          setting_txt,
           s$expected[2],
           w$outcome_units,
           s$future[1],
           s$future[3],
           draw(),
-          w$training_range[1],
-          w$training_range[2]
+          range_txt
         )
       }
     )
     output$plot_description <- shiny::renderUI({
       w <- world()
-      shiny::p(
-        class = 'hint',
-        paste(
-          'Purple line: one coherent expected-response draw. Orange dots: one simulated outcome at each setting from that same draw. Shaded bands: pointwise central 90% intervals for expected responses and future outcomes; they are not simultaneous curve coverage. Gray dots, when shown: up to 1,000 fitting-data rows from a single-predictor model. Dashed vertical lines bound the supplied fitting range. Experiment',
-          draw(),
-          'of',
-          length(w$expected),
-          '.'
-        )
+      ot <- world_outcome_type(w)
+      desc <- paste(
+        'Purple line: one coherent expected-response draw. Orange dots: one simulated outcome at each setting from that same draw. Shaded bands: pointwise central 90% intervals for expected responses and future outcomes; they are not simultaneous curve coverage. Gray markers, when shown: up to 1,000 fitting-data rows. Dashed vertical lines bound the supplied fitting range.',
+        if (identical(ot, 'count')) {
+          'Count model: outcomes are non-negative integer counts.'
+        } else {
+          ''
+        },
+        'Experiment',
+        draw(),
+        'of',
+        length(w$expected),
+        '.'
       )
+      shiny::p(class = 'hint', desc)
     })
     output$consequences <- shiny::renderUI({
       w <- world()
-      s <- world_summary(w, index(), threshold())
-      setting <- w$scenarios[[index()]][[w$varying]]
+      s <- current_summary()
+      ot <- world_outcome_type(w)
+      setting_txt <- world_setting_label(w, index())
+      fmt <- world_number_format(w)
       shiny::tagList(
         shiny::h3(paste(
           'At',
-          setting,
-          w$units[[w$varying]],
+          setting_txt,
           'with threshold',
           threshold(),
           w$outcome_units
@@ -540,10 +621,20 @@ model_world_server <- function(
           class = 'world-facts',
           shiny::tags$div(
             class = 'world-fact',
-            shiny::span('Uncertain average outcome'),
-            shiny::strong(sprintf('%.1f %s', s$expected[2], w$outcome_units)),
+            shiny::span(
+              if (identical(ot, 'count')) {
+                'Uncertain average count'
+              } else {
+                'Uncertain average outcome'
+              }
+            ),
+            shiny::strong(sprintf(
+              paste0(fmt, ' %s'),
+              s$expected[2],
+              w$outcome_units
+            )),
             shiny::p(sprintf(
-              'Central 90%% interval: %.1f to %.1f',
+              paste0('Central 90%% interval: ', fmt, ' to ', fmt),
               s$expected[1],
               s$expected[3]
             )),
@@ -554,9 +645,15 @@ model_world_server <- function(
           ),
           shiny::tags$div(
             class = 'world-fact',
-            shiny::span('One future outcome'),
+            shiny::span(
+              if (identical(ot, 'count')) {
+                'One future integer count'
+              } else {
+                'One future outcome'
+              }
+            ),
             shiny::strong(sprintf(
-              '%.1f to %.1f %s',
+              paste0(fmt, ' to ', fmt, ' %s'),
               s$future[1],
               s$future[3],
               w$outcome_units
@@ -570,11 +667,22 @@ model_world_server <- function(
         ),
         if (!is.null(comparison())) {
           other <- comparison()
-          os <- world_summary(other, index(), threshold())
+          os <- world_summary(
+            other,
+            index(),
+            threshold(),
+            validated = TRUE
+          )
           shiny::p(
             class = 'world-alert',
             sprintf(
-              'Comparison: %s predicts a median average of %.1f %s here, with %.1f%% of future outcomes above %.1f %s. Both models use the same fitting data. This comparison does not refit or establish which model is adequate.',
+              paste0(
+                'Comparison: %s predicts a median average of ',
+                fmt,
+                ' %s here, with %.1f%% of future outcomes above ',
+                fmt,
+                ' %s. Both models use the same fitting data. This comparison does not refit or establish which model is adequate.'
+              ),
               other$title,
               os$expected[2],
               w$outcome_units,
@@ -602,30 +710,37 @@ model_world_server <- function(
     })
     output$implications <- shiny::renderUI({
       w <- world()
-      s <- world_summary(w, index(), threshold())
-      value <- w$scenarios[[index()]][[w$varying]]
-      outside <- value < w$training_range[1] || value > w$training_range[2]
+      s <- current_summary()
+      outside <- world_scenario_outside(w, index())
+      ref_txt <- world_setting_label(w, s$reference_index)
+      change_ui <- if (index() != s$reference_index) {
+        fmt <- world_number_format(w)
+        shiny::p(sprintf(
+          paste0(
+            'Compared with %s, the modeled average at this setting differs by a median ',
+            fmt,
+            ' %s (central 90%% interval ',
+            fmt,
+            ' to ',
+            fmt,
+            '). %.1f%% of shared parameter draws imply an increase. This compares conditional predictions; it does not identify an intervention effect.'
+          ),
+          ref_txt,
+          s$change[2],
+          w$outcome_units,
+          s$change[1],
+          s$change[3],
+          100 * s$increase_fraction
+        ))
+      }
+      range_msg <- if (outside) {
+        'This scenario is outside the supplied fitting range. The prediction extends the chosen model structure; these fitting data do not directly check it here.'
+      } else {
+        'This scenario is within the supplied fitting range. That alone does not establish applicability, adequacy or a causal effect.'
+      }
       shiny::tagList(
-        if (index() != s$reference_index) {
-          shiny::p(sprintf(
-            'Compared with %g %s, the modeled average at this setting differs by a median %.1f %s (central 90%% interval %.1f to %.1f). %.1f%% of shared parameter draws imply an increase. This compares conditional predictions; it does not identify an intervention effect.',
-            w$scenarios[[s$reference_index]][[w$varying]],
-            w$units[[w$varying]],
-            s$change[2],
-            w$outcome_units,
-            s$change[1],
-            s$change[3],
-            100 * s$increase_fraction
-          ))
-        },
-        shiny::p(
-          class = if (outside) 'world-alert' else 'hint',
-          if (outside) {
-            'This scenario is outside the supplied fitting range. The prediction extends the chosen model structure; these fitting data do not directly check it here.'
-          } else {
-            'This scenario is within the supplied fitting range. That alone does not establish applicability, adequacy or a causal effect.'
-          }
-        ),
+        change_ui,
+        shiny::p(class = if (outside) 'world-alert' else 'hint', range_msg),
         if (!is.null(s$impossible)) {
           shiny::p(sprintf(
             '%.1f%% of simulated outcomes here fall below the supplied physical lower bound of %g %s. A zero count in this finite sample does not prove impossible outcomes have zero probability.',
@@ -644,20 +759,21 @@ model_world_server <- function(
         return()
       }
       w <- world()
-      s <- world_summary(w, index(), threshold())
-      shiny::updateTextAreaInput(
-        session,
-        'claim',
-        value = sprintf(
-          'Under %s, at %g %s the median expected %s is %.1f %s. This is a conditional model implication, not an observed or causal result.',
-          w$title,
-          w$scenarios[[index()]][[w$varying]],
-          w$units[[w$varying]],
-          w$response,
-          s$expected[2],
-          w$outcome_units
-        )
+      s <- current_summary()
+      setting_txt <- world_setting_label(w, index())
+      draft_text <- sprintf(
+        paste0(
+          'Under %s, at %s the median expected %s is ',
+          world_number_format(w),
+          ' %s. This is a conditional model implication, not an observed or causal result.'
+        ),
+        w$title,
+        setting_txt,
+        w$response,
+        s$expected[2],
+        w$outcome_units
       )
+      shiny::updateTextAreaInput(session, 'claim', value = draft_text)
       shiny::updateCheckboxInput(session, 'reviewed', value = FALSE)
     })
     shiny::observeEvent(input$retain, {
@@ -719,7 +835,7 @@ model_world_server <- function(
             'Interpretation and exact model predictions retained. Save the record to reopen them. The proposed challenge is not a frozen test.'
           )
         },
-        error = function(e) status(conditionMessage(e))
+        error = function(e) status(cli::ansi_strip(conditionMessage(e)))
       )
     })
     shiny::observeEvent(input$discuss_model, {
@@ -736,20 +852,25 @@ model_world_server <- function(
             base <- record_model_world(base, comparison())
           }
           current(base)
-          s <- world_summary(w, index(), threshold())
-          followup(sprintf(
-            'Help me explore the world implied by %s at %g %s. Its median expected outcome here is %.1f %s, and %.1f%% of its saved future-outcome draws exceed %g %s. Which assumptions and consequences should I question?',
+          s <- current_summary()
+          setting_txt <- world_setting_label(w, index())
+          prompt_txt <- sprintf(
+            paste0(
+              'Help me explore the world implied by %s at %s. Its median expected outcome here is ',
+              world_number_format(w),
+              ' %s, and %.1f%% of its saved future-outcome draws exceed %g %s. Which assumptions and consequences should I question?'
+            ),
             w$title,
-            w$scenarios[[index()]][[w$varying]],
-            w$units[[w$varying]],
+            setting_txt,
             s$expected[2],
             w$outcome_units,
             100 * s$future_above,
             threshold(),
             w$outcome_units
-          ))
+          )
+          followup(prompt_txt)
         },
-        error = function(e) status(conditionMessage(e))
+        error = function(e) status(cli::ansi_strip(conditionMessage(e)))
       )
     })
     shiny::observeEvent(input$discuss, {
@@ -783,6 +904,7 @@ model_world_server <- function(
           w <- Filter(function(w) w$id == r$model_id, current()$model_worlds)[[
             1
           ]]
+          focus_txt <- paste('threshold:', r$threshold, w$outcome_units)
           shiny::tags$details(
             shiny::tags$summary(paste(r$position, '\u00b7', r$claim$wording)),
             shiny::p(paste(w$title, '\u00b7 reviewed by', r$author)),
@@ -790,11 +912,9 @@ model_world_server <- function(
             shiny::p(paste('Proposed challenge:', r$challenge)),
             shiny::p(paste(
               'Saved scenario:',
-              w$scenarios[[r$scenario]][[w$varying]],
-              w$units[[w$varying]],
-              '\u00b7 threshold:',
-              r$threshold,
-              w$outcome_units
+              world_setting_label(w, r$scenario),
+              '\u00b7',
+              focus_txt
             )),
             shiny::p(
               class = 'hint',
@@ -839,7 +959,7 @@ model_world_server <- function(
           '\u00b7 maximum R-hat',
           round(w$provenance$max_rhat %||% NA_real_, 3),
           '\u00b7 divergences',
-          w$provenance$divergences
+          w$provenance$divergences %||% 'not available'
         )),
         shiny::p(w$provenance$diagnostics),
         shiny::p(paste('Snapshot:', w$id)),
@@ -872,12 +992,14 @@ model_world_server <- function(
         if (is.null(selected) || !selected %in% names(ws)) {
           selected <- names(ws)[1]
         }
+        pending_values(values)
         initialized(selected)
         model_world_ui(id, ws, values)
       },
       reset = function() {
         discard(TRUE)
         initialized(NULL)
+        pending_values(list())
         last(NULL)
         review_basis(NULL)
         status(
@@ -893,7 +1015,38 @@ world_comparable <- function(x, y) {
     identical(x$outcome_units, y$outcome_units) &&
     identical(x$units, y$units) &&
     identical(x$response, y$response) &&
-    identical(x$provenance$data_hash, y$provenance$data_hash)
+    identical(x$provenance$data_hash, y$provenance$data_hash) &&
+    identical(world_outcome_type(x), world_outcome_type(y))
+}
+
+plot_model_world_caption <- function(x, comparison = NULL) {
+  notes <- character()
+  if (!is.null(comparison)) {
+    notes <- c(
+      notes,
+      'Teal dashed line: comparison model median expected response.'
+    )
+  }
+  if (identical(world_outcome_type(x), 'count')) {
+    notes <- c(notes, 'Count model: non-negative integer outcomes.')
+  }
+  if (!length(notes)) NULL else paste(notes, collapse = ' ')
+}
+
+world_plot_fitting_points <- function(p, x) {
+  if (!length(x$fitting_points)) {
+    return(p)
+  }
+  pts <- do.call(rbind, lapply(x$fitting_points, as.data.frame))
+  p +
+    ggplot2::geom_point(
+      data = pts,
+      ggplot2::aes(x = .data$x, y = .data$y),
+      inherit.aes = FALSE,
+      color = '#68606a',
+      alpha = 0.45,
+      size = 1.2
+    )
 }
 
 #' Plot coherent outcomes from an external model snapshot
@@ -902,10 +1055,10 @@ world_comparable <- function(x, y) {
 #' The curve and simulated outcomes share one retained posterior draw. The
 #' optional comparison line is its median expected response, not a matched draw.
 #' @param x A snapshot from [inspect_model()] or [suppose_model_example()].
-#' @param scenario Scenario row to mark. Defaults to the row nearest the midpoint
-#'   of the supplied fitting range.
+#' @param scenario Scenario row to mark. Defaults to the setting nearest the
+#'   midpoint of the fitting range.
 #' @param realization Retained posterior draw to display.
-#' @param threshold Meaningful response threshold in outcome units.
+#' @param threshold Meaningful response threshold.
 #' @param comparison Optional snapshot with identical fitting data, scenarios,
 #'   response and units.
 #' @return A ggplot object.
@@ -923,21 +1076,38 @@ plot_model_world <- function(
 ) {
   rlang::check_installed('ggplot2')
   validate_model_world(x)
+  if (!is.null(comparison)) {
+    validate_model_world(comparison)
+  }
   if (is.null(scenario)) {
-    settings <- vapply(x$scenarios, function(s) s[[x$varying]], numeric(1))
-    scenario <- which.min(abs(settings - mean(x$training_range)))
+    scenario <- world_reference_index(x)
   }
   check_count(scenario, 'scenario', 1, length(x$scenarios))
   check_count(realization, 'realization', 1, length(x$expected))
   check_number(threshold, 'threshold')
-  if (!is.null(comparison)) {
-    validate_model_world(comparison)
-    if (!world_comparable(x, comparison)) {
-      abort_suppose(
-        'The comparison model needs the same fitting data, scenarios, response and units.'
-      )
-    }
+  if (!is.null(comparison) && !world_comparable(x, comparison)) {
+    abort_suppose(
+      'The comparison model needs the same fitting data, scenarios, response and units.'
+    )
   }
+  draw_model_world(
+    x,
+    scenario = scenario,
+    realization = realization,
+    threshold = threshold,
+    comparison = comparison
+  )
+}
+
+# The plot itself, for a world and settings already checked. The workbench
+# redraws often, and checking a snapshot reads every draw.
+draw_model_world <- function(
+  x,
+  scenario,
+  realization,
+  threshold,
+  comparison
+) {
   index <- scenario
   draw <- realization
 
@@ -957,6 +1127,7 @@ plot_model_world <- function(
     curve = e[draw, ],
     outcome = y[draw, ]
   )
+  caption <- plot_model_world_caption(x, comparison)
   p <- ggplot2::ggplot(frame, ggplot2::aes(x = .data$x)) +
     ggplot2::geom_ribbon(
       ggplot2::aes(ymin = .data$ylo, ymax = .data$yhi),
@@ -996,25 +1167,15 @@ plot_model_world <- function(
     ) +
     ggplot2::labs(
       x = paste0(x$varying, ' (', x$units[[x$varying]], ')'),
-      y = paste0(x$response, ' (', x$outcome_units, ')')
+      y = paste0(x$response, ' (', x$outcome_units, ')'),
+      caption = caption
     ) +
     ggplot2::theme_minimal(base_size = 13) +
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       plot.background = ggplot2::element_rect(fill = '#fffdf9', color = NA)
     )
-  if (length(x$fitting_points)) {
-    pts <- do.call(rbind, lapply(x$fitting_points, as.data.frame))
-    p <- p +
-      ggplot2::geom_point(
-        data = pts,
-        ggplot2::aes(x = .data$x, y = .data$y),
-        inherit.aes = FALSE,
-        color = '#68606a',
-        alpha = 0.45,
-        size = 1.2
-      )
-  }
+  p <- world_plot_fitting_points(p, x)
   if (!is.null(comparison)) {
     p <- p +
       ggplot2::geom_line(
@@ -1027,9 +1188,6 @@ plot_model_world <- function(
         color = '#197a75',
         linewidth = 1,
         linetype = 2
-      ) +
-      ggplot2::labs(
-        caption = 'Teal dashed line: comparison model median expected response.'
       )
   }
   p

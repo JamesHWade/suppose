@@ -35,7 +35,7 @@ future measurements. Change an assumption and inspect how the consequences chang
 
 ## Start with a model
 
-Explore three provided models without fitting anything or connecting a provider:
+Explore the provided models without fitting anything or connecting a provider:
 
 ```r
 suppose_app(model = suppose_model_example("linear"))
@@ -43,7 +43,7 @@ suppose_app(model = suppose_model_example("linear"))
 
 Compare straight-line and curved coating models, or explore positive, skewed
 waiting times. Inspect possible outcomes, challenge an implication, and save
-your reasoning. All three use synthetic data.
+your reasoning. All of them use synthetic data.
 [Explore model worlds or bring a brms fit](vignettes/model-worlds.Rmd).
 
 ## Choose your next step

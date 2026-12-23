@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `inspect_model()` accepts Student-t, Gamma, Beta, Poisson and negative binomial models, `s()` smooths, nonlinear formulas, and formulas for other parameters such as `sigma`. `suppose_model_example()` has two new examples, `"negbinomial"` and `"smooth"`.
+
+* Records that contain one of these models use schema 15, which earlier versions of Suppose cannot read. Other records are saved as before.
+
 * `outcome_transform()` fits a regression to a log, square-root or Box-Cox transform of a strictly positive outcome. Leave-one-out scores stay on the original outcome scale, so transformed and untransformed models can be compared, and predictions are reported in original units. A learned Box-Cox power is estimated again inside every leave-one-out fold.
 
 * A fit with a learned power warns when its prior was written for another scale, because such a prior can decide the comparison by itself.

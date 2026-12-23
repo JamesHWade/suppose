@@ -4,22 +4,34 @@
 \alias{suppose_model_example}
 \title{Open a bundled model-world example}
 \usage{
-suppose_model_example(example = c("linear", "curved", "waiting"))
+suppose_model_example(
+  example = c("linear", "curved", "waiting", "negbinomial", "smooth")
+)
 }
 \arguments{
-\item{example}{\code{"linear"}, \code{"curved"}, or \code{"waiting"}.}
+\item{example}{\code{"linear"}, \code{"curved"}, \code{"waiting"}, \code{"negbinomial"} or
+\code{"smooth"}.}
 }
 \value{
 A validated \code{suppose_model_world} snapshot.
 }
 \description{
-These snapshots come from actual brms fits to the same synthetic coating data.
-They open without brms, compilation or a model provider. \code{linear} uses a
-straight-line mean; \code{curved} adds a quadratic term. Both use Gaussian noise.
-\code{waiting} is a lognormal model of synthetic service waits, with positive,
-skewed outcomes and multiplicative changes in typical waiting time.
-Their predictions provide no evidence about real coatings. Rebuilding code
-and data-generation seed are shipped in \code{model-worlds/build-model-worlds.R}.
+These snapshots come from actual brms fits to synthetic data. They open without
+brms, compilation or a model provider. Their predictions provide no evidence
+about real processes.
+}
+\details{
+\itemize{
+\item \code{linear} and \code{curved} fit the same coating data with a straight-line and a
+quadratic mean. Both use Gaussian noise.
+\item \code{waiting} is a lognormal model of service waits, with positive, skewed
+outcomes and multiplicative changes in typical waiting time.
+\item \code{negbinomial} counts line defects that vary more than a Poisson model allows.
+\item \code{smooth} fits a reactor's yield with a spline, \code{s(temperature)}.
+}
+
+Rebuilding code and data-generation seeds are shipped in
+\code{model-worlds/build-model-worlds.R}.
 }
 \examples{
 world <- suppose_model_example('linear')

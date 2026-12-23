@@ -1,19 +1,37 @@
+world_outcome_type <- function(x) {
+  x$outcome_type %||% 'continuous'
+}
+
+world_uses_schema15 <- function(x) {
+  !is.null(x$outcome_type)
+}
+
 #' Inspect the world implied by a fitted brms model
 #'
-#' Compute a portable, data-only snapshot of a univariate model at explicit
-#' scenarios. Each retained draw contains a coherent expected-response curve and
-#' one simulated outcome per scenario, using the same posterior draw identifiers.
-#' Scientific meaning, units and applicability are supplied by the author.
-#' This does not establish causal effects or empirical model adequacy.
+#' Compute a portable, data-only snapshot of a univariate `brms` model at explicit
+#' scenarios. Each retained draw holds expected outcomes and one simulated outcome
+#' per scenario, from the same posterior draw. Scientific meaning, units and
+#' applicability are supplied by the author. This does not establish causal
+#' effects or empirical model adequacy.
 #'
-#' The first adapter supports univariate brms models without group-level terms,
-#' autocorrelation, censoring, truncation, or response-side addition terms.
-#' Gaussian (identity or log link) and lognormal (identity link) likelihoods
-#' are supported; ordinary arithmetic formula transformations are allowed.
-#' These require an explicit joint prediction contract in a subsequent adapter.
-#' Only numeric predictors and complete scenarios are accepted. Predictions are
-#' conditional on the supplied inputs; they do not model their distribution.
-#' The fit remains in the caller's R session and is not serialized into a record.
+#' The model's formula is read with [brms::brmsterms()]. Supported families are
+#' `gaussian` and `student` (identity or log link), `lognormal` (identity),
+#' `Gamma` (log or identity), `Beta` (logit), and `poisson` and `negbinomial`
+#' (log). Formulas may use numeric predictors, arithmetic, `s()` smooths,
+#' formulas for distributional parameters such as `sigma ~ x`, and nonlinear
+#' formulas (`nl = TRUE`).
+#'
+#' These need another prediction contract and are refused with a reason:
+#' multivariate models, custom families and Stan code, responses computed inside
+#' the formula such as `log(y)`, response additions such as `weights()` and
+#' `trials()`, categorical predictors, group-level terms, autocorrelation,
+#' special terms such as `mo()` and `gp()`, prior-only fits, and fits not made
+#' by MCMC sampling.
+#'
+#' Predictions are conditional on the supplied inputs; they do not model their
+#' distribution. The fit remains in the caller's R session and is not serialized
+#' into a record.
+#'
 #' @param model A fitted `brmsfit`.
 #' @param scenarios A data frame of numeric predictor settings, 2 to 101 rows.
 #' @param varying Name of the predictor shown on the horizontal axis. Other
@@ -51,9 +69,7 @@ inspect_model <- function(
   seed = 47L
 ) {
   rlang::check_installed('brms')
-  if (!inherits(model, 'brmsfit')) {
-    abort_suppose('model must be a fitted brmsfit.')
-  }
+  info <- brms_introspect_model(model)
   for (arg in c(
     'varying',
     'outcome_units',
@@ -66,7 +82,6 @@ inspect_model <- function(
   }
   check_count(draws, 'draws', 50, 1000)
   check_count(seed, 'seed', 0, .Machine$integer.max)
-  check_number(threshold, 'threshold')
   if (!is.null(lower_bound)) {
     check_number(lower_bound, 'lower_bound')
   }
@@ -92,94 +107,59 @@ inspect_model <- function(
   ) {
     abort_suppose('Supply named units for every scenario predictor.')
   }
-  if (
-    !varying %in% names(scenarios) ||
-      is.unsorted(scenarios[[varying]], strictly = TRUE)
-  ) {
-    abort_suppose('The varying predictor must be strictly increasing.')
+  if (!varying %in% names(scenarios)) {
+    abort_suppose(
+      '{.arg varying} ({.val {varying}}) must be a column in {.arg scenarios}.'
+    )
+  }
+  if (!is.data.frame(model$data) || !info$response %in% names(model$data)) {
+    abort_suppose(
+      'The model must retain its fitting data including response {.val {info$response}}.'
+    )
+  }
+
+  required_predictors <- setdiff(info$all_vars, info$response)
+  missing_scen <- setdiff(required_predictors, names(scenarios))
+  extra_scen <- setdiff(names(scenarios), required_predictors)
+  if (length(missing_scen) || length(extra_scen)) {
+    abort_suppose(
+      c(
+        '{.arg scenarios} must match the predictors required by the model formula.',
+        if (length(missing_scen)) c('x' = 'Missing: {.val {missing_scen}}.'),
+        if (length(extra_scen)) c('x' = 'Unexpected: {.val {extra_scen}}.')
+      ),
+      'scenarios'
+    )
+  }
+
+  # Validate fitting data completeness for response and required predictors.
+  outcome <- model$data[[info$response]]
+  data_cols <- unique(c(info$response, required_predictors))
+  if (!all(data_cols %in% names(model$data))) {
+    abort_suppose(
+      'The model must retain fitting data columns for the response and all formula predictors.'
+    )
   }
   if (
-    any(vapply(
-      scenarios[setdiff(names(scenarios), varying)],
-      function(v) length(unique(v)) != 1L,
+    !all(vapply(
+      model$data[data_cols],
+      function(v) is.numeric(v) && all(is.finite(v)),
       logical(1)
     ))
-  ) {
-    abort_suppose('Only one predictor may vary in this walkthrough.')
-  }
-  if (!identical(model$algorithm, 'sampling')) {
-    abort_suppose(
-      'This adapter requires an MCMC sampling fit, not an approximation or optimization fit.'
-    )
-  }
-  if (identical(attr(model$prior, 'sample_prior'), 'only')) {
-    abort_suppose(
-      'A prior-only fit needs a separate prior-predictive contract; this adapter describes fitted posterior predictions.'
-    )
-  }
-  if (length(model$stanvars)) {
-    abort_suppose('Custom Stan code requires a separate prediction contract.')
-  }
-  form <- stats::formula(model)
-  if (
-    !inherits(form, 'brmsformula') ||
-      length(form$pforms) ||
-      grepl('\\|', paste(deparse(form$formula), collapse = '')) ||
-      !is.null(form$autocor) ||
-      length(form$acformula) ||
-      !is.null(model$autocor)
-  ) {
-    abort_suppose(
-      'This adapter currently requires a univariate model without group terms, response additions, autocorrelation or distributional formulas.'
-    )
-  }
-  f <- form$formula
-  if (length(all.vars(f[[2]])) != 1 || !is.symbol(f[[2]])) {
-    abort_suppose(
-      'Response-side additions require a separate prediction contract.'
-    )
-  }
-  allowed <- c('+', '-', '*', '/', ':', '^', 'I', '(', 'log', 'sqrt', 'exp')
-  walk <- function(z) {
-    if (!is.call(z)) {
-      return(TRUE)
-    }
-    head <- z[[1]]
-    if (!is.symbol(head) || !as.character(head) %in% allowed) {
-      return(FALSE)
-    }
-    all(vapply(as.list(z)[-1], walk, logical(1)))
-  }
-  if (!walk(f[[3]]) || isTRUE(attr(f, 'nl')) || length(form$pfix)) {
-    abort_suppose(
-      'This adapter supports ordinary numeric formula terms and explicit arithmetic transformations; smooths, special terms, fixed distributional parameters and nonlinear parameter formulas need a separate contract.'
-    )
-  }
-  response <- as.character(f[[2]])
-  predictors <- all.vars(f[[3]])
-  if (!setequal(predictors, names(scenarios))) {
-    abort_suppose(
-      'scenarios must contain exactly the predictors in the model formula.'
-    )
-  }
-  if (
-    !is.data.frame(model$data) ||
-      !all(c(response, predictors) %in% names(model$data)) ||
-      !all(vapply(
-        model$data[c(response, predictors)],
-        function(v) is.numeric(v) && all(is.finite(v)),
-        logical(1)
-      ))
   ) {
     abort_suppose(
       'The model must retain complete finite numeric fitting data for the response and predictors.'
     )
   }
+
+  if (is.unsorted(scenarios[[varying]], strictly = TRUE)) {
+    abort_suppose('The varying predictor must be strictly increasing.')
+  }
   observed_range <- unname(range(model$data[[varying]]))
   training_range <- training_range %||% observed_range
   if (
     !is.numeric(training_range) ||
-      length(training_range) != 2 ||
+      length(training_range) != 2L ||
       !all(is.finite(training_range)) ||
       training_range[1] >= training_range[2]
   ) {
@@ -196,36 +176,31 @@ inspect_model <- function(
       'training_range must match the observed range of the varying predictor in the retained fitting data.'
     )
   }
-  fam <- stats::family(model)
-  # Restrict support to likelihoods with a simple, explicit simulation contract.
-  valid_links <- list(gaussian = c('identity', 'log'), lognormal = 'identity')
   if (
-    !fam$family %in% names(valid_links) ||
-      !fam$link %in% valid_links[[fam$family]]
+    any(vapply(
+      scenarios[setdiff(names(scenarios), varying)],
+      function(v) length(unique(v)) != 1L,
+      logical(1)
+    ))
   ) {
-    abort_suppose(
-      'Supported families are gaussian (identity or log link) and lognormal (identity link).'
-    )
+    abort_suppose('Only one predictor may vary in this walkthrough.')
   }
+
+  fam <- info$family
+  outcome_type <- info$family_spec$outcome_type
+  check_number(threshold, 'threshold')
+
   total <- brms::ndraws(model)
   if (total < draws) {
     abort_suppose('The model has fewer retained draws than requested.')
   }
+
   result <- tryCatch(
     withr::with_seed(seed, {
       ids <- sort(sample.int(total, draws))
-      list(
-        ids = ids,
-        expected = brms::posterior_epred(
-          model,
-          newdata = scenarios,
-          draw_ids = ids
-        ),
-        future = brms::posterior_predict(
-          model,
-          newdata = scenarios,
-          draw_ids = ids
-        )
+      c(
+        list(ids = ids),
+        brms_predict_scenarios(model, scenarios, ids)
       )
     }),
     error = function(e) {
@@ -236,6 +211,7 @@ inspect_model <- function(
       )
     }
   )
+
   for (name in c('expected', 'future')) {
     a <- result[[name]]
     if (
@@ -244,105 +220,170 @@ inspect_model <- function(
         !all(is.finite(a))
     ) {
       abort_suppose(
-        'The adapter requires finite draws by scenarios prediction matrices.'
+        'The adapter requires finite draws by scenarios prediction matrices.',
+        'prediction'
       )
     }
   }
-  formula_text <- paste(deparse(f, width.cutoff = 500L), collapse = ' ')
+  ep_mat <- result$expected
+  fu_mat <- result$future
+  expected_out <- lapply(seq_len(draws), function(i) unname(ep_mat[i, ]))
+  future_out <- lapply(seq_len(draws), function(i) unname(fu_mat[i, ]))
+
+  # Structural commitments.
+  has_dpar_dispersion <- length(info$aux_dpars) > 0L
   structure_text <- c(
-    paste('Response formula:', formula_text),
+    paste('Response formula:', info$formula_text),
     paste('Likelihood:', fam$family, '; link:', fam$link),
+    if (length(info$smooths)) {
+      paste('Smooth term(s):', paste(info$smooths, collapse = '; '))
+    },
+    if (info$is_nl && length(info$nl_formulas)) {
+      paste(
+        'Nonlinear parameter formula(s) (nl = TRUE):',
+        paste(info$nl_formulas, collapse = '; ')
+      )
+    },
+    if (has_dpar_dispersion) {
+      paste(
+        'Distributional subformula(s) (varying dispersion/shape across scenarios):',
+        paste(info$dpar_formulas, collapse = '; ')
+      )
+    },
     'Predictions condition on the supplied inputs; predictor frequencies are not modeled.',
     'Each simulated experiment uses one shared parameter draw and conditionally independent outcomes at the supplied rows.'
   )
   if (fam$family == 'gaussian') {
     structure_text <- c(
       structure_text,
-      'The Gaussian likelihood permits negative outcomes and uses a common residual SD across these scenarios.'
+      paste(
+        'The Gaussian likelihood permits negative outcomes.',
+        if (has_dpar_dispersion) {
+          'Residual dispersion varies according to the modeled distributional subformula(s).'
+        } else {
+          'It uses a common residual SD across these scenarios.'
+        }
+      )
     )
-  }
-  if (fam$family == 'lognormal') {
+  } else if (fam$family == 'lognormal') {
     structure_text <- c(
       structure_text,
-      'The lognormal likelihood requires positive outcomes and uses a common residual SD on the log scale. Expected outcomes include the lognormal mean adjustment.'
+      if (has_dpar_dispersion) {
+        'The lognormal likelihood requires positive outcomes; log-scale dispersion varies across scenarios. Expected outcomes include the lognormal mean adjustment.'
+      } else {
+        'The lognormal likelihood requires positive outcomes and uses a common residual SD on the log scale. Expected outcomes include the lognormal mean adjustment.'
+      }
+    )
+  } else if (fam$family == 'student') {
+    structure_text <- c(
+      structure_text,
+      'The Student-t likelihood permits heavier tails than Gaussian errors; degrees of freedom (nu) and scale govern tail weight.'
+    )
+  } else if (tolower(fam$family) == 'gamma') {
+    structure_text <- c(
+      structure_text,
+      'The Gamma likelihood models strictly positive skewed continuous outcomes.'
+    )
+  } else if (tolower(fam$family) == 'beta') {
+    structure_text <- c(
+      structure_text,
+      'The Beta likelihood models continuous outcomes strictly between 0 and 1.'
+    )
+  } else if (fam$family %in% c('poisson', 'negbinomial')) {
+    structure_text <- c(
+      structure_text,
+      if (fam$family == 'negbinomial') {
+        'The negative binomial likelihood models non-negative integer counts with overdispersion relative to a Poisson mean.'
+      } else {
+        'The Poisson likelihood models non-negative integer counts with variance equal to the mean.'
+      }
     )
   }
-  summary <- summary(model)
-  rhats <- c(summary$fixed[, 'Rhat'], summary$spec_pars[, 'Rhat'])
-  rhats <- rhats[is.finite(rhats)]
-  ess <- c(summary$fixed[, 'Bulk_ESS'], summary$spec_pars[, 'Bulk_ESS'])
-  ess <- ess[is.finite(ess)]
-  np <- brms::nuts_params(model)
-  div <- sum(np$Value[np$Parameter == 'divergent__'])
-  out <- seal(
-    list(
-      title = title,
-      scope = scope,
-      source = source,
-      assumptions = assumptions,
-      response = response,
-      outcome_units = outcome_units,
-      varying = varying,
-      units = as.list(units[names(scenarios)]),
-      training_range = unname(training_range),
-      threshold = threshold,
-      lower_bound = lower_bound,
-      fitting_points = lapply(
-        seq_len(
-          if (length(predictors) == 1L) min(nrow(model$data), 1000L) else 0L
-        ),
-        function(i) {
-          list(
-            x = as.numeric(model$data[[varying]][i]),
-            y = as.numeric(model$data[[response]][i])
-          )
-        }
-      ),
-      fitting_rows = nrow(model$data),
-      scenarios = lapply(seq_len(nrow(scenarios)), function(i) {
-        as.list(scenarios[i, , drop = FALSE])
-      }),
-      expected = lapply(seq_len(draws), function(i) {
-        unname(result$expected[i, ])
-      }),
-      future = lapply(seq_len(draws), function(i) unname(result$future[i, ])),
-      structure = structure_text,
-      formula = formula_text,
-      family = fam$family,
-      link = fam$link,
-      priors = paste(
-        utils::capture.output(print(brms::prior_summary(model))),
-        collapse = '\n'
-      ),
-      provenance = list(
-        engine = 'brms',
-        version = as.character(utils::packageVersion('brms')),
-        model_hash = digest::digest(model),
-        data_hash = digest::digest(lapply(
-          model$data[c(response, sort(predictors))],
-          unname
-        )),
-        seed = seed,
-        draw_ids = unname(result$ids),
-        created_at = now_utc(),
-        max_rhat = if (length(rhats)) max(rhats) else NULL,
-        min_bulk_ess = if (length(ess)) min(ess) else NULL,
-        divergences = div,
-        diagnostics = 'R-hat and divergences are partial computational checks, not evidence of scientific adequacy.'
-      ),
-      capabilities = c(
-        'conditional_expected_response',
-        'conditional_future_observations',
-        'coherent_scenario_draws'
-      ),
-      limitations = c(
-        'No causal identification is inferred.',
-        'No external-model refitting, sensitivity reweighting or automatic experiment design.',
-        'This snapshot contains a finite scenario grid and posterior draw subset; probabilities have Monte Carlo error.'
-      )
+
+  # Fitting points show one predictor against the outcome, so models with other
+  # predictors have none.
+  fitting_points <- if (length(required_predictors) == 1L) {
+    lapply(seq_len(min(nrow(model$data), 1000L)), function(i) {
+      list(x = as.numeric(model$data[[varying]][i]), y = as.numeric(outcome[i]))
+    })
+  } else {
+    list()
+  }
+
+  scenarios_out <- lapply(seq_len(nrow(scenarios)), function(i) {
+    as.list(scenarios[i, , drop = FALSE])
+  })
+
+  diag_info <- brms_extract_diagnostics(model)
+  priors_text <- tryCatch(
+    paste(
+      utils::capture.output(print(brms::prior_summary(model))),
+      collapse = "\n"
     ),
-    'suppose_model_world'
+    error = function(e) 'Prior summary unavailable.'
   )
+  capabilities <- c(
+    'conditional_expected_response',
+    'conditional_future_observations',
+    'coherent_scenario_draws'
+  )
+
+  # A model that schema 14 can describe is still saved as schema 14.
+  needs_schema15 <- !fam$family %in%
+    c('gaussian', 'lognormal') ||
+    has_dpar_dispersion ||
+    info$is_nl ||
+    length(info$smooths) > 0L
+
+  payload <- list(
+    title = title,
+    scope = scope,
+    source = source,
+    assumptions = assumptions,
+    response = info$response,
+    outcome_units = outcome_units,
+    varying = varying,
+    units = as.list(units[names(scenarios)]),
+    training_range = unname(training_range),
+    threshold = threshold,
+    lower_bound = lower_bound,
+    fitting_points = fitting_points,
+    fitting_rows = nrow(model$data),
+    scenarios = scenarios_out,
+    expected = expected_out,
+    future = future_out,
+    structure = unname(structure_text),
+    formula = info$formula_text,
+    family = fam$family,
+    link = fam$link,
+    priors = priors_text,
+    provenance = list(
+      engine = 'brms',
+      version = as.character(utils::packageVersion('brms')),
+      model_hash = digest::digest(model),
+      data_hash = digest::digest(lapply(
+        model$data[c(info$response, sort(required_predictors))],
+        unname
+      )),
+      seed = seed,
+      draw_ids = unname(result$ids),
+      created_at = now_utc(),
+      max_rhat = diag_info$max_rhat,
+      min_bulk_ess = diag_info$min_bulk_ess,
+      divergences = diag_info$divergences,
+      diagnostics = 'R-hat and divergences are partial computational checks, not evidence of scientific adequacy.'
+    ),
+    capabilities = unname(capabilities),
+    limitations = c(
+      'No causal identification is inferred.',
+      'No external-model refitting, sensitivity reweighting or automatic experiment design.',
+      'This snapshot contains a finite scenario grid and posterior draw subset; probabilities have Monte Carlo error.'
+    )
+  )
+  if (needs_schema15) {
+    payload$outcome_type <- outcome_type
+  }
+  out <- seal(payload, 'suppose_model_world')
   validate_model_world(out)
   out
 }
@@ -362,6 +403,14 @@ validate_model_world <- function(x) {
     'link'
   )) {
     check_text(x[[n]], n)
+  }
+  ot <- world_outcome_type(x)
+  valid_ots <- c(
+    'continuous',
+    'count'
+  )
+  if (!is.character(ot) || length(ot) != 1L || !ot %in% valid_ots) {
+    abort_suppose('Invalid model-world outcome_type.', 'record')
   }
   check_number(x$threshold, 'threshold')
   if (!is.null(x$lower_bound)) {
@@ -383,7 +432,7 @@ validate_model_world <- function(x) {
   }
   if (
     !is.numeric(x$training_range) ||
-      length(x$training_range) != 2 ||
+      length(x$training_range) != 2L ||
       !all(is.finite(x$training_range)) ||
       x$training_range[1] >= x$training_range[2]
   ) {
@@ -412,8 +461,8 @@ validate_model_world <- function(x) {
   }
   n <- length(x$scenarios)
   if (
-    n < 2 ||
-      n > 101 ||
+    n < 2L ||
+      n > 101L ||
       !is.list(x$scenarios) ||
       !all(vapply(
         x$scenarios,
@@ -465,8 +514,8 @@ validate_model_world <- function(x) {
     a <- x[[field]]
     if (
       !is.list(a) ||
-        length(a) < 50 ||
-        length(a) > 1000 ||
+        length(a) < 50L ||
+        length(a) > 1000L ||
         !all(vapply(
           a,
           function(r) is.numeric(r) && length(r) == n && all(is.finite(r)),
@@ -475,6 +524,12 @@ validate_model_world <- function(x) {
     ) {
       abort_suppose('Invalid model-world prediction draws.', 'record')
     }
+  }
+  if (!world_draws_possible(ot, unlist(x$expected), unlist(x$future))) {
+    abort_suppose(
+      'Model-world predictions include values that a {ot} outcome cannot take.',
+      'record'
+    )
   }
   if (
     length(x$expected) != length(x$future) ||
@@ -485,28 +540,62 @@ validate_model_world <- function(x) {
   invisible(x)
 }
 
+# brms can round a probability just past its limit, hence the tolerance.
+world_draws_possible <- function(outcome_type, expected, future) {
+  within <- function(x, lower, upper) {
+    all(x >= lower - 1e-6 & x <= upper + 1e-6)
+  }
+  switch(
+    outcome_type,
+    count = within(expected, 0, Inf) &&
+      all(future >= 0 & future == floor(future)),
+    TRUE
+  )
+}
+
 #' Open a bundled model-world example
 #'
-#' These snapshots come from actual brms fits to the same synthetic coating data.
-#' They open without brms, compilation or a model provider. `linear` uses a
-#' straight-line mean; `curved` adds a quadratic term. Both use Gaussian noise.
-#' `waiting` is a lognormal model of synthetic service waits, with positive,
-#' skewed outcomes and multiplicative changes in typical waiting time.
-#' Their predictions provide no evidence about real coatings. Rebuilding code
-#' and data-generation seed are shipped in `model-worlds/build-model-worlds.R`.
-#' @param example `"linear"`, `"curved"`, or `"waiting"`.
+#' These snapshots come from actual brms fits to synthetic data. They open without
+#' brms, compilation or a model provider. Their predictions provide no evidence
+#' about real processes.
+#'
+#' - `linear` and `curved` fit the same coating data with a straight-line and a
+#'   quadratic mean. Both use Gaussian noise.
+#' - `waiting` is a lognormal model of service waits, with positive, skewed
+#'   outcomes and multiplicative changes in typical waiting time.
+#' - `negbinomial` counts line defects that vary more than a Poisson model allows.
+#' - `smooth` fits a reactor's yield with a spline, `s(temperature)`.
+#'
+#' Rebuilding code and data-generation seeds are shipped in
+#' `model-worlds/build-model-worlds.R`.
+#' @param example `"linear"`, `"curved"`, `"waiting"`, `"negbinomial"` or
+#'   `"smooth"`.
 #' @return A validated `suppose_model_world` snapshot.
 #' @export
 #' @examples
 #' world <- suppose_model_example('linear')
 #' world$title
-suppose_model_example <- function(example = c('linear', 'curved', 'waiting')) {
+suppose_model_example <- function(
+  example = c(
+    'linear',
+    'curved',
+    'waiting',
+    'negbinomial',
+    'smooth'
+  )
+) {
   example <- match.arg(example)
   path <- system.file(
     'model-worlds',
     paste0(example, '.json'),
     package = 'suppose'
   )
+  if (!nzchar(path) || !fs::file_exists(path)) {
+    abort_suppose(
+      'Bundled model-world example {.val {example}} not found.',
+      'io'
+    )
+  }
   x <- jsonlite::fromJSON(
     path,
     simplifyVector = TRUE,
@@ -533,7 +622,8 @@ record_model_world <- function(x, world) {
     x$model_worlds <- c(x$model_worlds, list(world))
   }
   x$model_implications <- x$model_implications %||% list()
-  x$schema_version <- max(x$schema_version, 14L)
+  min_schema <- if (world_uses_schema15(world)) 15L else 14L
+  x$schema_version <- max(x$schema_version, min_schema)
   validate_record(x)
   x
 }
@@ -614,30 +704,40 @@ record_model_implication <- function(
   if (!world$id %in% vapply(x$model_worlds, function(w) w$id, character(1))) {
     x$model_worlds <- c(x$model_worlds, list(world))
   }
-  review <- seal(
-    list(
-      model_id = world$id,
-      claim = claim,
-      position = position,
-      reason = reason,
-      challenge = challenge,
-      author = author,
-      scenario = scenario,
+  review_payload <- list(
+    model_id = world$id,
+    claim = claim,
+    position = position,
+    reason = reason,
+    challenge = challenge,
+    author = author,
+    scenario = scenario,
+    threshold = threshold,
+    realization = realization,
+    comparison_id = comparison$id,
+    summary = world_summary(
+      world,
+      scenario,
       threshold = threshold,
-      realization = realization,
-      comparison_id = comparison$id,
-      summary = world_summary(world, scenario, threshold),
-      comparison_summary = if (is.null(comparison)) {
-        NULL
-      } else {
-        world_summary(comparison, scenario, threshold)
-      },
-      created_at = now_utc()
+      validated = TRUE
     ),
-    'suppose_model_implication'
+    comparison_summary = if (is.null(comparison)) {
+      NULL
+    } else {
+      world_summary(
+        comparison,
+        scenario,
+        threshold = threshold,
+        validated = TRUE
+      )
+    },
+    created_at = now_utc()
   )
+  review <- seal(review_payload, 'suppose_model_implication')
   x$model_implications <- c(x$model_implications, list(review))
-  x$schema_version <- max(x$schema_version, 14L)
+  uses_15 <- world_uses_schema15(world) ||
+    (!is.null(comparison) && world_uses_schema15(comparison))
+  x$schema_version <- max(x$schema_version, if (uses_15) 15L else 14L)
   validate_record(x)
   x
 }
@@ -648,10 +748,19 @@ validate_model_worlds <- function(x) {
   if (is.null(worlds) && is.null(reviews)) {
     return(invisible(x))
   }
-  if (x$schema_version < 14 || !is.list(worlds) || !is.list(reviews)) {
+  if (x$schema_version < 14L || !is.list(worlds) || !is.list(reviews)) {
     abort_suppose('Invalid model-world collections.', 'record')
   }
   lapply(worlds, validate_model_world)
+  if (
+    x$schema_version < 15L &&
+      any(vapply(worlds, world_uses_schema15, logical(1)))
+  ) {
+    abort_suppose(
+      'Schema 15 model-world fields require schema_version >= 15.',
+      'schema'
+    )
+  }
   ids <- vapply(worlds, function(w) w$id, character(1))
   if (anyDuplicated(ids)) {
     abort_suppose('Duplicate model-world snapshots.', 'record')
@@ -675,13 +784,13 @@ validate_model_worlds <- function(x) {
     check_count(r$scenario, 'scenario', 1, length(w$scenarios))
     check_count(r$realization, 'realization', 1, length(w$expected))
     check_number(r$threshold, 'threshold')
-    if (
-      !isTRUE(all.equal(
-        r$summary,
-        world_summary(w, r$scenario, r$threshold),
-        tolerance = 1e-12
-      ))
-    ) {
+    expected_summary <- world_summary(
+      w,
+      r$scenario,
+      threshold = r$threshold,
+      validated = TRUE
+    )
+    if (!isTRUE(all.equal(r$summary, expected_summary, tolerance = 1e-12))) {
       abort_suppose(
         'The saved implication summary does not match its predictions.',
         'record'
@@ -692,11 +801,17 @@ validate_model_worlds <- function(x) {
         abort_suppose('Missing comparison model.', 'reference')
       }
       other <- worlds[[match(r$comparison_id, ids)]]
+      other_summary <- world_summary(
+        other,
+        r$scenario,
+        threshold = r$threshold,
+        validated = TRUE
+      )
       if (
         !world_comparable(w, other) ||
           !isTRUE(all.equal(
             r$comparison_summary,
-            world_summary(other, r$scenario, r$threshold),
+            other_summary,
             tolerance = 1e-12
           ))
       ) {
@@ -710,8 +825,24 @@ validate_model_worlds <- function(x) {
 }
 
 world_matrix <- function(x, field) do.call(rbind, x[[field]])
+
 world_scenarios <- function(x) {
-  do.call(rbind, lapply(x$scenarios, as.data.frame))
+  do.call(
+    rbind,
+    lapply(x$scenarios, function(row) {
+      as.data.frame(row, stringsAsFactors = FALSE)
+    })
+  )
+}
+
+world_reference_index <- function(x) {
+  settings <- vapply(x$scenarios, function(s) s[[x$varying]], numeric(1))
+  which.min(abs(settings - mean(x$training_range)))
+}
+
+world_scenario_outside <- function(x, index) {
+  val <- x$scenarios[[index]][[x$varying]]
+  val < x$training_range[1] || val > x$training_range[2]
 }
 
 world_summary <- function(
@@ -724,10 +855,9 @@ world_summary <- function(
     validate_model_world(x)
   }
   check_count(index, 'index', 1, length(x$scenarios))
+  reference <- world_reference_index(x)
   check_number(threshold, 'threshold')
   means <- world_matrix(x, 'expected')
-  settings <- vapply(x$scenarios, function(s) s[[x$varying]], numeric(1))
-  reference <- which.min(abs(settings - mean(x$training_range)))
   change <- means[, index] - means[, reference]
   e <- means[, index]
   y <- world_matrix(x, 'future')[, index]
