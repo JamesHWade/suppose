@@ -73,6 +73,10 @@ _Avoid_: Forecast probability
 A recorded measurement of the system under investigation, retaining the actual conditions, protocol, and measurement provenance. For a computational system, measurements can include outputs and performance recorded from its execution.
 _Avoid_: Synthetic observation, belief
 
+**Derived feature**:
+A deterministic transformation or interaction computed from recorded predictors within a **Model**, preserving the original measured columns, units, domain restrictions, and scientific rationale. Creating a **Derived feature** is a modeling choice, not a new **Observation** or a discovered mechanism.
+_Avoid_: New predictor, raw measurement, discovered mechanism
+
 **Evidence item**:
 An identified observation, source record, or other information considered in an assessment, with its origin, timing, and limitations retained. Its supporting or challenging role depends on the particular claim and assessment.
 
