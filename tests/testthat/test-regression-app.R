@@ -30,7 +30,8 @@ test_that("chat prepares prior controls, human fits and retains a reviewed compa
       chat$session$tools(id)[[7]](
         request,
         "Check the omitted duration pattern",
-        predictors = c("temperature", "duration")
+        baseline = list(predictors = "temperature"),
+        extended = list(predictors = c("temperature", "duration"))
       )
       expect_null(controller$prior())
       chat$session$finish(id, "Prepared.")

@@ -131,6 +131,15 @@ stage_workbench_form <- function(state, form, values, source_quote, reason) {
     } else if (form == "regression") {
       list(
         assumptions = preview$fit$assumptions,
+        comparison_type = preview$fit$comparison_type,
+        models = lapply(preview$fit$models, function(m) {
+          list(
+            label = m$label,
+            source_predictors = m$source_predictors,
+            model_terms = m$model_terms,
+            derived = m$derived
+          )
+        }),
         settings = preview$fit$settings,
         transforms = preview$fit$transforms,
         prior_changes = preview$fit$prior_changes,

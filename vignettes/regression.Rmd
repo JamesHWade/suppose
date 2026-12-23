@@ -180,6 +180,13 @@ still exploratory.
 plot_regression(extended, view = "comparison")
 ```
 
+The score says how much better the expanded model predicts, not where. To see
+which settings separate the two models, plot their disagreement:
+
+```{r disagreement, fig.alt="Surface over temperature and duration showing how far the two models' predicted means differ, with the measured settings marked."}
+plot_regression(extended, view = "disagreement")
+```
+
 Review joint predictive checks and residuals as well as the score. Simulation
 intervals help distinguish a borderline check from a clear mismatch; a favorable
 score cannot certify adequate fit.
@@ -231,6 +238,12 @@ interacting$comparison[c("extended_minus_baseline", "paired_se")]
 
 The difference is negative, so these measurements give no reason to add the
 interaction. That is how they were constructed.
+
+The fit also counts earlier reviews of the same measurements:
+
+```{r ledger}
+interacting$search_history$warning
+```
 
 ## Use the result
 

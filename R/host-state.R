@@ -18,7 +18,7 @@ host_state_approval <- "Only the scientist's buttons in the Suppose pane apply, 
 host_state_limitations <- c(
   "Prior models: a difference of two jointly normal population means at two numeric conditions, with known batch SDs.",
   "Updates: analytic normal updates from designated independent measurements with known positive SDs.",
-  "Regression: unknown-noise normal regression with one or two numeric predictors, fitted by the scientist in the pane.",
+  "Regression: unknown-noise normal regression with one to five numeric predictors and reviewed derived features, fitted by the scientist in the pane.",
   "Prospective and regression tests are frozen and assessed in the pane; an assessment does not establish truth or causality.",
   "Sensitivity checks are exploratory and never change an assessment.",
   "Model worlds are external simulation snapshots, not evidence."

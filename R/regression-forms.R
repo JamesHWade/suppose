@@ -1,19 +1,26 @@
-# The form holds one baseline predictor and at most one to add. A model written
-# in R can say more than that, and showing part of it would be another model.
-regression_form_holds <- function(spec) {
-  models <- regression_spec_models(spec)
-  predictors <- lapply(models, `[[`, "predictors")
-  !any(lengths(lapply(models, `[[`, "derived"))) &&
-    identical(lengths(predictors), seq_along(models)) &&
-    all(predictors[[1]] %in% unlist(utils::tail(predictors, 1)))
+derived_feature_to_form <- function(feature) {
+  c(
+    list(
+      kind = feature$kind,
+      predictors = unname(as.character(feature$predictors)),
+      rationale = feature$rationale
+    ),
+    # A frozen default reference is computed again from the data, not carried
+    # over as if someone had chosen it.
+    if (!is.null(feature$ref) && !isTRUE(feature$ref_defaulted)) {
+      list(ref = feature$ref)
+    }
+  )
 }
 
-regression_form_previous <- function(record, design_id) {
-  previous <- Filter(
-    function(e) identical(e$result$spec$design_id, design_id),
-    record$regressions
+regression_model_to_form <- function(model) {
+  if (is.null(model)) {
+    return(NULL)
+  }
+  list(
+    predictors = unname(as.character(model$predictors %||% character())),
+    derived = lapply(model$derived %||% list(), derived_feature_to_form)
   )
-  if (length(previous)) utils::tail(previous, 1)[[1]]$result$spec
 }
 
 regression_form_defaults <- function(record) {
@@ -24,56 +31,120 @@ regression_form_defaults <- function(record) {
     )
   }
   d <- utils::tail(record$predictors, 1)[[1]]
-  spec <- regression_form_previous(record, d$id)
-  if (!is.null(spec) && regression_form_holds(spec)) {
-    return(c(
-      list(
-        design_id = d$id,
-        predictors = unique(unlist(
-          lapply(regression_spec_models(spec), `[[`, "predictors"),
-          use.names = FALSE
-        ))
-      ),
-      spec$settings[c(
-        "location",
-        "intercept_sd",
-        "effect_sd",
-        "noise_sd",
-        "noise_shape"
-      )]
+  previous <- Filter(
+    function(e) identical(e$result$spec$design_id, d$id),
+    record$regressions
+  )
+  if (length(previous)) {
+    spec <- utils::tail(previous, 1)[[1]]$result$spec
+    models <- regression_spec_models(spec)
+    base_model <- models[[1]]
+    ext_model <- if (length(models) >= 2L) models[[2]] else NULL
+    return(list(
+      design_id = d$id,
+      baseline = regression_model_to_form(base_model),
+      extended = regression_model_to_form(ext_model),
+      location = spec$settings$location,
+      intercept_sd = spec$settings$intercept_sd,
+      effect_sd = spec$settings$effect_sd,
+      derived_sd = if (isTRUE(spec$settings$derived_sd_suggested)) {
+        NULL
+      } else {
+        spec$settings$derived_sd
+      },
+      noise_sd = spec$settings$noise_sd,
+      noise_shape = spec$settings$noise_shape
     ))
   }
   p <- utils::tail(record$revisions, 1)[[1]]$candidate
   list(
     design_id = d$id,
-    predictors = names(d$units)[1],
+    baseline = list(
+      predictors = names(d$units)[1],
+      derived = list()
+    ),
+    extended = NULL,
     location = if (is.null(p)) 0 else mean(p$means),
     intercept_sd = if (is.null(p)) 10 else max(1, sqrt(mean(p$mean_sd^2))),
     effect_sd = if (is.null(p)) 5 else max(1, sqrt(mean(p$mean_sd^2))),
+    derived_sd = NULL,
     noise_sd = if (is.null(p)) 5 else max(1, sqrt(mean(p$batch_sd^2))),
     noise_shape = 3
   )
 }
 
-# The form holds a baseline predictor and optionally one to add, in that order.
-regression_form_preview <- function(record, values) {
-  predictors <- values$predictors
-  check_strings(predictors, "predictors")
-  if (!length(predictors) || length(predictors) > 2L) {
-    abort_suppose(
-      "Choose one baseline predictor and at most one to add for comparison."
+# Identifies what a form says. The order in which a draft or a control lists
+# predictors and features does not change the model, so it does not count.
+regression_form_version <- function(values) {
+  unordered <- function(model) {
+    if (is.null(model)) {
+      return(NULL)
+    }
+    list(
+      predictors = sort(as.character(model$predictors)),
+      derived = sort(vapply(model$derived, object_id, character(1)))
     )
   }
-  do.call(
-    regression_prior,
-    c(
-      list(
-        x = record,
-        baseline = regression_model(predictors[1]),
-        extended = if (length(predictors) == 2L) regression_model(predictors)
+  values["baseline"] <- list(unordered(values$baseline))
+  values["extended"] <- list(unordered(values$extended))
+  object_id(values)
+}
+
+regression_form_preview <- function(record, values) {
+  baseline <- as_regression_model_from_form(values$baseline)
+  extended <- if (is.null(values$extended)) {
+    NULL
+  } else {
+    as_regression_model_from_form(values$extended)
+  }
+  regression_prior(
+    x = record,
+    design_id = values$design_id,
+    baseline = baseline,
+    extended = extended,
+    location = values$location,
+    intercept_sd = values$intercept_sd,
+    effect_sd = values$effect_sd,
+    derived_sd = values$derived_sd,
+    noise_sd = values$noise_sd,
+    noise_shape = values$noise_shape
+  )
+}
+
+regression_derived_arg_type <- function() {
+  ellmer::type_array(
+    ellmer::type_object(
+      "A reviewed deterministic derived feature computed from recorded predictors.",
+      kind = ellmer::type_enum(
+        c("interaction", "log", "quadratic", "arrhenius", "sqrt", "reciprocal"),
+        "Derived feature family."
       ),
-      values[setdiff(names(values), "predictors")]
-    )
+      predictors = ellmer::type_array(
+        ellmer::type_string(),
+        "One raw predictor name (or two distinct names for interaction)."
+      ),
+      rationale = ellmer::type_string(
+        "Required scientific rationale for considering this derived feature."
+      ),
+      ref = ellmer::type_number(
+        "Optional strictly positive reference value for log(x / ref).",
+        required = FALSE
+      )
+    ),
+    required = FALSE
+  )
+}
+
+regression_model_arg_type <- function(description) {
+  ellmer::type_object(
+    .description = description,
+    predictors = ellmer::type_array(
+      ellmer::type_string(),
+      "Raw measured predictor names included as linear main effects.",
+      required = FALSE
+    ),
+    derived = regression_derived_arg_type(),
+    .required = FALSE
   )
 }
 
@@ -83,10 +154,13 @@ regression_form_tool <- function(id, guard, state, receipt) {
       source_quote,
       reason,
       design_id = NULL,
-      predictors = NULL,
+      baseline = NULL,
+      extended = NULL,
+      clear_extended = FALSE,
       location = NULL,
       intercept_sd = NULL,
       effect_sd = NULL,
+      derived_sd = NULL,
       noise_sd = NULL,
       noise_shape = NULL
     ) {
@@ -95,14 +169,23 @@ regression_form_tool <- function(id, guard, state, receipt) {
         Negate(is.null),
         list(
           design_id = design_id,
-          predictors = predictors,
+          baseline = if (!is.null(baseline)) {
+            regression_model_to_form(as_regression_model_from_form(baseline))
+          },
+          extended = if (!is.null(extended)) {
+            regression_model_to_form(as_regression_model_from_form(extended))
+          },
           location = location,
           intercept_sd = intercept_sd,
           effect_sd = effect_sd,
+          derived_sd = derived_sd,
           noise_sd = noise_sd,
           noise_shape = noise_shape
         )
       )
+      if (isTRUE(clear_extended)) {
+        values["extended"] <- list(NULL)
+      }
       result <- stage_workbench_form(
         state,
         "regression",
@@ -116,14 +199,31 @@ regression_form_tool <- function(id, guard, state, receipt) {
         result
       )
     },
-    "Fill the Bayesian regression form and prepare prior predictions. Use the retained predictor dataset; choose one baseline predictor or two names in baseline/added order. Omitted settings preserve existing controls or use labeled starting values based on an existing prior, never realized outcomes. This is a new normal/inverse-gamma model with unknown common noise, not a conversion of the earlier fixed-noise model. The user reviews priors and confirms independence before fitting, then reviews predictive checks and exact LOO comparison before retaining. This tool neither fits nor retains anything. Do not infer independence or claim computation has occurred.",
+    paste(
+      "Fill the Bayesian regression form and prepare prior predictions.",
+      "Use the retained predictor dataset (1-5 numeric predictors) and supply symmetric baseline and optional extended model specifications with linear predictors and optional reviewed derived features (interaction, log, quadratic, arrhenius, sqrt, reciprocal), up to 8 non-intercept terms per model.",
+      "Every derived feature requires a scientific rationale. Interactions require both linear main effects; quadratics require the linear main effect; Arrhenius requires explicit temperature units (K, degC, degF) and converts to Kelvin.",
+      "Omitted settings preserve existing controls or use labeled starting values based on an existing prior, never realized outcomes.",
+      "This is a new normal/inverse-gamma model with unknown common noise, not a conversion of the earlier fixed-noise model.",
+      "The user reviews priors and confirms independence before fitting, then reviews predictive checks and exact LOO comparison before retaining.",
+      "This tool neither fits nor retains anything. Do not infer independence, claim computation has occurred, or equate an improved LOO score with a discovered mechanism."
+    ),
     arguments = list(
       source_quote = ellmer::type_string("Exact user request."),
       reason = ellmer::type_string(
         "Scientific reason to examine this regression."
       ),
       design_id = ellmer::type_string(required = FALSE),
-      predictors = ellmer::type_array(ellmer::type_string(), required = FALSE),
+      baseline = regression_model_arg_type(
+        "Baseline model specification with linear predictors and optional derived features."
+      ),
+      extended = regression_model_arg_type(
+        "Optional second model specification (nested extension or non-nested functional alternative) compared on identical observations."
+      ),
+      clear_extended = ellmer::type_boolean(
+        "Set TRUE to remove the extended comparison model and fit only baseline.",
+        required = FALSE
+      ),
       location = ellmer::type_number(
         "Prior outcome mean at predictor reference values.",
         required = FALSE
@@ -133,7 +233,11 @@ regression_form_tool <- function(id, guard, state, receipt) {
         required = FALSE
       ),
       effect_sd = ellmer::type_number(
-        "Positive marginal coefficient SD per meaningful change, not per raw unit. All effect means are zero. Inspect the returned prior_changes: if they largely exclude the user's plausible useful change, flag the conflict and revise the suggested scale rather than claiming the data will fix it.",
+        "Positive marginal coefficient SD per meaningful predictor change, not per raw unit. Inspect returned prior_changes before proceeding.",
+        required = FALSE
+      ),
+      derived_sd = ellmer::type_number(
+        "Optional positive marginal prior SD for derived features; omitted defaults conservatively to effect_sd / 2 as a starting suggestion.",
         required = FALSE
       ),
       noise_sd = ellmer::type_number(
