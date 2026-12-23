@@ -198,6 +198,12 @@ regression_test_details <- function(c) {
   shiny::tagList(
     shiny::p(regression_test_text(c)),
     inquiry_field("Target", c$target),
+    if (length(c$model_terms)) {
+      inquiry_field(
+        "Frozen model terms",
+        paste(c$model_terms, collapse = " + ")
+      )
+    },
     inquiry_field("Model review", c$regression_id),
     inquiry_field("Fit", c$fit_id),
     inquiry_field("Collection deadline", c$horizon),
@@ -235,6 +241,9 @@ regression_sensitivity_label <- function(v) {
 regression_sensitivity_details <- function(s) {
   shiny::tagList(
     shiny::p(paste(s$interpretation, collapse = " ")),
+    if (length(s$model_terms)) {
+      inquiry_field("Model terms", paste(s$model_terms, collapse = " + "))
+    },
     shiny::tags$div(
       class = "table-responsive",
       role = "region",

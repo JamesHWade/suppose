@@ -167,7 +167,8 @@ design_regression <- function(
       benefit = gain,
       expected_remaining_loss = max(0, current_loss - gain),
       net_benefit = gain - candidates$cost[i],
-      outside_observed_range = predictions$rows[[i]]$outside_observed_range
+      outside_observed_range = predictions$rows[[i]]$outside_observed_range,
+      outside_predictors = predictions$rows[[i]]$outside_predictors
     )
   })
   eligible <- Filter(function(r) r$eligible, rows)
@@ -195,6 +196,9 @@ design_regression <- function(
       source_plan_id = source_plan_id,
       fit_id = result$id,
       model = entry$choice,
+      source_predictors = fields,
+      model_terms = f$model_terms %||% f$terms[-1],
+      derived = f$derived %||% list(),
       purpose = purpose,
       target = lapply(seq_len(2), function(i) {
         as.list(contrast[i, , drop = FALSE])

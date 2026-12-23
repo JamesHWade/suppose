@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `plan_regression_test()`, `sensitivity_regression()` and `design_regression()` accept models with derived features. Planned settings, contrasts and candidates use the original measured columns, and a setting outside a feature's domain is refused before anything is frozen.
+
 * The regression drawer and the assistant can propose, compare and retain models with derived features, including one that replaces a predictor, such as log(duration) in place of duration.
 
 * `plot_regression(view = "disagreement")` shows where two fitted models predict different means, and names the values at which any other predictors are held.

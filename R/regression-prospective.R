@@ -232,6 +232,9 @@ plan_regression_test <- function(
       planned = lapply(seq_len(nrow(planned)), function(i) {
         as.list(planned[i, , drop = FALSE])
       }),
+      source_predictors = fields,
+      model_terms = f$model_terms %||% f$terms[-1],
+      derived = f$derived %||% list(),
       predictor_units = entry$result$spec$predictor_units[fields],
       prediction = prediction,
       source = source,
@@ -828,11 +831,12 @@ validate_regression_tests <- function(x) {
       "missing_ids",
       "protocol_followed"
     )
-    # JSON decimal round trips can change the final floating-point bit of the
-    # recomputed quadratic form; categorical decisions must still match exactly.
+    # JSON keeps 15 significant digits. Solving with the joint predictive scale
+    # magnifies that rounding, more so with derived features, which can be
+    # strongly correlated. Categorical decisions must still match exactly.
     if (
       !identical(json_data(a[fields]), json_data(rebuilt[fields])) ||
-        !isTRUE(all.equal(a$observed, rebuilt$observed, tolerance = 1e-12))
+        !isTRUE(all.equal(a$observed, rebuilt$observed, tolerance = 1e-10))
     ) {
       abort_suppose(
         "Regression assessment disagrees with its frozen evidence.",

@@ -106,6 +106,9 @@ research_design_details <- function(d) {
     if (!is.null(d$source_plan_id)) {
       inquiry_field("Continues reviewed plan", d$source_plan_id)
     },
+    if (length(d$model_terms)) {
+      inquiry_field("Model terms", paste(d$model_terms, collapse = " + "))
+    },
     inquiry_field("Preference", d$preference),
     inquiry_field("Research assumptions", d$rationale),
     shiny::tags$div(
