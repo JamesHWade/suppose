@@ -452,6 +452,7 @@ regression_server <- function(
         added <- added %||%
           if (length(defaults$predictors) > 1L) defaults$predictors[2] else ""
       }
+      reviewed <- regression_form_previous(current(), d[[1]]$id)
       saved <- source()
       if (!is.null(saved) && identical(saved$values$design_id, d[[1]]$id)) {
         baseline <- saved$values$predictors[1]
@@ -479,7 +480,12 @@ regression_server <- function(
           "Predictor to add for comparison",
           c("None yet" = "", stats::setNames(names, names)),
           selected = added
-        )
+        ),
+        if (!is.null(reviewed) && !regression_form_holds(reviewed)) {
+          shiny::tags$p(
+            "The latest retained model for these measurements has terms this form cannot show, so the form starts from new settings. Continue that model in R with regression_prior()."
+          )
+        }
       )
     })
     values <- shiny::reactive({

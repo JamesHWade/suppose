@@ -62,3 +62,57 @@ test_that("reopening uses the latest reviewed model settings rather than generic
   expect_equal(defaults$noise_sd, 3)
   expect_equal(defaults$location, 54)
 })
+
+test_that("a reviewed model the form cannot show is not restored as another one", {
+  f <- regression_fixture(24)
+  review <- function(record, baseline, extended = NULL) {
+    spec <- regression_prior(
+      record,
+      f$design$id,
+      baseline = baseline,
+      extended = extended,
+      location = 54,
+      intercept_sd = 10,
+      effect_sd = 20,
+      noise_sd = 3
+    )
+    record_regression(
+      record,
+      fit_regression(record, spec, TRUE, TRUE, draws = 200),
+      "baseline",
+      "Reviewer",
+      "Keep this model",
+      TRUE
+    )
+  }
+  both <- regression_model(c("temperature", "duration"))
+  curved <- regression_model(
+    "temperature",
+    derived = feature_log("duration", "Diminishing returns with time")
+  )
+  start <- regression_form_defaults(f$record)
+  notice <- function(record) {
+    shown <- NULL
+    shiny::testServer(
+      function(input, output, session) {
+        regression_server("r", shiny::reactiveVal(record), function() NULL)
+      },
+      shown <<- output[["r-model_selection"]]$html
+    )
+    as.character(shown)
+  }
+  for (model in list(both, curved)) {
+    x <- review(f$record, model)
+    expect_identical(regression_form_defaults(x), start)
+    expect_match(notice(x), "cannot show")
+  }
+
+  # One it can show, reviewed later, is restored as before.
+  x <- review(x, regression_model("duration"), both)
+  expect_identical(
+    regression_form_defaults(x)$predictors,
+    c("duration", "temperature")
+  )
+  expect_equal(regression_form_defaults(x)$location, 54)
+  expect_no_match(notice(x), "cannot show")
+})
