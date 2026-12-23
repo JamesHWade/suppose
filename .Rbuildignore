@@ -2,8 +2,9 @@
 ^_pkgdown\.yml$
 ^docs$
 ^pkgdown$
+^AGENTS\.md$
 ^CONCEPT\.md$
-^CONTEXT\.md$
+^GLOSSARY\.md$
 ^dev$
 ^tools$
 ^artifacts$

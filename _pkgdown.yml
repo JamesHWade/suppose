@@ -148,6 +148,6 @@ reference:
 search:
   exclude:
   - CONCEPT.html
-  - CONTEXT.html
+  - GLOSSARY.html
   - WALKTHROUGH.html
   - ACCEPTANCE.html

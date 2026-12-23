@@ -1,7 +1,7 @@
 # Suppose backlog
 
 Created September 7, 2026. This is the implementation backlog for the direction in
-[CONCEPT.md](../../CONCEPT.md), using the vocabulary in [CONTEXT.md](../../CONTEXT.md).
+[CONCEPT.md](../../CONCEPT.md), using the vocabulary in [GLOSSARY.md](../../GLOSSARY.md).
 
 The first milestone delivers a complete local experience: state a claim, elicit
 expectations, inspect implied outcomes, correct the formalization, accept it,
@@ -271,7 +271,7 @@ claim records, elicitation inputs, and numerical probe. That initial chunk is no
 - [x] Include ambiguous ranges, unsupported causal interpretation, a qualitative-only answer, and inconsistent numerical judgments as explicit cases.
 - [x] Record what the first session must demonstrate: recognizable formalization, one consequential assumption, and one concrete challenge. Select a bounded initial model question for SUP-005.
 
-**Verification:** Review the walkthrough against CONCEPT.md and CONTEXT.md; each case has an observable expected outcome.
+**Verification:** Review the walkthrough against CONCEPT.md and GLOSSARY.md; each case has an observable expected outcome.
 
 **Scope boundary:** No full simulator, backend commitment, or demand for two competing models.
 
