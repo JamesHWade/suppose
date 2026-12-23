@@ -36,6 +36,7 @@ optional comparison line is its median expected response, not a matched draw.
 Events show the uncertainty of their probability, with simulated outcomes at 0
 and 1.
 A categorical predictor gets separate intervals, with no line between levels.
+Censored fitting observations have their own symbols.
 }
 \examples{
 if (requireNamespace('ggplot2', quietly = TRUE)) {

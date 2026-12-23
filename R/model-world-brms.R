@@ -34,8 +34,83 @@ brms_collect_calls <- function(expr) {
   c(head_name, children)
 }
 
-# The value a response addition such as trials() has in each row. The argument
-# may be an expression, as in trials(2 * pairs).
+brms_parse_autocor <- function(ac_forms, call = rlang::caller_env()) {
+  ac_forms <- Filter(Negate(is.null), ac_forms)
+  if (!length(ac_forms)) {
+    return(list(
+      present = FALSE,
+      kinds = character(),
+      time_vars = character(),
+      group_vars = character(),
+      labels = character(),
+      lagged = FALSE
+    ))
+  }
+  temporal_allow <- c("ar", "ma", "arma", "cosy")
+  spatial_reject <- c("car", "sar", "fcor", "unstr")
+  kinds <- character()
+  time_vars <- character()
+  group_vars <- character()
+  labels <- character()
+  lagged <- FALSE
+  for (f in ac_forms) {
+    rhs <- if (inherits(f, "formula")) f[[length(f)]] else f
+    labels <- c(
+      labels,
+      paste(deparse(rhs, width.cutoff = 500L), collapse = " ")
+    )
+    # Split top-level '+' terms in autocorrelation formula.
+    terms_list <- list()
+    split_plus <- function(e) {
+      if (is.call(e) && identical(as.character(e[[1]]), "+")) {
+        split_plus(e[[2]])
+        split_plus(e[[3]])
+      } else {
+        terms_list[[length(terms_list) + 1L]] <<- e
+      }
+    }
+    split_plus(rhs)
+    for (term in terms_list) {
+      if (!is.call(term) || !is.symbol(term[[1]])) {
+        next
+      }
+      fn <- as.character(term[[1]])
+      if (fn %in% spatial_reject) {
+        abort_suppose(
+          "Spatial or matrix autocorrelation ({.fn {fn}}) requires external {.arg data2} structures and is not supported by {.fn inspect_model}.",
+          "unsupported",
+          call = call
+        )
+      }
+      if (!fn %in% temporal_allow) {
+        abort_suppose(
+          "Unsupported autocorrelation structure {.fn {fn}}; supported temporal structures are {.val {temporal_allow}}.",
+          "unsupported",
+          call = call
+        )
+      }
+      kinds <- c(kinds, fn)
+      # brms accepts these arguments by position too, as in ar(day, site).
+      args <- as.list(match.call(getExportedValue("brms", fn), term))[-1]
+      time_vars <- c(time_vars, all.vars(args$time))
+      group_vars <- c(group_vars, all.vars(args$gr))
+      lagged <- lagged ||
+        (fn != "cosy" && !isTRUE(eval(args$cov %||% FALSE, baseenv())))
+    }
+  }
+  list(
+    present = length(kinds) > 0L,
+    kinds = unique(kinds),
+    time_vars = unique(time_vars),
+    group_vars = unique(group_vars),
+    labels = unique(labels),
+    # Lags carried from row to row, rather than one covariance for all rows.
+    lagged = lagged
+  )
+}
+
+# The value a response addition such as cens() or trials() has in each row. The
+# argument may be an expression, as in cens(1 - event).
 brms_eval_addition <- function(arg, data, call = rlang::caller_env()) {
   value <- tryCatch(
     eval(arg, data, baseenv()),
@@ -102,8 +177,127 @@ brms_parse_trials <- function(
   )
 }
 
-# Variables used outside group-level terms. A prediction that leaves those terms
-# out still needs these.
+brms_normalize_censor_status <- function(x) {
+  if (is.logical(x)) {
+    return(ifelse(x, "right", "exact"))
+  }
+  if (is.numeric(x)) {
+    out <- rep(NA_character_, length(x))
+    out[x == 0] <- "exact"
+    out[x == 1] <- "right"
+    out[x == -1] <- "left"
+    out[x == 2] <- "interval"
+    return(out)
+  }
+  ch <- tolower(trimws(as.character(x)))
+  out <- rep(NA_character_, length(ch))
+  out[ch %in% c("none", "0", "exact", "false")] <- "exact"
+  out[ch %in% c("right", "1", "true")] <- "right"
+  out[ch %in% c("left", "-1")] <- "left"
+  out[ch %in% c("interval", "2")] <- "interval"
+  out
+}
+
+brms_parse_cens <- function(adforms, data, call = rlang::caller_env()) {
+  cens_form <- adforms$cens
+  if (is.null(cens_form)) {
+    return(list(
+      present = FALSE,
+      vars = character(),
+      status = NULL,
+      y2 = NULL
+    ))
+  }
+  args <- as.list(cens_form[[length(cens_form)]])[-1]
+  indicator <- brms_eval_addition(args[[1]], data, call = call)
+  status <- brms_normalize_censor_status(indicator)
+  if (anyNA(status)) {
+    abort_suppose(
+      "Unrecognized values in {.code cens({rlang::as_label(args[[1]])})}; expected brms censoring codes (none/0, right/1, left/-1, interval/2).",
+      "data",
+      call = call
+    )
+  }
+  y2 <- if (length(args) >= 2L) {
+    as.numeric(brms_eval_addition(args[[2]], data, call = call))
+  }
+  if (any(status == "interval") && is.null(y2)) {
+    abort_suppose(
+      "Interval-censored observations require an upper bound variable in {.fn cens}.",
+      "data",
+      call = call
+    )
+  }
+  list(
+    present = TRUE,
+    vars = all.vars(cens_form),
+    status = status,
+    y2 = y2
+  )
+}
+
+brms_parse_trunc <- function(adforms, call = rlang::caller_env()) {
+  trunc_form <- adforms$trunc
+  if (is.null(trunc_form)) {
+    return(list(present = FALSE, vars = character(), lb = NULL, ub = NULL))
+  }
+  expr <- trunc_form[[length(trunc_form)]]
+  args <- if (is.call(expr)) as.list(expr)[-1] else list()
+  arg_names <- names(args) %||% rep("", length(args))
+  lb_expr <- if ("lb" %in% arg_names) {
+    args[["lb"]]
+  } else if (length(args) >= 1L && !nzchar(arg_names[1])) {
+    args[[1]]
+  } else {
+    NULL
+  }
+  ub_expr <- if ("ub" %in% arg_names) {
+    args[["ub"]]
+  } else if (length(args) >= 2L && !nzchar(arg_names[2])) {
+    args[[2]]
+  } else {
+    NULL
+  }
+  eval_bound <- function(e, name) {
+    if (is.null(e)) {
+      return(NULL)
+    }
+    if (length(all.vars(e)) > 0L) {
+      abort_suppose(
+        "Variable-dependent truncation bounds ({.arg {name}}) are not supported; supply constant numeric bounds in {.fn trunc}.",
+        "unsupported",
+        call = call
+      )
+    }
+    val <- tryCatch(eval(e, envir = baseenv()), error = function(err) NA_real_)
+    if (!is.numeric(val) || length(val) != 1L || is.na(val)) {
+      abort_suppose(
+        "Truncation bound {.arg {name}} must evaluate to a numeric scalar.",
+        "unsupported",
+        call = call
+      )
+    }
+    if (is.infinite(val)) NULL else unname(as.numeric(val))
+  }
+  lb <- eval_bound(lb_expr, "lb")
+  ub <- eval_bound(ub_expr, "ub")
+  if (!is.null(lb) && !is.null(ub) && lb >= ub) {
+    abort_suppose(
+      "Truncation lower bound ({lb}) must be less than upper bound ({ub}).",
+      "unsupported",
+      call = call
+    )
+  }
+  list(
+    present = TRUE,
+    vars = all.vars(trunc_form),
+    lb = lb,
+    ub = ub
+  )
+}
+
+# Variables used outside group-level and autocorrelation terms. A prediction that
+# leaves those terms out still needs these.
 brms_fixed_vars <- function(parts) {
   unique(unlist(
     lapply(parts, function(part) {
@@ -218,7 +412,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
   response <- as.character(response)
   adforms <- bt$adforms %||% list()
   active_adforms <- names(Filter(Negate(is.null), adforms))
-  allowed_adforms <- "trials"
+  allowed_adforms <- c("trials", "cens", "trunc")
   bad_adforms <- setdiff(active_adforms, allowed_adforms)
   if (length(bad_adforms)) {
     abort_suppose(
@@ -249,6 +443,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
   all_parts <- c(bt$dpars %||% list(), bt$nlpars %||% list())
   smooth_labels <- character()
   group_rows <- list()
+  ac_forms <- list()
   for (nm in names(all_parts)) {
     part <- all_parts[[nm]]
     if (!is.list(part)) {
@@ -289,22 +484,22 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
     if (is.data.frame(part$re) && nrow(part$re) > 0L) {
       group_rows[[length(group_rows) + 1L]] <- part$re
     }
+    if (!is.null(part$ac)) {
+      ac_forms[[length(ac_forms) + 1L]] <- part$ac
+    }
   }
-  has_autocor <- any(vapply(
-    all_parts,
-    function(p) !is.null(p$ac),
-    logical(1)
-  )) ||
-    !is.null(form$autocor) ||
-    length(form$acformula) > 0L ||
-    (!is.null(model$autocor) && !inherits(model$autocor, "cor_empty"))
-  if (has_autocor) {
-    abort_suppose(
-      "Autocorrelation terms are not supported: simulated outcomes would need to follow the fitted correlation.",
-      "unsupported",
-      call = call
-    )
+  if (!is.null(form$autocor)) {
+    ac_forms[[length(ac_forms) + 1L]] <- form$autocor
   }
+  if (length(form$acformula)) {
+    ac_forms[[length(ac_forms) + 1L]] <- form$acformula
+  }
+  if (
+    !is.null(model$autocor) && !identical(class(model$autocor)[1], "cor_empty")
+  ) {
+    ac_forms[[length(ac_forms) + 1L]] <- model$autocor
+  }
+  autocor <- brms_parse_autocor(ac_forms, call = call)
 
   re_df <- if (length(group_rows)) do.call(rbind, group_rows) else NULL
   if (any(re_df$gtype == "mm")) {
@@ -373,6 +568,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
     fixed_vars = brms_fixed_vars(all_parts),
     re_df = re_df,
     groups = groups,
+    autocor = autocor,
     formula_text = paste(
       deparse(form$formula, width.cutoff = 500L),
       collapse = " "
@@ -554,6 +750,106 @@ brms_resolve_group_scope <- function(
   )
 }
 
+brms_resolve_autocor_scope <- function(
+  info,
+  autocor_scope,
+  scenarios,
+  call = rlang::caller_env()
+) {
+  if (!isTRUE(info$autocor$present)) {
+    if (!is.null(autocor_scope)) {
+      abort_suppose(
+        "{.arg autocor_scope} applies only to models with temporal autocorrelation ({.fn ar}, {.fn ma}, {.fn arma}, {.fn cosy}).",
+        "autocor_scope",
+        call = call
+      )
+    }
+    return(list(
+      present = FALSE,
+      scope = NULL,
+      incl_autocor = NULL,
+      used_vars = character(),
+      unused_vars = character()
+    ))
+  }
+  valid <- c("sequential_path", "marginal_no_autocor")
+  if (
+    is.null(autocor_scope) ||
+      !is.character(autocor_scope) ||
+      length(autocor_scope) != 1L ||
+      !autocor_scope %in% valid
+  ) {
+    abort_suppose(
+      c(
+        "Models with temporal autocorrelation ({.val {info$autocor$kinds}}) require an explicit {.arg autocor_scope} with no silent default.",
+        "i" = "Choose {.val sequential_path} (each simulated experiment is one correlated path) or {.val marginal_no_autocor} (the autocorrelation is left out)."
+      ),
+      "autocor_scope",
+      call = call
+    )
+  }
+  sequential <- identical(autocor_scope, "sequential_path")
+  term_vars <- c(info$autocor$time_vars, info$autocor$group_vars)
+  if (sequential) {
+    if (!is.null(info$adforms$trunc)) {
+      abort_suppose(
+        "{.pkg brms} cannot keep a correlated path inside {.fn trunc} bounds; use {.code autocor_scope = \"marginal_no_autocor\"}.",
+        "unsupported",
+        call = call
+      )
+    }
+    if (
+      info$autocor$lagged &&
+        !(info$family_key %in%
+          c("gaussian", "student") &&
+          info$family$link == "identity")
+    ) {
+      abort_suppose(
+        "A {.val sequential_path} for {.val {info$family$family}} ({.val {info$family$link}}) needs one covariance for the whole path; refit with {.code cov = TRUE} in the autocorrelation term.",
+        "unsupported",
+        call = call
+      )
+    }
+    for (gv in info$autocor$group_vars) {
+      if (length(unique(as.character(scenarios[[gv]]))) != 1L) {
+        abort_suppose(
+          "{.code autocor_scope = \"sequential_path\"} follows one series, so {.arg scenarios} needs a single value of {.val {gv}}.",
+          "autocor_scope",
+          call = call
+        )
+      }
+    }
+    for (tv in info$autocor$time_vars) {
+      if (!tv %in% names(scenarios)) {
+        abort_suppose(
+          "{.code autocor_scope = \"sequential_path\"} requires time variable {.val {tv}} in {.arg scenarios}.",
+          "autocor_scope",
+          call = call
+        )
+      }
+      t_vals <- scenarios[[tv]]
+      if (
+        !is.numeric(t_vals) ||
+          !all(is.finite(t_vals)) ||
+          is.unsorted(t_vals, strictly = TRUE)
+      ) {
+        abort_suppose(
+          "{.code autocor_scope = \"sequential_path\"} requires strictly increasing finite time values in {.val {tv}}.",
+          "autocor_scope",
+          call = call
+        )
+      }
+    }
+  }
+  list(
+    present = TRUE,
+    scope = autocor_scope,
+    incl_autocor = sequential,
+    used_vars = if (sequential) term_vars else character(),
+    unused_vars = if (sequential) character() else term_vars
+  )
+}
+
 # Expected and future outcomes for the same posterior draws, from one prepared set
 # of predictions.
 # Asking brms for each separately would invent a new group twice, so the two would
@@ -562,8 +858,12 @@ brms_predict_scenarios <- function(
   model,
   scenarios,
   draw_ids,
-  args = list()
+  args = list(),
+  lagged_path = FALSE
 ) {
+  if (lagged_path) {
+    args$incl_autocor <- FALSE
+  }
   prepared <- do.call(
     brms::prepare_predictions,
     c(
@@ -576,17 +876,62 @@ brms_predict_scenarios <- function(
       args
     )
   )
-  list(
-    # posterior_epred() has no defaults for these once predictions are prepared.
-    expected = brms::posterior_epred(
+  # posterior_epred() has no defaults for these once predictions are prepared.
+  expect <- function(dpar = NULL) {
+    brms::posterior_epred(
       prepared,
-      dpar = NULL,
+      dpar = dpar,
       nlpar = NULL,
       sort = FALSE,
       summary = FALSE
-    ),
-    future = brms::posterior_predict(prepared, summary = FALSE)
-  )
+    )
+  }
+  expected <- expect()
+  future <- if (lagged_path) {
+    lags <- function(name) {
+      draws <- brms::as_draws_matrix(model)
+      unclass(draws[
+        draw_ids,
+        grepl(paste0("^", name, "\\["), colnames(draws)),
+        drop = FALSE
+      ])
+    }
+    simulate_lagged_path(
+      expected,
+      sigma = expect("sigma"),
+      nu = if ("nu" %in% names(prepared$dpars)) expect("nu"),
+      ar = lags("ar"),
+      ma = lags("ma")
+    )
+  } else {
+    brms::posterior_predict(prepared, summary = FALSE)
+  }
+  list(expected = expected, future = future)
+}
+
+# One path per draw, in which each outcome carries earlier residuals forward. brms
+# returns independent rows here: it simulates the earlier outcomes internally,
+# then draws the returned ones afresh. This is its recursion, with one set of
+# outcomes: residuals are measured before the autoregressive part is added.
+simulate_lagged_path <- function(mean, sigma, nu, ar, ma) {
+  residual <- outcome <- matrix(0, nrow(mean), ncol(mean))
+  for (n in seq_len(ncol(mean))) {
+    carried <- function(coefficients) {
+      lag <- seq_len(min(ncol(coefficients), n - 1L))
+      rowSums(
+        coefficients[, lag, drop = FALSE] * residual[, n - lag, drop = FALSE]
+      )
+    }
+    noise <- if (is.null(nu)) {
+      stats::rnorm(nrow(mean))
+    } else {
+      stats::rt(nrow(mean), nu[, n])
+    }
+    center <- mean[, n] + carried(ma)
+    outcome[, n] <- center + carried(ar) + sigma[, n] * noise
+    residual[, n] <- outcome[, n] - center
+  }
+  outcome
 }
 
 # brms codes a two-level outcome as 0 and 1 by level order, whatever its type.
@@ -608,7 +953,7 @@ brms_extract_diagnostics <- function(model) {
     if (is.null(obj)) {
       return(vals)
     }
-    tables <- list(obj$fixed, obj$spec_pars, obj$splines)
+    tables <- list(obj$fixed, obj$spec_pars, obj$splines, obj$cor_pars)
     if (is.list(obj$random)) {
       tables <- c(tables, unname(obj$random))
     }

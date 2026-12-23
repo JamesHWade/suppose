@@ -223,6 +223,15 @@ world <- inspect_model(
 )
 ```
 
+A model with `ar()`, `ma()`, `arma()` or `cosy()` terms needs `autocor_scope`.
+`'sequential_path'` makes each simulated experiment one correlated path through
+the scenarios, which must be ordered times of a single series.
+`'marginal_no_autocor'` leaves the correlation out.
+
+With `cens()`, predictions describe the outcome itself rather than its censored
+record, and the plot marks censored observations. With `trunc()`, predictions
+stay inside the stated bounds.
+
 ## Rebuild the examples
 
 The full data-generating and brms fitting script is shipped with the package and
@@ -246,9 +255,9 @@ remain fixed and inspectable.
 
 ## Boundaries of this adapter
 
-Multivariate models, missing predictors, categorical outcomes, autocorrelation,
-multi-membership terms, Gaussian processes, response additions other than
-`trials()`, prior-only fits, custom families or Stan code, and fits not made by
+Multivariate models, missing predictors, categorical outcomes, spatial
+autocorrelation, multi-membership terms, Gaussian processes, other response
+additions, prior-only fits, custom families or Stan code, and fits not made by
 MCMC sampling require additional contracts. A response computed inside the
 formula, such as `log(y)`, is also refused, because its predictions would not be
 in the outcome's own units. Stan and tidymodels adapters are not implemented

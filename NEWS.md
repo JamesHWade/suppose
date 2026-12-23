@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `inspect_model()` accepts `cens()` and `trunc()`. Predictions for censored data describe the outcome itself, and the plot marks which fitting observations were censored. Predictions for truncated data stay inside the bounds.
+
+* `inspect_model()` accepts `ar()`, `ma()`, `arma()` and `cosy()` terms, once `autocor_scope` says what a prediction describes: one correlated path through the scenarios, or outcomes with the correlation left out.
+
 * `inspect_model()` accepts group-level terms such as `(1 | site)`, once `group_scope` says whether predictions are for an observed group, a new one, or the population mean. Each simulated experiment in a new group stays in that one group. `suppose_model_example("grouped")` predicts for a new site.
 
 * `inspect_model()` accepts categorical predictors, held fixed or varied. The plot of a varied one shows separate levels, with no line between them.

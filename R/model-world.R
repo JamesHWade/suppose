@@ -14,7 +14,10 @@ world_uses_schema15 <- function(x) {
     'varying_type',
     'observed_levels',
     'group_scope',
-    'sample_new_levels'
+    'sample_new_levels',
+    'autocor_scope',
+    'truncation_bounds',
+    'censoring_disclosed'
   )
   any(fields %in% names(x))
 }
@@ -33,13 +36,14 @@ world_uses_schema15 <- function(x) {
 #' and `bernoulli` and `binomial` (logit, probit or cloglog). Formulas may use
 #' numeric and categorical predictors, arithmetic, `s()` smooths, formulas for
 #' distributional parameters such as `sigma ~ x`, nonlinear formulas
-#' (`nl = TRUE`), group-level terms, and `trials()`.
+#' (`nl = TRUE`), group-level terms, `trials()`, `cens()`, `trunc()`, and
+#' temporal autocorrelation with `ar()`, `ma()`, `arma()` or `cosy()`.
 #'
 #' These need another prediction contract and are refused with a reason:
 #' multivariate models, custom families and Stan code, responses computed inside
 #' the formula such as `log(y)`, other response additions such as `weights()`,
-#' autocorrelation, special terms such as `mo()`, `gp()` and `mm()`, prior-only
-#' fits, and fits not made by MCMC sampling.
+#' special terms such as `mo()`, `gp()` and `mm()`, spatial autocorrelation,
+#' prior-only fits, and fits not made by MCMC sampling.
 #'
 #' Predictions are conditional on the supplied inputs; they do not model their
 #' distribution. The fit remains in the caller's R session and is not serialized
@@ -52,13 +56,23 @@ world_uses_schema15 <- function(x) {
 #' experiment happens in one such group, and its expected outcomes include that
 #' group's effect. `"population_mean"` leaves group effects out.
 #'
+#' @section Correlated paths:
+#' With `autocor_scope = "sequential_path"`, each simulated experiment is one
+#' path through ordered times of a single series. `brms` returns such outcomes as
+#' if they were independent when an `ar()`, `ma()` or `arma()` term does not use
+#' `cov = TRUE`, so Suppose carries each outcome's residual forward itself. That
+#' needs a Gaussian or Student-t model with an identity link. For any other
+#' family, refit with `cov = TRUE`, and the path comes from `brms`. Paths
+#' within `trunc()` bounds are not supported. `"marginal_no_autocor"` leaves the
+#' autocorrelation out.
+#'
 #' @param model A fitted `brmsfit`.
 #' @param scenarios A data frame of 2 to 101 predictor settings, with numbers or
 #'   category labels. Include every predictor the prediction uses, and any
 #'   variable in `trials()`.
 #' @param varying Name of the predictor shown on the horizontal axis: increasing
 #'   numbers, or distinct categories. Other predictors must be constant across
-#'   these scenarios.
+#'   these scenarios, except the time variable of a sequential path.
 #' @param units Named character vector giving units for every predictor.
 #' @param outcome_units Units of the response.
 #' @param title Short name for the model.
@@ -83,6 +97,8 @@ world_uses_schema15 <- function(x) {
 #' @param sample_new_levels How a new group's effects are drawn: `"gaussian"`
 #'   from the fitted group distribution, or `"uncertainty"` from the fitted
 #'   groups' own draws.
+#' @param autocor_scope For a model with temporal autocorrelation,
+#'   `"sequential_path"` or `"marginal_no_autocor"`. See Correlated paths.
 #' @return A sealed `suppose_model_world` containing scenarios, predictions,
 #'   structure and run provenance. Open with `suppose_app(model = world)`.
 #' @export
@@ -103,7 +119,8 @@ inspect_model <- function(
   seed = 47L,
   scale = c('proportion', 'count'),
   group_scope = NULL,
-  sample_new_levels = c('gaussian', 'uncertainty')
+  sample_new_levels = c('gaussian', 'uncertainty'),
+  autocor_scope = NULL
 ) {
   rlang::check_installed('brms')
   info <- brms_introspect_model(model)
@@ -162,6 +179,8 @@ inspect_model <- function(
     )
   }
 
+  cens_info <- brms_parse_cens(info$adforms, model$data)
+  trunc_info <- brms_parse_trunc(info$adforms)
   trials_info <- brms_parse_trials(info$adforms, model$data, scenarios)
   group_info <- brms_resolve_group_scope(
     info,
@@ -170,15 +189,23 @@ inspect_model <- function(
     model$data,
     scenarios
   )
+  autocor_info <- brms_resolve_autocor_scope(info, autocor_scope, scenarios)
 
   # Terms left out of the prediction need no scenario values, unless another term
-  # or trials() uses the same column.
-  used_vars <- c(info$fixed_vars, group_info$used_vars)
+  # uses the same column.
+  used_vars <- c(
+    info$fixed_vars,
+    group_info$used_vars,
+    autocor_info$used_vars
+  )
   omitted_vars <- setdiff(
-    group_info$unused_vars,
+    c(group_info$unused_vars, autocor_info$unused_vars),
     c(used_vars, trials_info$vars)
   )
-  required_predictors <- setdiff(info$all_vars, c(info$response, omitted_vars))
+  required_predictors <- setdiff(
+    info$all_vars,
+    c(info$response, cens_info$vars, omitted_vars)
+  )
   missing_scen <- setdiff(required_predictors, names(scenarios))
   extra_scen <- setdiff(
     names(scenarios),
@@ -278,6 +305,9 @@ inspect_model <- function(
   }
 
   other_cols <- setdiff(names(scenarios), varying)
+  if (isTRUE(autocor_info$incl_autocor)) {
+    other_cols <- setdiff(other_cols, info$autocor$time_vars)
+  }
   if (
     any(vapply(
       scenarios[other_cols],
@@ -314,8 +344,16 @@ inspect_model <- function(
     abort_suppose('The model has fewer retained draws than requested.')
   }
 
-  # brms checks every column it is given, so pass only those a prediction uses.
-  newdata <- scenarios[setdiff(names(scenarios), omitted_vars)]
+  lagged_path <- isTRUE(autocor_info$incl_autocor) && info$autocor$lagged
+  # brms checks every column it is given, so pass only those a prediction uses. A
+  # lagged path is simulated here, and its series may be one the model never saw.
+  unused_vars <- c(
+    omitted_vars,
+    if (lagged_path) {
+      setdiff(autocor_info$used_vars, c(info$fixed_vars, group_info$used_vars))
+    }
+  )
+  newdata <- scenarios[setdiff(names(scenarios), unused_vars)]
   pred_args <- list()
   if (group_info$has_groups) {
     pred_args$re_formula <- group_info$re_formula
@@ -323,6 +361,9 @@ inspect_model <- function(
     if (isTRUE(group_info$allow_new_levels)) {
       pred_args$sample_new_levels <- group_info$sample_new_levels
     }
+  }
+  if (autocor_info$present) {
+    pred_args$incl_autocor <- autocor_info$incl_autocor
   }
 
   result <- tryCatch(
@@ -334,7 +375,8 @@ inspect_model <- function(
           model,
           newdata,
           ids,
-          pred_args
+          pred_args,
+          lagged_path = lagged_path
         )
       )
     }),
@@ -355,13 +397,28 @@ inspect_model <- function(
         !all(is.finite(a))
     ) {
       abort_suppose(
-        'The adapter requires finite draws by scenarios prediction matrices.',
+        'The adapter requires finite draws by scenarios prediction matrices (brms may not support finite expectations for this truncated/family combination).',
         'prediction'
       )
     }
   }
   ep_mat <- result$expected
   fu_mat <- result$future
+  if (trunc_info$present) {
+    if (
+      (!is.null(trunc_info$lb) &&
+        (any(ep_mat < trunc_info$lb - 1e-6) ||
+          any(fu_mat < trunc_info$lb - 1e-6))) ||
+        (!is.null(trunc_info$ub) &&
+          (any(ep_mat > trunc_info$ub + 1e-6) ||
+            any(fu_mat > trunc_info$ub + 1e-6)))
+    ) {
+      abort_suppose(
+        'Truncated predictions fell outside the declared truncation bounds.',
+        'prediction'
+      )
+    }
+  }
   if (
     identical(fam$family, 'binomial') &&
       identical(response_scale, 'proportion')
@@ -373,6 +430,7 @@ inspect_model <- function(
   future_out <- lapply(seq_len(draws), function(i) unname(fu_mat[i, ]))
 
   # Structural commitments.
+  truncated_at_zero <- !is.null(trunc_info$lb) && trunc_info$lb >= 0
   has_dpar_dispersion <- length(info$aux_dpars) > 0L
   structure_text <- c(
     paste('Response formula:', info$formula_text),
@@ -393,13 +451,40 @@ inspect_model <- function(
       )
     },
     'Predictions condition on the supplied inputs; predictor frequencies are not modeled.',
-    'Each simulated experiment uses one shared parameter draw and conditionally independent outcomes at the supplied rows.'
+    if (isTRUE(autocor_info$incl_autocor)) {
+      paste0(
+        sprintf(
+          'Temporal autocorrelation (%s, sequential_path): each simulated experiment is one correlated sequential trajectory through the ordered scenarios, not independent rows.',
+          paste(info$autocor$kinds, collapse = ', ')
+        ),
+        if (info$autocor$lagged) {
+          ' A path starts with no earlier residual, and lags count rows, so space the scenarios as the fitted series was spaced.'
+        },
+        if (info$family_key %in% c('gaussian', 'student')) {
+          ' Expected outcomes average over such paths.'
+        } else {
+          " Expected outcomes follow each path's own residuals."
+        }
+      )
+    } else {
+      'Each simulated experiment uses one shared parameter draw and conditionally independent outcomes at the supplied rows.'
+    },
+    if (autocor_info$present && !isTRUE(autocor_info$incl_autocor)) {
+      sprintf(
+        'Temporal autocorrelation (%s) is omitted from these scenario predictions (marginal_no_autocor).',
+        paste(info$autocor$kinds, collapse = ', ')
+      )
+    }
   )
   if (fam$family == 'gaussian') {
     structure_text <- c(
       structure_text,
       paste(
-        'The Gaussian likelihood permits negative outcomes.',
+        if (truncated_at_zero) {
+          'The Gaussian likelihood is truncated, so it does not permit negative outcomes.'
+        } else {
+          'The Gaussian likelihood permits negative outcomes.'
+        },
         if (has_dpar_dispersion) {
           'Residual dispersion varies according to the modeled distributional subformula(s).'
         } else {
@@ -488,6 +573,30 @@ inspect_model <- function(
       )
     )
   }
+  if (cens_info$present) {
+    structure_text <- c(
+      structure_text,
+      'Censored response (cens()): predictions describe the uncensored latent outcome distribution, not the censoring mechanism.'
+    )
+  }
+  if (trunc_info$present) {
+    structure_text <- c(
+      structure_text,
+      sprintf(
+        'Truncated response (trunc()): lower bound %s, upper bound %s.',
+        if (is.null(trunc_info$lb)) {
+          '-Inf'
+        } else {
+          format(trunc_info$lb, digits = 6, trim = TRUE)
+        },
+        if (is.null(trunc_info$ub)) {
+          'Inf'
+        } else {
+          format(trunc_info$ub, digits = 6, trim = TRUE)
+        }
+      )
+    )
+  }
 
   # Fitting points show one predictor against the outcome, so models with other
   # predictors have none.
@@ -509,7 +618,14 @@ inspect_model <- function(
       as.numeric(model$data[[varying]])
     }
     lapply(seq_len(min(nrow(model$data), 1000L)), function(i) {
-      list(x = raw_x[i], y = raw_y[i])
+      point <- list(x = raw_x[i], y = raw_y[i])
+      if (cens_info$present) {
+        point$censoring <- cens_info$status[i]
+        if (identical(cens_info$status[i], 'interval')) {
+          point$y_upper <- cens_info$y2[i]
+        }
+      }
+      point
     })
   } else {
     list()
@@ -534,7 +650,10 @@ inspect_model <- function(
     'conditional_future_observations',
     'coherent_scenario_draws',
     if (varying_is_cat) 'categorical_varying',
-    if (group_info$has_groups) 'hierarchical_prediction_level'
+    if (group_info$has_groups) 'hierarchical_prediction_level',
+    if (isTRUE(autocor_info$incl_autocor)) 'sequential_trajectories',
+    if (cens_info$present) 'censored_latent_predictions',
+    if (trunc_info$present) 'truncated_predictions'
   )
 
   # A model that schema 14 can describe is still saved as schema 14.
@@ -546,6 +665,9 @@ inspect_model <- function(
     varying_is_cat ||
     group_info$has_groups ||
     !all(vapply(scenarios, is.numeric, logical(1))) ||
+    autocor_info$present ||
+    cens_info$present ||
+    trunc_info$present ||
     length(info$smooths) > 0L
 
   payload <- list(
@@ -610,6 +732,15 @@ inspect_model <- function(
       if (!is.null(group_info$sample_new_levels)) {
         payload$sample_new_levels <- group_info$sample_new_levels
       }
+    }
+    if (autocor_info$present) {
+      payload$autocor_scope <- autocor_info$scope
+    }
+    if (trunc_info$present) {
+      payload$truncation_bounds <- list(lb = trunc_info$lb, ub = trunc_info$ub)
+    }
+    if (cens_info$present) {
+      payload$censoring_disclosed <- TRUE
     }
   }
   out <- seal(payload, 'suppose_model_world')
@@ -689,6 +820,12 @@ validate_model_world <- function(x) {
       !x$sample_new_levels %in% c('gaussian', 'uncertainty')
   ) {
     abort_suppose('Invalid model-world sample_new_levels.', 'record')
+  }
+  if (
+    !is.null(x$autocor_scope) &&
+      !x$autocor_scope %in% c('sequential_path', 'marginal_no_autocor')
+  ) {
+    abort_suppose('Invalid model-world autocor_scope.', 'record')
   }
   check_strings(x$structure, 'structure')
   check_strings(x$capabilities, 'capabilities')
@@ -797,11 +934,12 @@ validate_model_world <- function(x) {
   }
   non_varying <- setdiff(names(settings), x$varying)
   if (
-    any(vapply(
-      settings[non_varying],
-      function(v) length(unique(v)) != 1L,
-      logical(1)
-    ))
+    !identical(x$autocor_scope, 'sequential_path') &&
+      any(vapply(
+        settings[non_varying],
+        function(v) length(unique(v)) != 1L,
+        logical(1)
+      ))
   ) {
     abort_suppose('Invalid model-world scenario ordering.', 'record')
   }
@@ -816,20 +954,39 @@ validate_model_world <- function(x) {
   }
   if (
     !is.list(x$fitting_points) ||
-      length(x$fitting_points) > 1000 ||
+      length(x$fitting_points) > 1000L ||
       !all(vapply(
         x$fitting_points,
         function(r) {
-          is.list(r) &&
-            setequal(names(r), c('x', 'y')) &&
-            all(lengths(r) == 1L) &&
-            is.numeric(r$y) &&
-            is.finite(r$y) &&
-            if (identical(vt, 'categorical')) {
-              is.character(r$x) && !is.na(r$x)
-            } else {
-              is.numeric(r$x) && is.finite(r$x)
-            }
+          if (!is.list(r) || !all(c('x', 'y') %in% names(r))) {
+            return(FALSE)
+          }
+          allowed_pt <- c('x', 'y', 'censoring', 'y_upper')
+          if (!all(names(r) %in% allowed_pt)) {
+            return(FALSE)
+          }
+          ok_x <- if (identical(vt, 'categorical')) {
+            is.character(r$x) && length(r$x) == 1L && !is.na(r$x)
+          } else {
+            is.numeric(r$x) && length(r$x) == 1L && is.finite(r$x)
+          }
+          ok_y <- is.numeric(r$y) && length(r$y) == 1L && is.finite(r$y)
+          ok_c <- is.null(r$censoring) ||
+            (is.character(r$censoring) &&
+              length(r$censoring) == 1L &&
+              r$censoring %in% c('exact', 'right', 'left', 'interval'))
+          ok_u <- if (identical(r$censoring, 'interval')) {
+            is.numeric(r$y_upper) &&
+              length(r$y_upper) == 1L &&
+              is.finite(r$y_upper) &&
+              r$y_upper >= r$y
+          } else {
+            is.null(r$y_upper) ||
+              (is.numeric(r$y_upper) &&
+                length(r$y_upper) == 1L &&
+                is.finite(r$y_upper))
+          }
+          ok_x && ok_y && ok_c && ok_u
         },
         logical(1)
       ))
