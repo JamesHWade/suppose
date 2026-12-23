@@ -141,6 +141,15 @@ test_that("a draft saved before derived features keeps its models and settings",
         controller$restore(decode_inquiry_history(encoded)$forms$regression)
         session$flushReact()
         spec <<- controller$prior()$spec
+        # The browser reports back the controls it was sent. Nothing changed, so
+        # the draft can be fitted.
+        replay_controls(session, controller$prior()$values)
+        session$setInputs(
+          `r-independent` = TRUE,
+          `r-ppc_draws` = 200,
+          `r-fit` = 1
+        )
+        expect_match(controller$status(), "Fits and checks are ready")
       }
     )
     spec

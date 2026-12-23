@@ -103,8 +103,9 @@ regression_form_version <- function(values) {
     if (is.null(model)) {
       return(NULL)
     }
+    # A draft saved before outcomes could be transformed says nothing about it.
     # Bounds left out mean the default bounds.
-    outcome <- model$outcome_transform
+    outcome <- model$outcome_transform %||% list(kind = "none")
     if (identical(outcome$kind, "box_cox_learned") && is.null(outcome$bounds)) {
       outcome <- outcome_transform_to_form(outcome$kind)
     }
