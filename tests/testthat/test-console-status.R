@@ -151,11 +151,53 @@ test_that("Console is offered before R, and only when it is installed", {
   expect_identical(names(which(switches(page))), "console")
 })
 
+test_that("Tools opens before a model is connected", {
+  skip_if_no_deputy()
+  skip_if_not_installed("shinychat")
+  shown <- NULL
+  local_mocked_bindings(
+    showModal = function(ui, session) shown <<- as.character(ui),
+    .package = "shiny"
+  )
+  local_fake_console(fake_console())
+  shiny::testServer(
+    function(input, output, session) inquiry_server(input, output, session),
+    session$setInputs(open_tools = 1)
+  )
+  expect_match(shown, "Choose a conversation model", fixed = TRUE)
+})
+
+test_that("opening Tools again checks Console again", {
+  skip_if_no_deputy()
+  skip_if_not_installed("shinychat")
+  local_fake_console(fake_console())
+  installed <- FALSE
+  local_mocked_bindings(console_installed = function() installed)
+  shiny::testServer(
+    function(input, output, session) inquiry_server(input, output, session),
+    {
+      session$setInputs(open_tools = 1)
+      shown <- function() output$tools_console_status$html
+      expect_match(shown(), "Not installed", fixed = TRUE)
+      installed <<- TRUE
+      session$setInputs(open_tools = 2)
+      expect_match(shown(), "Ready", fixed = TRUE)
+    }
+  )
+})
+
 test_that("turning Console on turns unsandboxed R off, once", {
   skip_if_no_deputy()
   skip_if_not_installed("shinychat")
-  console <- fake_console()
-  local_fake_console(console)
+  local_fake_console(fake_console())
+  # Replaced here: inside testServer() it would stay replaced for later tests.
+  starts <- TRUE
+  connect <- console_connect
+  local_mocked_bindings(
+    console_connect = function(...) {
+      if (starts) connect(...) else abort_suppose("No.", "console")
+    }
+  )
   shiny::testServer(
     function(input, output, session) {
       state <- inquiry_server(
@@ -193,9 +235,7 @@ test_that("turning Console on turns unsandboxed R off, once", {
       session$setInputs(tools_enable_console = FALSE)
       expect_identical(bundles(), c("files", "r"))
       # When Console cannot start, R stays on.
-      local_mocked_bindings(
-        console_connect = function(...) abort_suppose("No.", "console")
-      )
+      starts <<- FALSE
       session$setInputs(tools_enable_console = TRUE)
       expect_identical(bundles(), c("files", "r"))
     }

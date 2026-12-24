@@ -288,12 +288,18 @@ inquiry_tools_server <- function(
       )
     })
   }
+  # Whether Console can run may have changed since the window was last open.
+  opened <- shiny::reactiveVal(0L)
   open_tools <- function() {
+    opened(shiny::isolate(opened()) + 1L)
     agent <- shiny::isolate(current_agent())
     config <- inquiry_agent_config(agent)
     tools <- shiny::isolate(available_tools())
-    limits <- S7::props(config$usage_limits) %||%
-      if (!is.null(agent)) agent$usage_limits
+    limits <- if (!is.null(config$usage_limits)) {
+      S7::props(config$usage_limits)
+    } else if (!is.null(agent)) {
+      agent$usage_limits
+    }
     policy <- config$context_policy %||%
       if (!is.null(agent)) agent$context_policy
     bundles <- inquiry_tool_bundles()
@@ -490,6 +496,7 @@ inquiry_tools_server <- function(
     }
   })
   output$tools_console_status <- shiny::renderUI({
+    opened()
     config <- inquiry_agent_config(current_agent())
     console_status_ui(console_status(), config$bundles, config$working_dir)
   })

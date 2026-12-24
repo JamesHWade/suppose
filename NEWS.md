@@ -2,6 +2,8 @@
 
 * The Tools window says whether the sandboxed Console can run on your computer: whether it is installed, which version, and whether its sandbox starts. When it is not installed, the window shows how to install it. Turning it on turns **Run R code** off, so that code does not run outside the sandbox by accident. The **Request** form now handles Console's typed inputs, and long tool descriptions open from their first sentence.
 
+* Opening Tools in the workbench before a model is connected no longer ends the session.
+
 * Sandboxed code in the workbench can read the data attached to your record: measurements, predictors, cohort results and a summary of the rest. Suppose writes read-only copies to `.suppose/console` in the working folder, brings them up to date before each cell, and removes them when the conversation closes. A changed copy cannot change the record.
 
 * Chat can run R, Python and SQL in an operating-system sandbox. Install [mcp.console](https://posit-dev.github.io/mcp-console/r/) and turn on the new `console` bundle, under Tools or in `suppose_agent()`. Code cannot change your files or use the network, the usual places for keys are blocked, and objects last until the conversation closes. The workbench stays usable while a long cell runs, and Stop interrupts it. The `r` bundle, which has no sandbox, still works without anything extra to install.
