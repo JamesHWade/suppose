@@ -184,8 +184,13 @@ console_running_notice <- paste0(
 
 # One conversation's Console. The tool holds this object and not the
 # connection: Console stops when its last tool is garbage collected, and a
-# conversation's history keeps every tool it has called.
-console_session <- function(working_dir, client = console_client()) {
+# conversation's history keeps every tool it has called. `prepare()` runs
+# before each cell.
+console_session <- function(
+  working_dir,
+  client = console_client(),
+  prepare = function() NULL
+) {
   connection <- console_connect(working_dir, client)
   tool <- console_tool(connection, send = function(arguments) send(arguments))
   controller <- NULL
@@ -205,6 +210,9 @@ console_session <- function(working_dir, client = console_client()) {
         "Console is still running the previous cell. Wait for its result first.",
         "console"
       )
+    }
+    if (any(c("r", "python", "sql") %in% names(arguments))) {
+      prepare()
     }
     wait <- console_wait_ms(arguments$timeout_ms)
     arguments$timeout_ms <- as.integer(min(wait, console_first_wait_ms))

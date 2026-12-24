@@ -23,6 +23,11 @@ deputy_version <- "0.0.0.9002"
 #'   to your model provider. Suppose blocks the usual places for keys, such as
 #'   `~/.Renviron` and `~/.ssh`, and passes on none of your environment
 #'   variables except ordinary system ones. Other private files stay readable.
+#' * In the workbench, code can read the data attached to the record. Suppose
+#'   writes read-only copies to a folder under `.suppose/console` in the working
+#'   folder, brings them up to date before each cell, and removes them when the
+#'   conversation closes. Nothing reads them back, so they cannot change the
+#'   record.
 #' * If code needs a package that is missing, Console can download and install
 #'   it into its own cache. That is a separate step with its own sandbox.
 #' * Console keeps a recording of all code and output, by default under
@@ -149,9 +154,20 @@ inquiry_agent_class <- function(
   R6::R6Class(
     "SupposeAgent",
     inherit = deputy::Agent,
-    private = list(inquiry_runtime = NULL, inquiry_console = NULL),
+    private = list(
+      inquiry_runtime = NULL,
+      inquiry_console = NULL,
+      inquiry_record = NULL,
+      inquiry_copy = NULL
+    ),
     public = list(
       inquiry_config = function() config,
+      # `record()` gives the record as it is now, or NULL. The workbench sets
+      # it, so that Console code can read the data attached to the record.
+      inquiry_use_record = function(record) {
+        private$inquiry_record <- record
+        invisible(self)
+      },
       inquiry_extra_tools = function() {
         tools <- extras
         if ("r" %in% config$bundles) {
@@ -165,9 +181,27 @@ inquiry_agent_class <- function(
         }
         if ("console" %in% config$bundles) {
           if (is.null(private$inquiry_console)) {
-            private$inquiry_console <- console_session(config$working_dir)
+            private$inquiry_copy <- console_record_copy(config$working_dir)
+            private$inquiry_console <- console_session(
+              config$working_dir,
+              prepare = function() {
+                if (is.function(private$inquiry_record)) {
+                  private$inquiry_copy$update(private$inquiry_record())
+                }
+              }
+            )
           }
-          tools <- c(tools, list(private$inquiry_console$tool))
+          tool <- private$inquiry_console$tool
+          if (
+            is.function(private$inquiry_record) &&
+              !is.null(private$inquiry_record())
+          ) {
+            tool@description <- paste0(
+              tool@description,
+              console_record_text(private$inquiry_copy$folder)
+            )
+          }
+          tools <- c(tools, list(tool))
         }
         tools
       },
@@ -198,6 +232,7 @@ inquiry_agent_class <- function(
         if (!is.null(private$inquiry_console)) {
           # Kept, so that nothing starts it again after this agent has closed.
           private$inquiry_console$close()
+          private$inquiry_copy$remove()
         }
         invisible(NULL)
       },
