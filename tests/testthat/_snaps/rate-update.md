@@ -17,7 +17,8 @@
       -- Updated belief about a rate --
       
       Migration at $5,000: 100 of 200 moved the rate from 18.6% to 44.8%, central 90%
-      interval 39.6% to 50.1%. The chance it is at least 20.0% went from 0.412 to 1.
+      interval 39.6% to 50.1%. The chance it is at least 20.0% went from 0.412 to
+      more than 0.999.
       The results are surprising under the original belief (tail area 0.00017). Look
       again at both before relying on the update.
       The cohorts differ by more than chance (tail area 2.2e-17), so one shared rate

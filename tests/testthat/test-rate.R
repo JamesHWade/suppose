@@ -400,7 +400,13 @@ test_that("rates read as percentages, and never round to certainty", {
   )
   expect_identical(
     vapply(c(0, 0.0004, 0.4123, 0.9999, 1), format_chance, ""),
-    c("0", "less than 0.001", "0.412", "more than 0.999", "1")
+    c(
+      "less than 0.001",
+      "less than 0.001",
+      "0.412",
+      "more than 0.999",
+      "more than 0.999"
+    )
   )
 })
 

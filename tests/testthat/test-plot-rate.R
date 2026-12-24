@@ -24,6 +24,8 @@ test_that("a prediction separates doubt about the rate from chance in a cohort",
   expect_equal(rows$upper, c(offer$rate$upper, offer$cohort$upper / 120))
   expect_match(rows$below[1], format_chance(offer$rate$probability_at_least))
   expect_match(rows$below[2], format_chance(offer$cohort$probability_at_least))
+  # Someone who hears the plot learns which interval it shows, too.
+  expect_match(p$labels$alt, "Central 90% intervals.", fixed = TRUE)
   # A larger cohort narrows only its own interval.
   larger <- drawn(plot_rate(predict_rate(adoption_prior(), 1200)))
   width <- function(rows) rows$upper - rows$lower

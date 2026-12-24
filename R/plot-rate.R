@@ -447,6 +447,7 @@ rate_interval_plot <- function(
       )
     )
   }
+  intervals <- sprintf("Central %s%% intervals.", format(100 * coverage))
   plot <- ggplot2::ggplot(
     rows,
     ggplot2::aes(y = .data$row, colour = .data$drawn)
@@ -498,14 +499,14 @@ rate_interval_plot <- function(
     ggplot2::labs(
       title = rate_plot_wrap(title, 70),
       subtitle = sprintf(
-        "Central %s%% intervals. Dashed line: threshold, %s.",
-        format(100 * coverage),
+        "%s Dashed line: threshold, %s.",
+        intervals,
         format_rate(threshold)
       ),
       x = "Rate",
       y = NULL,
       caption = rate_plot_wrap(caption),
-      alt = rate_plot_alt(rows, title, threshold, caption)
+      alt = rate_plot_alt(rows, title, intervals, threshold, caption)
     ) +
     ggplot2::theme_minimal(base_size = 11) +
     ggplot2::theme(
@@ -544,7 +545,7 @@ rate_plot_wrap <- function(lines, width = 100) {
   }
 }
 
-rate_plot_alt <- function(rows, title, threshold, caption) {
+rate_plot_alt <- function(rows, title, intervals, threshold, caption) {
   names <- as.character(rows$row)
   if (nlevels(rows$offer) > 1L) {
     names <- paste0(rows$offer, ", ", tolower(names))
@@ -559,6 +560,7 @@ rate_plot_alt <- function(rows, title, threshold, caption) {
   paste(
     c(
       paste0(title, "."),
+      intervals,
       described,
       paste0("Threshold: ", format_rate(threshold), "."),
       caption
