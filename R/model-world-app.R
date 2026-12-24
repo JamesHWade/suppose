@@ -1588,13 +1588,26 @@ model_world_server <- function(
       )
     })
     list(
-      ui = function() {
+      # `asked` names a model and a comparison to open with. What was typed stays.
+      ui = function(asked = NULL) {
         values <- if (shiny::isolate(discard())) {
           list()
         } else {
           shiny::isolate(shiny::reactiveValuesToList(input))
         }
         ws <- shiny::isolate(available())
+        if (!is.null(asked)) {
+          if (!identical(values$model, asked$model)) {
+            values[c(
+              'scenario',
+              'threshold',
+              'threshold_category',
+              'target_category',
+              'realization'
+            )] <- NULL
+          }
+          values <- utils::modifyList(values, asked)
+        }
         if (!length(values)) {
           latest <- utils::tail(shiny::isolate(current())$model_implications, 1)
           if (length(latest)) {

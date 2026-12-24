@@ -8,7 +8,8 @@ inquiry_forms_server <- function(
   state,
   assistant,
   busy,
-  model
+  model,
+  open_worlds = function(model, comparison) NULL
 ) {
   current <- state$current
   proposal <- state$proposal
@@ -261,6 +262,20 @@ inquiry_forms_server <- function(
     },
     draft = function(step) form_draft(forecast_draft_form(step)),
     retained = function(step) clear_form(forecast_draft_form(step))
+  )
+  projection_server(
+    "projection",
+    current,
+    function() {
+      busy()
+      if (!is.null(proposal())) {
+        abort_suppose(
+          "Apply or decline the pending interpretation before recording a decision."
+        )
+      }
+    },
+    author = function() input$author %||% "You",
+    open_worlds = open_worlds
   )
   list(
     # What chat drafts start from, so a draft keeps values the person entered.

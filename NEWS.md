@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* The workbench has a panel for comparisons of submodels, opened with `/submodels`. It shows how the reference model was checked, what each smaller model loses and saves, and which predictors could stand in for each other. One button opens Model worlds with a smaller model beside the reference model. You record what you decide, with a reason. Nothing is chosen for you, not even the size that projpred suggests.
+
 * `suppose_projection_example()` opens a comparison of submodels made with brms and projpred from synthetic pilot runs, together with the model and one of its submodels. You can plot it, compare the two models and record a decision without installing brms, projpred or Stan.
 
 * `record_projection()` also records what you decided after a comparison of submodels: a smaller model or the reference model, why, and who decided. It can keep the smaller model's snapshot with the decision. The size that projpred suggests is never recorded for you, earlier decisions stay, and the record says when the comparison did not score the terms you chose. Chat and `record_summary()` show comparisons with the decisions about them.

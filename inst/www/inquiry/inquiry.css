@@ -287,6 +287,18 @@ button[aria-label="Edit message"],
   gap: 8px;
   margin-bottom: 16px;
 }
+.record-alert {
+  padding: 10px 14px;
+  background: #fff5db;
+  border-left: 3px solid #b74d08;
+}
+.projection-sizes {
+  font-size: 0.85rem;
+}
+.projection-sizes caption {
+  caption-side: top;
+  color: #695775;
+}
 .record-step-heading {
   margin: 14px 0 6px;
   font-size: 1.05rem;

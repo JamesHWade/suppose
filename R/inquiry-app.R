@@ -124,6 +124,7 @@ suppose_app <- function(
     updates_ui("learning"),
     prospective_ui("prospective"),
     forecast_ui("forecast"),
+    projection_ui("projection"),
     sensitivity_ui("sensitivity"),
     extension_ui("extension"),
     regression_ui("regression"),
@@ -649,6 +650,10 @@ inquiry_server <- function(
       shinychat::chat_drawer_show("inquiry", session = session)
       session$sendCustomMessage("suppose-open-section", "forecast-panel")
     },
+    open_submodels = function() {
+      shinychat::chat_drawer_show("inquiry", session = session)
+      session$sendCustomMessage("suppose-open-section", "projection-panel")
+    },
     open_regression = function() {
       shinychat::chat_drawer_show("inquiry", session = session)
       session$sendCustomMessage("suppose-open-section", "regression-panel")
@@ -738,9 +743,9 @@ inquiry_server <- function(
       })
     })
   }
-  show_world <- function() {
+  show_world <- function(asked = NULL) {
     shiny::showModal(shiny::modalDialog(
-      form_controls$world$ui(),
+      form_controls$world$ui(asked),
       title = "The world implied by a model",
       size = "l",
       easyClose = FALSE,
@@ -787,7 +792,10 @@ inquiry_server <- function(
     state,
     assistant,
     busy,
-    model
+    model,
+    open_worlds = function(model, comparison) {
+      show_world(list(model = model, comparison = comparison))
+    }
   )
   conversation$serve_files()
   invisible(list(
