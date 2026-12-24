@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `compare_submodels()` asks how well a checked brms model still predicts with fewer predictors, using projpred 3.1 or later. You choose what is left out: single observations, whole groups, blocks of time, or your own folds. The search is repeated in every fold. The result can add up what the predictors cost to measure, and lists predictors that could stand in for each other. `record_projection()` keeps it beside the model's snapshot. Records that hold one use schema 18, which earlier versions of Suppose cannot read.
+
 * `inspect_model()` gives a fit the same model fingerprint after you save and load it, or add a criterion to it with `brms::add_criterion()`. The fingerprint now covers the draws, Stan program, formula, family and data, not the R object that holds them.
 
 * `suppose_worked_example("migration")` follows an invented migration service from a belief to three tested forecasts: one with every outcome known, one with outcomes missing, and one where the offer changed. It is also under Examples in the workbench.

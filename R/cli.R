@@ -45,6 +45,7 @@ record_summary <- function(x) {
     regression_sensitivities = plain(x$regression_sensitivities),
     model_worlds = lapply(x$model_worlds, world_inventory),
     model_implications = plain(x$model_implications),
+    projections = plain(x$projections),
     cohorts = plain(x$cohorts),
     rates = plain(x$rates),
     forecasts = plain(x$forecasts),

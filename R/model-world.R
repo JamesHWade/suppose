@@ -863,10 +863,7 @@ inspect_model <- function(
       engine = 'brms',
       version = as.character(utils::packageVersion('brms')),
       model_hash = brms_model_hash(model),
-      data_hash = digest::digest(lapply(
-        model$data[c(info$response, sort(required_predictors))],
-        unname
-      )),
+      data_hash = brms_data_hash(model, info$response, required_predictors),
       seed = seed,
       draw_ids = unname(result$ids),
       created_at = now_utc(),
