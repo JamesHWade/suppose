@@ -318,11 +318,27 @@ common_rate_check <- function(events, trials, level) {
 #' @param reason Why it is worth keeping.
 #' @param reviewed Set to `TRUE` to confirm that the author reviewed the result:
 #'   how well a belief matches the answers, or the checks and notes of an update.
+#' @param form_draft Optional chat draft of the form that led to the result, kept
+#'   to show what was suggested and what the author changed.
 #' @return A schema-16 record with the result in a separate collection.
 #' @export
-record_rate <- function(x, result, author, reason, reviewed = FALSE) {
+record_rate <- function(
+  x,
+  result,
+  author,
+  reason,
+  reviewed = FALSE,
+  form_draft = NULL
+) {
   validate_record(x)
   kind <- rate_entry_kind(result)
+  # A belief may start a new revision of the claim first, so its draft can be
+  # about the record before that.
+  check_forecast_draft(
+    form_draft,
+    kind,
+    if (kind == "scenario") proposal_basis_id(x)
+  )
   check_text(author, "author")
   check_text(reason, "reason")
   if (!isTRUE(reviewed)) {
@@ -351,6 +367,7 @@ record_rate <- function(x, result, author, reason, reviewed = FALSE) {
       revision = index,
       author = author,
       reason = reason,
+      form_draft = form_draft,
       created_at = now_utc()
     ),
     "suppose_rate_entry"
@@ -462,6 +479,7 @@ validate_rates <- function(x) {
     }
     check_text(entry$author, "rate author")
     check_text(entry$reason, "rate reason")
+    check_forecast_draft(entry$form_draft, entry$kind)
     check_count(entry$revision, "rate revision", upper = length(x$revisions))
     used <- check_rate_references(x, entry, x$rates[seq_len(i - 1L)])
     check_rate_result(entry$kind, entry$result, used)

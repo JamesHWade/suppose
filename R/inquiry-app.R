@@ -442,9 +442,14 @@ inquiry_server <- function(
       saved[[draft$form]] <- draft
       state$forms(saved)
       shinychat::chat_drawer_show("inquiry", session = session)
+      step <- forecast_draft_step(draft$form)
       session$sendCustomMessage(
         "suppose-open-section",
-        paste0(draft$form, "-panel")
+        if (is.null(step)) {
+          paste0(draft$form, "-panel")
+        } else {
+          paste0("forecast-", step, "_step")
+        }
       )
     }
   )

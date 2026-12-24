@@ -47,6 +47,8 @@ forecast_method <- "cohort-forecast-v1"
 #' @param outcomes_unseen Set to `TRUE` to confirm that nobody has seen any of
 #'   these outcomes.
 #' @param replaces Optional ID of an earlier forecast that this one corrects.
+#' @param form_draft Optional chat draft of the form that led to the forecast,
+#'   kept to show what was suggested and what the author changed.
 #' @return A schema-17 record with a sealed `suppose_forecast` in `forecasts`.
 #' @seealso [assess_forecast()] once the deadline has passed.
 #' @export
@@ -98,9 +100,11 @@ commit_forecast <- function(
   coverage = 0.9,
   independent = FALSE,
   outcomes_unseen = FALSE,
-  replaces = NULL
+  replaces = NULL,
+  form_draft = NULL
 ) {
   validate_record(x)
+  check_forecast_draft(form_draft, "forecast", proposal_basis_id(x))
   for (arg in c(
     "basis_id",
     "eligible_population",
@@ -178,6 +182,7 @@ commit_forecast <- function(
       author = author,
       reason = reason,
       replaces = replaces,
+      form_draft = form_draft,
       created_at = created_at
     ),
     "suppose_forecast"
@@ -896,6 +901,7 @@ check_forecast <- function(x, f, seen) {
   )) {
     check_text(f[[field]], field)
   }
+  check_forecast_draft(f$form_draft, "forecast")
   check_count(f$revision, "forecast revision", upper = length(x$revisions))
   if (
     !identical(f$record_id, x$record_id) ||

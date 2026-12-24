@@ -4,7 +4,7 @@
 \alias{record_rate}
 \title{Keep a judgment, a belief, an update or a scenario about a rate}
 \usage{
-record_rate(x, result, author, reason, reviewed = FALSE)
+record_rate(x, result, author, reason, reviewed = FALSE, form_draft = NULL)
 }
 \arguments{
 \item{x}{A local record.}
@@ -19,6 +19,9 @@ keeping by itself when it cannot be fitted, such as an answer in words.}
 
 \item{reviewed}{Set to \code{TRUE} to confirm that the author reviewed the result:
 how well a belief matches the answers, or the checks and notes of an update.}
+
+\item{form_draft}{Optional chat draft of the form that led to the result, kept
+to show what was suggested and what the author changed.}
 }
 \value{
 A schema-16 record with the result in a separate collection.

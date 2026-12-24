@@ -143,6 +143,7 @@ conversation moves on.
 | Freeze a future check | A future test | Model basis, planned cohort, protocol, and deadline |
 
 Chat can prepare forms. Review the fields and preview before retaining a result.
+For a rate, it fills in only a range you stated, and asks how sure you are of it.
 You can select **Neither is adequate** after a regression comparison; retaining
 a review does not require declaring a winner.
 

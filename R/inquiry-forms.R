@@ -244,7 +244,7 @@ inquiry_forms_server <- function(
       )
     }
   )
-  forecast_server(
+  forecast_controller <- forecast_server(
     "forecast",
     current,
     function() {
@@ -258,19 +258,24 @@ inquiry_forms_server <- function(
     author = function() input$author %||% "You",
     open_results = function() {
       session$sendCustomMessage("suppose-open-section", "forecast-results_step")
-    }
+    },
+    draft = function(step) form_draft(forecast_draft_form(step)),
+    retained = function(step) clear_form(forecast_draft_form(step))
   )
   list(
     # What chat drafts start from, so a draft keeps values the person entered.
     form_state = function() {
-      list(
-        extension = extension_controller$form_state(),
-        sensitivity = sensitivity_controller$form_state(),
-        import = import_controller$form_state(),
-        design = design_controller$form_state(),
-        regression_test = regression_test_controller$form_state(),
-        regression_sensitivity = regression_sensitivity_controller$form_state(),
-        regression = regression_controller$form_state()
+      c(
+        list(
+          extension = extension_controller$form_state(),
+          sensitivity = sensitivity_controller$form_state(),
+          import = import_controller$form_state(),
+          design = design_controller$form_state(),
+          regression_test = regression_test_controller$form_state(),
+          regression_sensitivity = regression_sensitivity_controller$form_state(),
+          regression = regression_controller$form_state()
+        ),
+        forecast_controller$form_state()
       )
     },
     # Drafts saved with a conversation, restored after the record is.
@@ -300,6 +305,7 @@ inquiry_forms_server <- function(
       if (!is.null(saved$import)) {
         import_controller$restore(saved$import)
       }
+      forecast_controller$restore(saved)
     },
     world = world_controller
   )

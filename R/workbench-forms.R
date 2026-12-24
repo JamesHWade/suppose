@@ -44,6 +44,8 @@ workbench_form_values <- function(record, form, values) {
     defaults <- regression_sensitivity_form_defaults(record)
   } else if (form == "import") {
     defaults <- measurement_form_defaults(record)
+  } else if (!is.null(forecast_draft_step(form))) {
+    defaults <- forecast_form_defaults(record, forecast_draft_step(form))
   } else {
     abort_suppose("Choose a supported workbench form.")
   }
@@ -52,6 +54,9 @@ workbench_form_values <- function(record, form, values) {
   }
   for (name in names(values)) {
     defaults[name] <- values[name]
+  }
+  if (!is.null(forecast_draft_step(form))) {
+    return(settle_forecast_form(record, forecast_draft_step(form), defaults))
   }
   defaults
 }
@@ -70,6 +75,8 @@ workbench_form_preview <- function(record, form, values) {
     regression_test_form_preview(record, values)
   } else if (form == "regression_sensitivity") {
     regression_sensitivity_form_preview(record, values)
+  } else if (!is.null(forecast_draft_step(form))) {
+    forecast_form_build(record, forecast_draft_step(form), values, "You")
   } else {
     do.call(sensitivity_analysis, c(list(x = record), values))
   }
@@ -93,7 +100,8 @@ stage_workbench_form <- function(state, form, values, source_quote, reason) {
       form = form,
       base_id = proposal_basis_id(state$request$base),
       values = preview$values,
-      provided_fields = names(values) %||% character(),
+      # A field left blank on purpose was not supplied.
+      provided_fields = names(Filter(Negate(is.null), values)) %||% character(),
       preserved_fields = setdiff(names(existing), names(values)),
       form_base_id = state$request$form_state[[form]]$version,
       defaulted_fields = setdiff(
@@ -159,6 +167,8 @@ stage_workbench_form <- function(state, form, values, source_quote, reason) {
       )
     } else if (form == "design") {
       preview$fit
+    } else if (!is.null(forecast_draft_step(form))) {
+      forecast_draft_preview(forecast_draft_step(form), preview$fit)
     } else {
       preview$fit$followup
     }
