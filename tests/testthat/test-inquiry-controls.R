@@ -167,6 +167,7 @@ test_that("picker changes are explicit and commands only operate the app", {
         c(
           "record",
           "test",
+          "forecast",
           "sensitivity",
           "extend",
           "design",

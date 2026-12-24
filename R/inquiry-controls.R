@@ -60,6 +60,7 @@ inquiry_controls <- function(
   open_sensitivity = function() NULL,
   open_extension = function() NULL,
   open_design = function() NULL,
+  open_forecast = function() NULL,
   open_regression = function() NULL
 ) {
   opened <- shiny::reactiveVal(0L)
@@ -336,6 +337,7 @@ inquiry_controls <- function(
     descriptions <- c(
       record = "Open your developing record",
       test = "Plan or assess a future test",
+      forecast = "Work with a rate, such as the share who buy",
       sensitivity = "Review prior and likelihood sensitivity",
       extend = "Review an added predictor",
       design = "Plan the next measurement with Bayesian design",
@@ -372,6 +374,7 @@ inquiry_controls <- function(
   handlers <- list(
     record = open_record,
     test = open_test,
+    forecast = open_forecast,
     sensitivity = open_sensitivity,
     extend = open_extension,
     design = open_design,
@@ -395,6 +398,7 @@ inquiry_controls <- function(
     descriptions <- c(
       record = "Open the developing record",
       test = "Plan or assess a future test",
+      forecast = "Work with a rate, such as the share who buy",
       sensitivity = "Review prior and likelihood sensitivity",
       extend = "Review an added predictor",
       design = "Plan the next measurement with Bayesian design",

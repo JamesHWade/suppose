@@ -8,6 +8,7 @@ $(document).on("shiny:connected", function () {
       ![
         "import-panel",
         "prospective-panel",
+        "forecast-panel",
         "measurements-panel",
         "sensitivity-panel",
         "extension-panel",

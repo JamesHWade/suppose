@@ -138,6 +138,7 @@ conversation moves on.
 | Continue a saved plan | Plan the next measurement | Restore reviewed settings and recompute before a new review |
 | Challenge regression predictions | A future regression test | Exact future settings, joint uncertainty, complete cohorts and preserved corrections |
 | Plan a measurement | Plan the next measurement | Target contrast, feasible alternatives, costs, and preferences |
+| Work with a rate, such as the share who buy | Rates and forecasts, or `/forecast` | Stated range, assumed scenario rates, what people did or said, and independence |
 | Freeze a future check | A future test | Model basis, planned cohort, protocol, and deadline |
 
 Chat can prepare forms. Review the fields and preview before retaining a result.
