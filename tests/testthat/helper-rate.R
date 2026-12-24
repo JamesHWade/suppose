@@ -118,3 +118,70 @@ reseal <- function(x, type = x$type) {
   x$id <- NULL
   seal(x[setdiff(names(x), "type")], type)
 }
+
+# A forecast of 40 accounts frozen on 1 June, with the clock moved past its
+# deadline of 1 August.
+forecast_fixture <- function(
+  ...,
+  prior = adoption_prior(),
+  env = parent.frame()
+) {
+  clock <- new.env(parent = emptyenv())
+  clock$now <- "2026-05-01T00:00:00Z"
+  testthat::local_mocked_bindings(now_utc = function() clock$now, .env = env)
+  x <- elicitation_record(prior$claim, "adoption") |>
+    record_rate(prior, "Product lead", "What we expect", reviewed = TRUE)
+  clock$now <- "2026-06-01T00:00:00Z"
+  before <- x
+  x <- freeze_forecast(x, prior$id, ...)
+  clock$now <- "2026-08-02T00:00:00Z"
+  list(record = x, before = before, prior = prior, clock = clock)
+}
+
+freeze_forecast <- function(x, basis_id, ...) {
+  args <- utils::modifyList(
+    list(
+      eligible_population = "Accounts on the legacy plan",
+      cohort_size = 40,
+      source = "June orders",
+      protocol = "Paid orders within 60 days",
+      horizon = "2026-08-01T00:00:00Z",
+      author = "Product lead",
+      reason = "The first full cohort",
+      independent = TRUE,
+      outcomes_unseen = TRUE
+    ),
+    list(...)
+  )
+  do.call(commit_forecast, c(list(x, basis_id), args))
+}
+
+june_orders <- function(
+  data = june_totals(),
+  role = "assessment",
+  source = "June orders",
+  ...
+) {
+  cohort_import(data, role = role, source = source, ...)
+}
+
+june_totals <- function(
+  events = 9,
+  trials = 40,
+  ...,
+  at = "2026-07-20T00:00:00Z"
+) {
+  transform(cohort_rows(events, trials, ...), observed_at = at)
+}
+
+assess_june <- function(f, ..., reason = "Closed") {
+  x <- f$record
+  for (results in list(...)) {
+    x <- record_cohorts(x, results, "Results")
+  }
+  assess_forecast(x, x$forecasts[[1]]$id, "Analyst", reason)
+}
+
+last_assessment <- function(x) {
+  utils::tail(x$forecast_assessments, 1)[[1]]
+}

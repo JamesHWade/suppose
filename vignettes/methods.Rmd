@@ -45,6 +45,7 @@ of a claim.
 | Elicit a rate | Beta quantiles fitted by least squares | One rate per offer; two offers are independent |
 | Predict a cohort | Exact Beta-Binomial distribution | One cohort size per offer; people decide independently |
 | Update a rate | Exact Beta update from observed events | Behavior only, never interviews; one shared rate per offer |
+| Forecast a cohort | Frozen Beta-Binomial interval, or a binomial mixture over a model world's draws | Assessed after the deadline; unknown outcomes give exact bounds |
 | Inspect sensitivity | Exact one-at-a-time prior or likelihood power scaling | Fixed-noise normal update or proper normal/inverse-gamma regression; utility changes separate |
 | Explore model growth | Add one shared independent normal coefficient | Prior implications, not fitting that extension |
 | Fit regression | Proper normal/inverse-gamma model | One to five numeric predictors, with reviewed derived features; unknown common variance |
@@ -149,6 +150,36 @@ Leaving them out is safe only if those people would turn out like the rest.
 The update assumes one shared rate for each offer. If the cohorts differ by more
 than chance, the updated belief is more certain than it should be. A chi-squared
 test flags this when the expected counts are large enough for it.
+
+### Forecasting a cohort
+
+`commit_forecast()` freezes a prediction for one future cohort. It fixes the
+population, the offer, the size, the source and protocol of the results, the
+deadline, and the interval and threshold that will judge it. Later changes to the
+claim or the belief leave it as it was.
+
+The prediction uses the belief or update as above. It can also use a scenario of
+a model world with a yes-or-no outcome. With simulated rates $p_1,\dots,p_S$ from
+that model, the number of events in $N$ people has probability
+
+$$
+\Pr(K=k)=\frac{1}{S}\sum_{s=1}^{S}\mathrm{Binomial}(k \mid N,p_s).
+$$
+
+That treats everyone in the cohort as having the same rate, and the draws limit
+its precision. The forecast records the simulation error of the chance that the
+threshold is reached.
+
+After the deadline, `assess_forecast()` uses every result that the source has
+provided for assessment. Suppose $k$ events are known and $u$ outcomes are not.
+The final count then lies between $k$ (none of them happened) and $k+u$ (all of
+them did). If both ends give the same answer, that answer is reported. If they do
+not, the comparison is not settled. Nothing is imputed, and results that arrive
+later can be assessed again.
+
+A cohort from another population, offer, protocol or period is reported as
+shifted. Its numbers are kept, but they count neither for nor against the
+forecast.
 
 ## Updating and sensitivity
 

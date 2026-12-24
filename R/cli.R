@@ -46,6 +46,8 @@ record_summary <- function(x) {
     model_worlds = lapply(x$model_worlds, world_inventory),
     model_implications = plain(x$model_implications),
     cohorts = plain(x$cohorts),
-    rates = plain(x$rates)
+    rates = plain(x$rates),
+    forecasts = plain(x$forecasts),
+    forecast_assessments = plain(x$forecast_assessments)
   )
 }

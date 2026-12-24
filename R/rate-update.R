@@ -505,23 +505,31 @@ check_rate_result <- function(kind, result, used) {
       threshold = result$threshold
     )
   )
-  # Compared as saved, since a file does not keep every R type.
-  as_saved <- function(z) {
-    z <- z[setdiff(names(z), c("id", "created_at"))]
-    jsonlite::fromJSON(
-      json_data(z),
-      simplifyDataFrame = FALSE,
-      simplifyMatrix = FALSE
-    )
-  }
+  ignored <- c("id", "created_at")
   if (
-    !isTRUE(all.equal(as_saved(result), as_saved(rebuilt), tolerance = 1e-6))
+    !same_as_saved(
+      result[setdiff(names(result), ignored)],
+      rebuilt[setdiff(names(rebuilt), ignored)]
+    )
   ) {
     abort_suppose(
       "The saved {kind} does not match the inputs in the record.",
       "record"
     )
   }
+}
+
+# Compares two results as a file would keep them, since JSON does not keep every
+# R type, and allows for rounding on another machine.
+same_as_saved <- function(a, b) {
+  as_saved <- function(z) {
+    jsonlite::fromJSON(
+      json_data(z),
+      simplifyDataFrame = FALSE,
+      simplifyMatrix = FALSE
+    )
+  }
+  isTRUE(all.equal(as_saved(a), as_saved(b), tolerance = 1e-6))
 }
 
 # Recomputes what follows from the saved alpha and beta. The search for them is

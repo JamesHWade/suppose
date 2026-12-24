@@ -322,8 +322,22 @@ check_rate_threshold <- function(x, what, call = rlang::caller_env()) {
   }
 }
 
-# A rate is either uncertain, as a Beta distribution, or assumed to be known.
-rate_summary <- function(rate, threshold) {
+# A rate is uncertain, as a Beta distribution or as draws from a fitted model, or
+# it is assumed to be known.
+rate_summary <- function(rate, threshold, coverage = 0.9) {
+  limits <- c((1 - coverage) / 2, 0.5, (1 + coverage) / 2)
+  if (!is.null(rate$draws)) {
+    p <- rate$draws
+    q <- stats::quantile(p, limits, names = FALSE)
+    return(list(
+      mean = mean(p),
+      sd = sqrt(mean((p - mean(p))^2)),
+      lower = q[1],
+      median = q[2],
+      upper = q[3],
+      probability_at_least = mean(p >= threshold)
+    ))
+  }
   if (!is.null(rate$assumed)) {
     p <- rate$assumed
     return(list(
@@ -337,7 +351,7 @@ rate_summary <- function(rate, threshold) {
   }
   a <- rate$alpha
   b <- rate$beta
-  q <- stats::qbeta(c(0.05, 0.5, 0.95), a, b)
+  q <- stats::qbeta(limits, a, b)
   list(
     mean = a / (a + b),
     sd = sqrt(a * b / (a + b + 1)) / (a + b),
@@ -368,12 +382,45 @@ events_needed <- function(size, threshold) {
   ceiling(signif(size * threshold, 12))
 }
 
-cohort_summary <- function(rate, size, threshold) {
+# How likely a cohort is to show at most, or at least, k events.
+cohort_tails <- function(rate, size) {
+  if (!is.null(rate$draws)) {
+    return(list(
+      at_most = function(k) mean(stats::pbinom(k, size, rate$draws)),
+      at_least = function(k) {
+        mean(stats::pbinom(k - 1, size, rate$draws, lower.tail = FALSE))
+      }
+    ))
+  }
   p <- cohort_probabilities(rate, size)
-  cumulative <- pmin(cumsum(p), 1)
+  at_most <- pmin(cumsum(p), 1)
+  at_least <- pmin(rev(cumsum(rev(p))), 1)
+  list(
+    at_most = function(k) if (k < 0) 0 else at_most[k + 1],
+    at_least = function(k) if (k > size) 0 else at_least[k + 1]
+  )
+}
+
+# The fewest events that hold at least probability q, found by halving.
+cohort_quantile <- function(tails, size, q) {
+  low <- 0
+  high <- size
+  while (low < high) {
+    middle <- floor((low + high) / 2)
+    if (tails$at_most(middle) >= q - 1e-12) {
+      high <- middle
+    } else {
+      low <- middle + 1
+    }
+  }
+  low
+}
+
+cohort_summary <- function(rate, size, threshold, coverage = 0.9) {
+  tails <- cohort_tails(rate, size)
   events <- vapply(
-    c(0.05, 0.5, 0.95),
-    function(q) which(cumulative >= q - 1e-12)[1] - 1,
+    c((1 - coverage) / 2, 0.5, (1 + coverage) / 2),
+    function(q) cohort_quantile(tails, size, q),
     numeric(1)
   )
   s <- rate_summary(rate, threshold)
@@ -388,10 +435,11 @@ cohort_summary <- function(rate, size, threshold) {
     lower = events[1],
     median = events[2],
     upper = events[3],
-    # Events are whole numbers, so the interval holds at least 90%.
-    interval_probability = sum(p[seq.int(events[1], events[3]) + 1]),
+    # Events are whole numbers, so the interval holds at least its coverage.
+    interval_probability = tails$at_most(events[3]) -
+      tails$at_most(events[1] - 1),
     events_needed = needed,
-    probability_at_least = sum(p[seq.int(needed, size) + 1]),
+    probability_at_least = tails$at_least(needed),
     sd_of_rate = sqrt(from_rate + from_cohort),
     # An assumed rate of 0 or 1 leaves no variance to share out.
     share_from_uncertain_rate = if (from_rate == 0) {
