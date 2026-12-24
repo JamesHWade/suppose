@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `commit_forecast()` freezes a forecast of a cohort before its outcomes exist: who, what offer, how many, by when, and how it will be judged. It can rest on a belief, an update, or a model world of a yes-or-no outcome. A rate scenario cannot be frozen.
+
+* `assess_forecast()` compares a frozen forecast with every result its source has provided, once the deadline has passed. If some outcomes are not known, it gives the exact worst and best case, and says whether the answer already holds either way. Results about a different population, offer or period are flagged, and count neither for nor against the forecast. Interviews and results seen before cannot be used. Records that hold forecasts use schema 17, which earlier versions of Suppose cannot read.
+
 * `import_cohorts()` reads results from people or accounts, as totals for each cohort or one row for each unit, with no laboratory columns. It keeps what people did apart from what they said: interviews and surveys stay in the record but can never update a rate or test a claim about behavior.
 
 * `update_rate()` learns from cohort results exactly and leaves the original belief unchanged. It reports results that surprise the belief, cohorts that differ by more than chance, and outcomes that are not known yet. `record_cohorts()` and `record_rate()` keep results, beliefs, updates and scenarios in the record. Records that hold them use schema 16, which earlier versions of Suppose cannot read.

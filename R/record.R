@@ -204,10 +204,10 @@ validate_record <- function(x) {
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
       !x$schema_version %in%
-        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 16.",
+      "Unsupported bundle schema; this version reads schemas 1 through 17.",
       "schema"
     )
   }
@@ -235,7 +235,9 @@ validate_record <- function(x) {
           "model_worlds",
           "model_implications",
           "cohorts",
-          "rates"
+          "rates",
+          "forecasts",
+          "forecast_assessments"
         )
       ),
       c("schema_version", "record_id", "revisions")
@@ -300,6 +302,7 @@ validate_record <- function(x) {
   validate_model_worlds(x)
   validate_cohort_evidence(x)
   validate_rates(x)
+  validate_forecasts(x)
   invisible(x)
 }
 
@@ -445,7 +448,9 @@ restore_record_types <- function(z) {
           "suppose_rate_prior",
           "suppose_rate_update",
           "suppose_rate_scenario",
-          "suppose_rate_entry"
+          "suppose_rate_entry",
+          "suppose_forecast",
+          "suppose_forecast_assessment"
         )
   ) {
     fields <- switch(
@@ -538,6 +543,19 @@ print.suppose_record <- function(x, ...) {
     cli::cli_h3("Results about a rate")
     for (entry in x$rates) {
       cli::cli_text("Revision {entry$revision} ({entry$kind}): {entry$reason}")
+    }
+  }
+  if (length(x$forecasts)) {
+    cli::cli_h3("Forecasts")
+    for (forecast in x$forecasts) {
+      cli::cli_text(
+        "Revision {forecast$revision}: {forecast$offer}, {format_count(forecast$cohort$size)} from {forecast$source}; deadline {forecast$horizon}."
+      )
+      for (a in x$forecast_assessments) {
+        if (identical(a$commitment_id, forecast$id)) {
+          cli::cli_text("{a$assessed_at}: {forecast_status_text(a)}")
+        }
+      }
     }
   }
   if (length(x$model_extensions)) {

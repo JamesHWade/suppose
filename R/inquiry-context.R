@@ -77,7 +77,9 @@ inquiry_context_summary <- function(request) {
           "model_extensions",
           "regressions",
           "cohorts",
-          "rates"
+          "rates",
+          "forecasts",
+          "forecast_assessments"
         ),
         c(
           "observations",
@@ -89,7 +91,9 @@ inquiry_context_summary <- function(request) {
           "model_extensions",
           "regressions",
           "cohorts",
-          "rates"
+          "rates",
+          "forecasts",
+          "forecast_assessments"
         )
       ),
       function(name) length(x[[name]]),
@@ -122,6 +126,7 @@ inquiry_context_summary <- function(request) {
     model_implications = compact(x$model_implications),
     cohorts = compact(utils::tail(cohort_inventory(x), 5)),
     latest_rates = compact(utils::tail(rate_inventory(x), 3)),
+    latest_forecasts = compact(utils::tail(forecast_inventory(x), 2)),
     workbench_forms = lapply(request$form_state, function(f) {
       if (is.null(f)) {
         return(NULL)
@@ -141,7 +146,7 @@ inquiry_context_summary <- function(request) {
       "draft_research_design prepares exact BED planning reviews from a retained chosen regression; /design does not freeze or execute a test.",
       "draft_regression_test prepares joint unknown-noise future-test reviews; only the human freezes and assesses. Use the regression-specific form for retained regressions.",
       "draft_regression_sensitivity compares exact prior/likelihood perturbations and optional plan rankings; utility changes are separate.",
-      "A rate, such as the share of accounts that buy, has its own exact model in R: rate_prior(), predict_rate(), rate_scenario(), update_rate() and record_rate(). No drafting tool or form covers it yet, so do not route it to the normal models. A rate scenario is not a forecast, and interview or survey answers never update a rate.",
+      "A rate, such as the share of accounts that buy, has its own exact model in R: rate_prior(), predict_rate(), rate_scenario(), update_rate() and record_rate(). commit_forecast() freezes a forecast of a future cohort and assess_forecast() judges it after its deadline; only the human does either. No drafting tool or form covers rates or forecasts yet, so do not route them to the normal models. A rate scenario is not a forecast, and interview or survey answers never update a rate or test a forecast.",
       "read_inquiry retrieves details omitted here; no routine read is necessary."
     )
   )

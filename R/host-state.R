@@ -174,7 +174,7 @@ host_pending <- function(store, key, open = NULL) {
 
 host_open_tests <- function(x) {
   replaced <- unlist(lapply(
-    c(x$commitments, x$regression_commitments),
+    c(x$commitments, x$regression_commitments, x$forecasts),
     function(c) c$replaces
   ))
   open <- function(commitments, assessments, kind) {
@@ -194,7 +194,8 @@ host_open_tests <- function(x) {
     Negate(is.null),
     c(
       open(x$commitments, x$assessments, "prospective"),
-      open(x$regression_commitments, x$regression_assessments, "regression")
+      open(x$regression_commitments, x$regression_assessments, "regression"),
+      open(x$forecasts, x$forecast_assessments, "forecast")
     )
   )
   if (!length(tests)) {
@@ -281,7 +282,8 @@ host_last_decision <- function(x, state_revision, revised_at = NULL) {
     model_implications = "retained a model implication",
     model_references = "related a claim to a model",
     cohorts = "attached cohort results",
-    rates = "retained a rate result"
+    rates = "retained a rate result",
+    forecasts = "froze a forecast"
   )
   for (name in names(kinds)) {
     for (entry in x[[name]]) {
@@ -301,6 +303,14 @@ host_last_decision <- function(x, state_revision, revised_at = NULL) {
       entry,
       outcome = entry$status,
       at = entry$assessed_at %||% entry$created_at
+    )
+  }
+  for (entry in x$forecast_assessments) {
+    add(
+      "assessed a forecast",
+      entry,
+      outcome = entry$status,
+      at = entry$assessed_at
     )
   }
   if (!length(found)) {
@@ -414,7 +424,14 @@ host_state <- function(
         length(x$regression_sensitivities),
       model_worlds = length(x$model_worlds),
       cohorts = length(x$cohorts),
-      rates = length(x$rates)
+      rates = length(x$rates),
+      forecasts = length(x$forecasts),
+      forecasts_assessed = length(unique(vapply(
+        x$forecast_assessments,
+        `[[`,
+        character(1),
+        "commitment_id"
+      )))
     )
     doc$last_decision <- host_last_decision(
       x,
@@ -543,7 +560,8 @@ host_read_sections <- c(
   "model_implications",
   "model_references",
   "cohorts",
-  "rates"
+  "rates",
+  "forecasts"
 )
 
 # The smallest page a section is read in: a line of JSON, and more than the six
@@ -651,7 +669,8 @@ host_read_inquiry <- function(
         model_implications = plain(x$model_implications),
         model_references = plain(x$model_references),
         cohorts = cohort_inventory(x),
-        rates = rate_inventory(x)
+        rates = rate_inventory(x),
+        forecasts = forecast_inventory(x)
       )
     }
   }

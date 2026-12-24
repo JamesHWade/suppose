@@ -89,7 +89,7 @@ reference:
   - plot_update
   - record_update
 - title: Reason about a rate
-  desc: Turn an expected share, such as a purchase rate, into a belief, see what it implies for a cohort, and learn from results.
+  desc: Turn an expected share, such as a purchase rate, into a belief, see what it implies for a cohort, learn from results, and test a forecast.
   contents:
   - rate_judgment
   - rate_prior
@@ -99,6 +99,8 @@ reference:
   - record_cohorts
   - update_rate
   - record_rate
+  - commit_forecast
+  - assess_forecast
 - title: Commit and assess
   contents:
   - plan_regression_test
