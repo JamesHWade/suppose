@@ -270,7 +270,7 @@ projpred_compare <- function(
     error = function(e) {
       abort_suppose(
         "{.pkg projpred} could not compare submodels of this model; nothing was retained.",
-        "projection",
+        "projection_failed",
         parent = e,
         call = call
       )
@@ -289,7 +289,7 @@ projpred_compare <- function(
   if (!all(is.finite(c(unlist(path[-2]), reference)))) {
     abort_suppose(
       "{.pkg projpred} did not score every submodel; nothing was retained.",
-      "projection",
+      "projection_failed",
       call = call
     )
   }

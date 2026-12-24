@@ -420,12 +420,16 @@ test_that("projpred's warnings are kept, and its failures retain nothing", {
   expect_identical(p$warnings, "Some k-values are high.")
 
   mock_projpred(during_search = function() stop("singular fit"))
+  # An error is not a result: it must not print, or pass a check, as one.
+  failed <- tryCatch(compare_submodels(fit, world, "loo"), error = identity)
+  expect_s3_class(failed, "suppose_projection_failed")
+  expect_false(inherits(failed, "suppose_projection"))
   expect_snapshot(error = TRUE, compare_submodels(fit, world, "loo"))
   mock_projpred(elpd_diff = c(-30, NA, 0.5, 0))
   expect_error(
     compare_submodels(fit, world, "loo"),
     "did not score every submodel",
-    class = "suppose_projection"
+    class = "suppose_projection_failed"
   )
 })
 
