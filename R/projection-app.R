@@ -37,6 +37,8 @@ projection_server <- function(
     ns <- session$ns
     status <- shiny::reactiveVal("")
     reviewed <- shiny::reactiveVal(NULL)
+    # A comparison that something else in the drawer asked to open.
+    asked <- shiny::reactiveVal(NULL)
     # Another conversation starts over, even if it holds the same comparisons.
     shown <- distinct_reactive(function() {
       x <- current()
@@ -50,6 +52,7 @@ projection_server <- function(
       {
         status("")
         reviewed(NULL)
+        asked(NULL)
       },
       ignoreInit = TRUE
     )
@@ -72,17 +75,19 @@ projection_server <- function(
           "This record holds no comparison yet. Make one in R with compare_submodels(), and add it with record_projection()."
         ))
       }
-      latest <- found[[length(found)]]
+      ids <- vapply(found, `[[`, character(1), "id")
+      at <- match(shiny::isolate(asked()) %||% "", ids)
+      first <- found[[if (is.na(at)) length(found) else at]]
       shiny::tagList(
         if (length(found) > 1L) {
           shiny::selectInput(
             ns("comparison"),
             "Comparison",
             stats::setNames(
-              vapply(found, `[[`, character(1), "id"),
+              ids,
               vapply(found, projection_title, character(1))
             ),
-            selected = latest$id,
+            selected = first$id,
             selectize = FALSE,
             width = "100%"
           )
@@ -91,7 +96,7 @@ projection_server <- function(
         shiny::radioButtons(
           ns("view"),
           "Show",
-          projection_views(latest),
+          projection_views(first),
           inline = TRUE
         ),
         shiny::tags$div(class = "hint", shiny::textOutput(ns("caption"))),
@@ -103,7 +108,7 @@ projection_server <- function(
           ns("decision"),
           "Decision",
           projection_decision_choices(
-            projection_options(shiny::isolate(current()), latest)
+            projection_options(shiny::isolate(current()), first)
           ),
           selectize = FALSE,
           width = "100%"
@@ -285,6 +290,14 @@ projection_server <- function(
         )
       }
     })
+    # The panel is drawn when it first opens, and an update that comes before
+    # that is lost. So the comparison is also kept until then.
+    list(
+      open = function(id) {
+        asked(id)
+        shiny::updateSelectInput(session, "comparison", selected = id)
+      }
+    )
   })
 }
 

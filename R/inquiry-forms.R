@@ -263,7 +263,7 @@ inquiry_forms_server <- function(
     draft = function(step) form_draft(forecast_draft_form(step)),
     retained = function(step) clear_form(forecast_draft_form(step))
   )
-  projection_server(
+  projection_controller <- projection_server(
     "projection",
     current,
     function() {
@@ -303,6 +303,7 @@ inquiry_forms_server <- function(
       if (kind == "model_world") {
         open_worlds(id, NULL)
       } else {
+        projection_controller$open(id)
         session$sendCustomMessage("suppose-open-section", "projection-panel")
       }
     }
