@@ -472,3 +472,47 @@ test_that("the examples on offer are the ones that ship", {
   expect_setequal(paste0(world_example_names(), ".json"), shipped)
   expect_named(world_examples(), world_example_names())
 })
+
+test_that("a fit keeps its fingerprint until the model itself changes", {
+  skip_if_not_installed("brms")
+  d <- data.frame(x = 1:8, site = gl(2, 4), y = 1:8 / 10)
+  draws <- cbind(
+    b_Intercept = rep(c(0, 1), 30),
+    b_x = 0.02,
+    sigma = 0.1,
+    Intercept = 0
+  )
+  fingerprint <- function(fit) {
+    inspect_defaults(
+      fit,
+      data.frame(x = 1:3),
+      "x",
+      c(x = "mm"),
+      threshold = 0.5
+    )$provenance$model_hash
+  }
+  fit <- brms_fit_with_draws(y ~ x, d, draws)
+  first <- fingerprint(fit)
+
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(fit, path)
+  expect_identical(fingerprint(readRDS(path)), first)
+  # brms::add_criterion() stores its result here.
+  scored <- fit
+  scored$criteria$loo <- list(estimates = 1)
+  expect_identical(fingerprint(scored), first)
+
+  moved <- draws
+  moved[1, "b_x"] <- 0.03
+  expect_false(fingerprint(brms_fit_with_draws(y ~ x, d, moved)) == first)
+  edited <- d
+  edited$y[1] <- 0.9
+  expect_false(fingerprint(brms_fit_with_draws(y ~ x, edited, draws)) == first)
+  other_prior <- brms_fit_with_draws(
+    y ~ x,
+    d,
+    draws,
+    prior = brms::set_prior("normal(0, 1)", class = "b")
+  )
+  expect_false(fingerprint(other_prior) == first)
+})

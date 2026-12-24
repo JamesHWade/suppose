@@ -955,6 +955,30 @@ brms_binary_outcome <- function(y) {
   )
 }
 
+brms_posterior_draws <- function(model) as.matrix(model)
+
+# Identifies a fit by what it says, not by the R object that holds it. Saving and
+# reloading a fit, or adding a criterion to it, changes the object (its compiled
+# program and its functions) but not the model.
+brms_model_hash <- function(model) {
+  draws <- brms_posterior_draws(model)
+  parameters <- sort(colnames(draws), method = "radix")
+  fam <- stats::family(model)
+  digest::digest(list(
+    parameters = parameters,
+    draws = as.vector(draws[, parameters, drop = FALSE]),
+    program = as.character(model$model),
+    formula = paste(
+      deparse(stats::formula(model)$formula, width.cutoff = 500L),
+      collapse = " "
+    ),
+    family = c(fam$family, fam$link),
+    data = lapply(as.list(model$data), function(v) {
+      if (is.factor(v)) as.character(v) else as.vector(v)
+    })
+  ))
+}
+
 brms_extract_diagnostics <- function(model) {
   s <- tryCatch(summary(model), error = function(e) NULL)
   pull_col <- function(obj, col) {

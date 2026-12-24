@@ -201,7 +201,10 @@ partial snapshot.
 
 These records contain fitting data and predictions. Treat a saved record as you
 would the underlying research data when sharing it. A fingerprint detects
-identity or changes; it is not an authenticity certificate.
+identity or changes; it is not an authenticity certificate. The model
+fingerprint covers the posterior draws, Stan program, formula, family and
+fitting data. It stays the same when you save a fit and load it again, and
+changes when you refit with other data, priors or draws.
 
 ## Say what a prediction describes
 
