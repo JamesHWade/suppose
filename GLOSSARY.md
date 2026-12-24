@@ -46,6 +46,18 @@ _Avoid_: Independent observation of the target system
 **Simulation run**:
 A recorded execution of a simulator at identified conditions and parameters. It can provide evidence about the simulator's behavior; using it as evidence about an external system requires an explicit justification connecting the model to that system.
 
+**Model world**:
+A portable snapshot of coherent **Simulation runs** produced by a fitted **Model** over declared **Scenarios**, retaining its structure, assumptions, and provenance. Exploring a **Model world** inspects what the **Model** implies and does not constitute **Observations** of the external system.
+_Avoid_: Fitted model, empirical dataset
+
+**Projected submodel**:
+A simpler **Model** obtained by projecting the predictive distribution of a checked reference **Model** onto a subset of predictors to examine predictive-loss and measurement-burden trade-offs. Selecting a **Projected submodel** does not establish that its predictors are causally unique or that the reference **Model** is empirically adequate.
+_Avoid_: Causal subset, true predictors, discovered mechanism
+
+**Prediction level**:
+The declared scope of group-level variation included in a hierarchical **Model**'s **Predictions**: a specific observed group, a new unseen group, or the population average omitting group-to-group variation.
+_Avoid_: Random effect default, marginal prediction
+
 **Surrogate**:
 A model used to approximate a more expensive response or simulator, with a declared domain and uncertainty representation.
 _Avoid_: Mechanism, claim
@@ -64,6 +76,10 @@ _Avoid_: Forecast probability
 **Observation**:
 A recorded measurement of the system under investigation, retaining the actual conditions, protocol, and measurement provenance. For a computational system, measurements can include outputs and performance recorded from its execution.
 _Avoid_: Synthetic observation, belief
+
+**Derived feature**:
+A deterministic transformation or interaction computed from recorded predictors within a **Model**, preserving the original measured columns, units, domain restrictions, and scientific rationale. Creating a **Derived feature** is a modeling choice, not a new **Observation** or a discovered mechanism.
+_Avoid_: New predictor, raw measurement, discovered mechanism
 
 **Evidence item**:
 An identified observation, source record, or other information considered in an assessment, with its origin, timing, and limitations retained. Its supporting or challenging role depends on the particular claim and assessment.
