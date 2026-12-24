@@ -81,7 +81,8 @@ inquiry_context_summary <- function(request) {
           "cohorts",
           "rates",
           "forecasts",
-          "forecast_assessments"
+          "forecast_assessments",
+          "artifacts"
         ),
         c(
           "observations",
@@ -97,7 +98,8 @@ inquiry_context_summary <- function(request) {
           "cohorts",
           "rates",
           "forecasts",
-          "forecast_assessments"
+          "forecast_assessments",
+          "artifacts"
         )
       ),
       function(name) length(x[[name]]),

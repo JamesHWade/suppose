@@ -186,6 +186,7 @@ inquiry_tools <- function(
             ),
             model_implications = plain(state$request$base$model_implications),
             projections = projection_inventory(state$request$base),
+            accepted_files = artifact_inventory(state$request$base),
             cohorts = cohort_inventory(state$request$base),
             rates = rate_inventory(state$request$base),
             forecasts = forecast_inventory(state$request$base),

@@ -47,6 +47,7 @@ record_summary <- function(x) {
     model_implications = plain(x$model_implications),
     projections = plain(x$projections),
     projection_choices = plain(x$projection_choices),
+    artifacts = artifact_inventory(x),
     cohorts = plain(x$cohorts),
     rates = plain(x$rates),
     forecasts = plain(x$forecasts),
