@@ -13,10 +13,10 @@ regression_joint_prediction <- function(entry, settings, coverage) {
   f <- regression_selected_fit(entry)
   p <- f$posterior
   marginal <- predict_regression(entry$result, settings, entry$choice)
-  design <- regression_model_matrix(
-    list(predictors = as.list(settings)),
-    entry$result$spec$transforms,
-    f$terms[-1]
+  design <- regression_design_matrix(
+    settings,
+    entry$result$spec,
+    entry$choice
   )
   v <- do.call(rbind, p$v)
   mean_factor <- design %*% v %*% t(design)
@@ -49,7 +49,7 @@ regression_joint_prediction <- function(entry, settings, coverage) {
 }
 
 regression_planned_rows <- function(entry, planned, rule) {
-  fields <- regression_selected_fit(entry)$terms[-1]
+  fields <- regression_fit_source_predictors(regression_selected_fit(entry))
   required <- c("observation_id", "condition", fields)
   if (
     !is.data.frame(planned) ||
@@ -189,9 +189,10 @@ plan_regression_test <- function(
     }
   }
   f <- regression_selected_fit(entry)
+  fields <- regression_fit_source_predictors(f)
   prediction <- regression_joint_prediction(
     entry,
-    planned[f$terms[-1]],
+    planned[fields],
     coverage
   )
   if (rule == "mean_difference") {
@@ -231,7 +232,7 @@ plan_regression_test <- function(
       planned = lapply(seq_len(nrow(planned)), function(i) {
         as.list(planned[i, , drop = FALSE])
       }),
-      predictor_units = entry$result$spec$predictor_units[f$terms[-1]],
+      predictor_units = entry$result$spec$predictor_units[fields],
       prediction = prediction,
       source = source,
       protocol = protocol,

@@ -5,7 +5,7 @@
 #' All measurements in the selected evidence must be represented exactly once.
 #' @param x A record with retained observations.
 #' @param evidence_id The exact retained observation attachment ID.
-#' @param data A data frame or CSV with `observation_id` and one or two finite
+#' @param data A data frame or CSV with `observation_id` and one to five finite
 #'   numeric predictor columns. Missing predictors are not silently dropped.
 #' @param units Named character vector of predictor units, matching the columns.
 #' @param source Source identifier for the predictor measurements.
@@ -35,12 +35,12 @@ regression_predictors <- function(x, evidence_id, data, units, source, author) {
       anyDuplicated(names(data)) ||
       !"observation_id" %in% names(data) ||
       !length(fields) ||
-      length(fields) > 2L ||
+      length(fields) > 5L ||
       !all(grepl("^[A-Za-z][A-Za-z0-9_]*$", fields)) ||
       "intercept" %in% fields
   ) {
     abort_suppose(
-      "Supply observation_id and one or two named numeric predictors; use letters, digits and underscores, excluding intercept."
+      "Supply observation_id and one to five named numeric predictors; use letters, digits and underscores, excluding intercept."
     )
   }
   check_strings(data$observation_id, "observation_id")

@@ -42,12 +42,12 @@ regression_design_variant <- function(entry, settings, post, threshold) {
     "alloptr",
     reason = "to compare research-design sensitivity"
   )
-  fields <- regression_selected_fit(entry)$terms[-1]
+  fields <- regression_fit_source_predictors(regression_selected_fit(entry))
   matrix_for <- function(d) {
-    regression_model_matrix(
-      list(predictors = as.list(d[fields])),
-      entry$result$spec$transforms,
-      fields
+    regression_design_matrix(
+      d[fields],
+      entry$result$spec,
+      entry$choice
     )
   }
   target <- matrix_for(settings$contrast)
@@ -180,10 +180,10 @@ sensitivity_regression <- function(
   }
   predict_regression(entry$result, contrast, entry$choice)
   matrix_for <- function(predictors) {
-    regression_model_matrix(
-      list(predictors = predictors),
-      entry$result$spec$transforms,
-      f$terms[-1]
+    regression_design_matrix(
+      predictors,
+      entry$result$spec,
+      entry$choice
     )
   }
   design <- matrix_for(entry$result$predictor_values)

@@ -65,7 +65,7 @@ design_regression <- function(
   }
   result <- entry$result
   f <- Filter(function(f) identical(f$label, entry$choice), result$fits)[[1]]
-  fields <- f$terms[-1]
+  fields <- regression_fit_source_predictors(f)
   check_text(purpose, "purpose")
   if (!purpose %in% c("estimate", "decide")) {
     abort_suppose("Choose estimate or decide as the research purpose.")
@@ -126,10 +126,10 @@ design_regression <- function(
   predictions <- predict_regression(result, candidates[fields], entry$choice)
   target <- predict_regression(result, contrast, entry$choice)
   matrix_for <- function(d) {
-    regression_model_matrix(
-      list(predictors = as.list(d)),
-      result$spec$transforms,
-      fields
+    regression_design_matrix(
+      d,
+      result$spec,
+      entry$choice
     )
   }
   target_matrix <- matrix_for(contrast)

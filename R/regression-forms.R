@@ -1,3 +1,21 @@
+# The form holds one baseline predictor and at most one to add. A model written
+# in R can say more than that, and showing part of it would be another model.
+regression_form_holds <- function(spec) {
+  models <- regression_spec_models(spec)
+  predictors <- lapply(models, `[[`, "predictors")
+  !any(lengths(lapply(models, `[[`, "derived"))) &&
+    identical(lengths(predictors), seq_along(models)) &&
+    all(predictors[[1]] %in% unlist(utils::tail(predictors, 1)))
+}
+
+regression_form_previous <- function(record, design_id) {
+  previous <- Filter(
+    function(e) identical(e$result$spec$design_id, design_id),
+    record$regressions
+  )
+  if (length(previous)) utils::tail(previous, 1)[[1]]$result$spec
+}
+
 regression_form_defaults <- function(record) {
   if (!length(record$predictors)) {
     abort_suppose(
@@ -6,15 +24,23 @@ regression_form_defaults <- function(record) {
     )
   }
   d <- utils::tail(record$predictors, 1)[[1]]
-  previous <- Filter(
-    function(e) identical(e$result$spec$design_id, d$id),
-    record$regressions
-  )
-  if (length(previous)) {
-    spec <- utils::tail(previous, 1)[[1]]$result$spec
+  spec <- regression_form_previous(record, d$id)
+  if (!is.null(spec) && regression_form_holds(spec)) {
     return(c(
-      list(design_id = d$id, predictors = spec$predictors),
-      spec$settings
+      list(
+        design_id = d$id,
+        predictors = unique(unlist(
+          lapply(regression_spec_models(spec), `[[`, "predictors"),
+          use.names = FALSE
+        ))
+      ),
+      spec$settings[c(
+        "location",
+        "intercept_sd",
+        "effect_sd",
+        "noise_sd",
+        "noise_shape"
+      )]
     ))
   }
   p <- utils::tail(record$revisions, 1)[[1]]$candidate
@@ -26,6 +52,28 @@ regression_form_defaults <- function(record) {
     effect_sd = if (is.null(p)) 5 else max(1, sqrt(mean(p$mean_sd^2))),
     noise_sd = if (is.null(p)) 5 else max(1, sqrt(mean(p$batch_sd^2))),
     noise_shape = 3
+  )
+}
+
+# The form holds a baseline predictor and optionally one to add, in that order.
+regression_form_preview <- function(record, values) {
+  predictors <- values$predictors
+  check_strings(predictors, "predictors")
+  if (!length(predictors) || length(predictors) > 2L) {
+    abort_suppose(
+      "Choose one baseline predictor and at most one to add for comparison."
+    )
+  }
+  do.call(
+    regression_prior,
+    c(
+      list(
+        x = record,
+        baseline = regression_model(predictors[1]),
+        extended = if (length(predictors) == 2L) regression_model(predictors)
+      ),
+      values[setdiff(names(values), "predictors")]
+    )
   )
 }
 

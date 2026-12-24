@@ -9,7 +9,6 @@ Description: Record attributed claims and elicited judgments, construct
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 8.0.0
 Suggests: 
     brms,
     alloptr,
@@ -47,3 +46,4 @@ Remotes:
     JamesHWade/deputy
 URL: https://github.com/JamesHWade/suppose
 BugReports: https://github.com/JamesHWade/suppose/issues
+Config/roxygen2/version: 8.1.2

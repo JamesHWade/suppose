@@ -28,12 +28,14 @@ Repeated batch/specimen pairs are rejected even with this assertion.}
 \item{seed}{Reproducible predictive-check seed; does not alter the caller RNG.}
 }
 \value{
-A sealed result with exact fits, predictive checks and optional paired
-leave-one-out comparison. No result is retained automatically.
+A sealed \code{suppose_regression} with exact fits, predictive checks,
+and optional paired leave-one-out comparison. No result is retained
+automatically.
 }
 \description{
 Posterior parameters and leave-one-out predictions use exact conjugate
 calculations. Posterior predictive checks draw the shared variance and joint
 coefficient vector, then replicate all outcomes together. No MCMC is used.
-Leave-one-out fits hold priors and transformations fixed in every fold.
+Leave-one-out fits hold priors and predictor transformations fixed in every
+fold.
 }

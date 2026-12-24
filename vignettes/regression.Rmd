@@ -85,7 +85,8 @@ knitr::kable(
 
 The API checks matched measurement IDs. It does not silently remove rows with
 missing outcomes or predictors. The supported workflow requires 6–500
-independent measurements and one or two numeric predictors.
+independent measurements and one to five numeric predictors (plus reviewed
+derived features, up to eight non-intercept terms per model).
 
 ## Review a baseline prior
 
@@ -97,7 +98,7 @@ convert the earlier two-condition elicitation automatically.
 baseline_prior <- regression_prior(
   record,
   predictors$id,
-  "temperature",
+  baseline = regression_model("temperature"),
   location = 54,
   intercept_sd = 10,
   effect_sd = 20,
@@ -146,14 +147,15 @@ record <- record_regression(
 
 ## Add duration and compare on the same rows
 
-Predictor order defines the baseline and extension. Shared priors and transforms
-remain the same across the two models.
+Both models are fitted to the same rows. Terms they share keep the same priors
+and transforms.
 
 ```{r extended}
 extended_prior <- regression_prior(
   record,
   predictors$id,
-  c("temperature", "duration"),
+  baseline = regression_model("temperature"),
+  extended = regression_model(c("temperature", "duration")),
   location = 54,
   intercept_sd = 10,
   effect_sd = 20,
@@ -193,7 +195,47 @@ record <- record_regression(
 )
 ```
 
-Both reviews remain in the record. Use `predict_regression()` for new cases in
-the original predictor units, or [plan the next measurement](research-design.html)
-from a retained model. Interactions, hierarchical models, arbitrary formulas,
-and regression-specific prospective commitments are not implemented.
+## Ask whether the effects interact
+
+A derived feature is computed from recorded predictors: an interaction, a curve,
+or a transform such as `feature_log()` or `feature_arrhenius()`. It is a modeling
+choice, not a new measurement, so each one needs a scientific reason.
+
+```{r interaction}
+interaction_prior <- regression_prior(
+  record,
+  predictors$id,
+  baseline = regression_model(c("temperature", "duration")),
+  extended = regression_model(
+    c("temperature", "duration"),
+    derived = feature_interaction(
+      "temperature",
+      "duration",
+      "Longer cure may matter more at a higher temperature"
+    )
+  ),
+  location = 54,
+  intercept_sd = 10,
+  effect_sd = 20,
+  noise_sd = 3
+)
+interacting <- fit_regression(
+  record,
+  interaction_prior,
+  independent = TRUE,
+  reviewed = TRUE,
+  seed = 42
+)
+interacting$comparison[c("extended_minus_baseline", "paired_se")]
+```
+
+The difference is negative, so these measurements give no reason to add the
+interaction. That is how they were constructed.
+
+## Use the result
+
+Both retained reviews remain in the record. Use `predict_regression()` for new
+cases in the original predictor units, [plan the next
+measurement](research-design.html) from a retained model, or [freeze a
+prediction](research-loop.html) before collecting more data. Hierarchical models
+and arbitrary formulas are not implemented.

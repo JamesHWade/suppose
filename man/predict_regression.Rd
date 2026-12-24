@@ -9,18 +9,22 @@ predict_regression(x, data, model = utils::tail(x$fits, 1)[[1]]$label)
 \arguments{
 \item{x}{A result from \code{\link[=fit_regression]{fit_regression()}}.}
 
-\item{data}{Data frame containing exactly the selected model's numeric
-predictor columns, in their original units; one to 500 cases.}
+\item{data}{Data frame containing exactly the selected model's original
+measured \code{source_predictors} in their original units; one to 500 cases.}
 
 \item{model}{Fitted model label; defaults to the last fitted model.}
 }
 \value{
-A list with fit/model references, units, predictive rows and flags for
-values outside the observed predictor ranges. No outcomes are observed or
-assessments recorded by this function.
+A list with fit/model references, source predictors, model terms,
+units, predictive rows, and per-predictor flags for values outside the
+observed predictor ranges. No outcomes are observed or assessments
+recorded by this function.
 }
 \description{
-Uses the fitted prior transformations without recalibration. Intervals are
-marginal central 90\% intervals for uncertain means and single future outcomes;
-they are not simultaneous intervals or a frozen prospective test.
+Accepts original measured \code{source_predictors} in original units and applies
+the fitted frozen transformations without recalibration. Domain restrictions
+for any derived features (for example \code{x > 0} for log or reciprocal, \code{x >= 0}
+for sqrt, or \code{T_K > 0} for Arrhenius) are validated early. Intervals are
+marginal central 90\% intervals for uncertain means and single future
+outcomes; they are not simultaneous intervals or a frozen prospective test.
 }

@@ -246,11 +246,18 @@ worked_regression <- function(seed) {
     author = "Tutorial analyst"
   )
   out <- record_predictors(out, predictors)
-  for (terms in list("temperature", c("temperature", "duration"))) {
+  for (spec_pair in list(
+    list(baseline = regression_model("temperature"), extended = NULL),
+    list(
+      baseline = regression_model("temperature"),
+      extended = regression_model(c("temperature", "duration"))
+    )
+  )) {
     prior <- regression_prior(
       out,
       predictors$id,
-      terms,
+      baseline = spec_pair$baseline,
+      extended = spec_pair$extended,
       location = 54,
       intercept_sd = 10,
       effect_sd = 20,
@@ -263,7 +270,7 @@ worked_regression <- function(seed) {
       reviewed = TRUE,
       seed = seed
     )
-    extended <- length(terms) == 2L
+    extended <- !is.null(spec_pair$extended)
     out <- record_regression(
       out,
       fit,
