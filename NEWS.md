@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `project_submodel()` shows what a smaller version of a brms model predicts. You choose its terms from a comparison made by `compare_submodels()`. The result is a snapshot of the same scenarios, so `plot_model_world()` can draw it beside the reference model and `record_model_implication()` can review it. It lists what the submodel leaves out and what that does to its predictions.
+
+* Long captions under model-world plots now wrap instead of running off the page.
+
 * `compare_submodels()` asks how well a checked brms model still predicts with fewer predictors, using projpred 3.1 or later. It accepts every outcome family that `inspect_model()` does, and censored outcomes. You choose what is left out: single observations, whole groups, blocks of time, or your own folds. The search is repeated in every fold. The result can add up what the predictors cost to measure, and lists predictors that could stand in for each other. `record_projection()` keeps it beside the model's snapshot. Records that hold one use schema 18, which earlier versions of Suppose cannot read.
 
 * `inspect_model()` gives a fit the same model fingerprint after you save and load it, or add a criterion to it with `brms::add_criterion()`. The fingerprint now covers the draws, Stan program, formula, family and data, not the R object that holds them.
