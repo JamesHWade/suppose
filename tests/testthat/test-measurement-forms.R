@@ -379,4 +379,26 @@ test_that("a table from the sandbox can still be attached after the record chang
     expect_match(status(), "Ask chat to prepare this table again")
     expect_null(staged())
   })
+  # A pasted table that is in the form already becomes the person's own.
+  import(x, {
+    form$restore(pasted)
+    current(after)
+    session$setInputs(preview = 1)
+    expect_match(status(), "Review the mapped measurements")
+    session$setInputs(attach = 1)
+    evidence <- current()$observations[[1]]
+    expect_length(evidence$data$rows, 6)
+    expect_null(evidence$table_import$form_draft)
+    expect_null(current()$artifacts)
+  })
+  # A draft that waits for the person is no choice once the record changed.
+  import(x, {
+    incoming(pasted)
+    session$flushReact()
+    expect_match(output$draft_notice$html, "Use chat import draft")
+    current(after)
+    session$setInputs(use_draft = 1)
+    expect_match(status(), "Ask chat to prepare this table again")
+    expect_null(output$draft_notice)
+  })
 })

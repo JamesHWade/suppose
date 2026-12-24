@@ -120,21 +120,23 @@ measurement_import_server <- function(
     form_state <- function() {
       list(values = values(), version = object_id(values()))
     }
-    # A table from the sandbox can outlive the file and the folder, so chat may
-    # not be able to offer it again after the record changes. A new preview shows
-    # it against the record as it is now, and only a click attaches it.
-    moved <- function(d) {
-      !is.null(d$artifact) &&
-        !identical(d$base_id, proposal_basis_id(current()))
+    stale <- function(d) {
+      !is.null(d) && !identical(d$base_id, proposal_basis_id(current()))
     }
     preview <- function(v, original = source()) {
       guard()
       if (is.null(current())) {
         abort_suppose("Start an inquiry before importing a table.")
       }
-      again <- moved(original)
+      # Once the record changes, what is in the form is the person's own table and
+      # no longer chat's draft. A table from the sandbox keeps its origin: its file
+      # may be gone, so chat may not be able to offer it again. Both are shown
+      # against the record as it is now, and only a click attaches them.
+      again <- stale(original) && !is.null(original$artifact)
       if (again) {
         original <- rebase_draft(original, current())
+      } else if (stale(original)) {
+        original <- NULL
       }
       result <- measurement_form_preview(current(), v, original)
       source(original)
@@ -156,11 +158,8 @@ measurement_import_server <- function(
     restore <- function(d, force = FALSE) {
       safely({
         check_seal(d, "suppose_form_draft")
-        if (
-          !identical(d$form, "import") ||
-            (is.null(d$artifact) &&
-              !identical(d$base_id, proposal_basis_id(current())))
-        ) {
+        if (!identical(d$form, "import") || (is.null(d$artifact) && stale(d))) {
+          incoming(NULL)
           abort_suppose(
             "The record changed. Ask chat to prepare this table again.",
             "stale"
