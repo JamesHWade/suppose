@@ -964,13 +964,16 @@ brms_model_hash <- function(model) {
   draws <- brms_posterior_draws(model)
   parameters <- sort(colnames(draws), method = "radix")
   fam <- stats::family(model)
+  formula <- stats::formula(model)
   digest::digest(list(
     parameters = parameters,
     draws = as.vector(draws[, parameters, drop = FALSE]),
     program = as.character(model$model),
-    formula = paste(
-      deparse(stats::formula(model)$formula, width.cutoff = 500L),
-      collapse = " "
+    # Formulas for other parameters, such as sigma, are kept apart from the main one.
+    formula = vapply(
+      c(list(formula$formula), formula$pforms, formula$pfix),
+      function(part) paste(deparse(part, width.cutoff = 500L), collapse = " "),
+      character(1)
     ),
     family = c(fam$family, fam$link),
     data = lapply(as.list(model$data), function(v) {

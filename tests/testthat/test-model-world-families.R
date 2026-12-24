@@ -525,4 +525,18 @@ test_that("a fit keeps its fingerprint until the model itself changes", {
   expect_false(
     fingerprint(sold(c("no", "yes"))) == fingerprint(sold(c("yes", "no")))
   )
+
+  # An offset's size is data to Stan, so only the formula for sigma shows it.
+  spread <- function(formula) {
+    draws <- cbind(
+      b_Intercept = rep(c(0, 1), 30),
+      b_sigma_Intercept = -2,
+      Intercept = 0,
+      Intercept_sigma = -2
+    )
+    fingerprint(brms_fit_with_draws(brms::bf(y ~ 1, formula), d, draws))
+  }
+  expect_false(
+    spread(sigma ~ offset(x / 10)) == spread(sigma ~ offset(x / 5))
+  )
 })
