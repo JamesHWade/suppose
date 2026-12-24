@@ -77,8 +77,10 @@ with_mock_brms_preds <- function(
     brms_predict_scenarios = function(
       model,
       scenarios,
-      draw_ids
+      draw_ids,
+      args = list()
     ) {
+      captured$calls[[length(captured$calls) + 1L]] <- args
       list(
         expected = epred_fn(model, scenarios, draw_ids),
         future = predict_fn(model, scenarios, draw_ids)

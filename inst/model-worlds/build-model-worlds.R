@@ -306,6 +306,73 @@ writeLines(
   file.path(output_dir, 'conversion.json')
 )
 
+# 7. Hierarchical grouped world with explicit Prediction level
+set.seed(1027)
+sites <- paste('Site', LETTERS[1:6])
+site_offsets <- c(-6.2, -2.5, -0.4, 1.3, 3.1, 4.7)
+grouped_temp <- rep(seq(20, 40, length.out = 15), times = length(sites))
+grouped_site <- rep(sites, each = 15)
+grouped_data <- data.frame(
+  temperature = grouped_temp,
+  site = factor(grouped_site, levels = sites),
+  strength = 62 +
+    site_offsets[match(grouped_site, sites)] +
+    0.7 * (grouped_temp - 30) +
+    rnorm(length(grouped_temp), 0, 2.5)
+)
+grouped_path <- file.path(output_dir, 'world-grouped-fit.rds')
+if (!file.exists(grouped_path)) {
+  grouped_fit <- brm(
+    strength ~ temperature + (1 | site),
+    data = grouped_data,
+    family = gaussian(),
+    prior = c(
+      prior(normal(60, 15), class = Intercept),
+      prior(normal(0, 2), class = b),
+      prior(exponential(0.25), class = sd),
+      prior(exponential(0.3), class = sigma)
+    ),
+    chains = 4,
+    iter = 2500,
+    warmup = 1250,
+    seed = 1027,
+    control = list(adapt_delta = 0.995),
+    refresh = 0
+  )
+  saveRDS(grouped_fit, grouped_path)
+}
+grouped_fit <- readRDS(grouped_path)
+grouped_world <- inspect_model(
+  grouped_fit,
+  scenarios = data.frame(
+    temperature = seq(10, 55, by = 1.5),
+    site = 'Unseen site'
+  ),
+  varying = 'temperature',
+  units = c(temperature = 'degC', site = 'production site'),
+  outcome_units = 'MPa',
+  title = 'Multi-site coating strength: a new-site hierarchical world',
+  scope = 'Fictional coating preparations across exchangeable production sites. Predictions target an unseen site (Prediction level: site = new_group, sample_new_levels = "gaussian").',
+  source = 'Synthetic teaching data: 90 preparations across 6 sites generated with seed 1027 (between-site SD ~4 MPa, within-site SD 2.5 MPa). Not real coating data.',
+  assumptions = 'Analyst interpretation: temperature slope is shared across sites while baseline strength varies normally across sites. Site exchangeability for a new site is an explicit modeling assumption.',
+  training_range = c(20, 40),
+  threshold = 60,
+  lower_bound = 0,
+  group_scope = 'new_group',
+  sample_new_levels = 'gaussian',
+  draws = 400,
+  seed = 47
+)
+writeLines(
+  jsonlite::toJSON(
+    unclass(grouped_world),
+    auto_unbox = FALSE,
+    null = 'null',
+    digits = NA
+  ),
+  file.path(output_dir, 'grouped.json')
+)
+
 # Reopen a fitted starting model with readRDS().
 # Example: fit <- readRDS(file.path(output_dir, 'world-linear-fit.rds'))
 # All generated worlds are ready for suppose_app(model = ...).

@@ -16,7 +16,8 @@ plot_model_world(
 \item{x}{A snapshot from \code{\link[=inspect_model]{inspect_model()}} or \code{\link[=suppose_model_example]{suppose_model_example()}}.}
 
 \item{scenario}{Scenario row to mark. Defaults to the setting nearest the
-midpoint of the fitting range.}
+midpoint of the fitting range.
+For a categorical predictor, it defaults to the first fitted level.}
 
 \item{realization}{Retained posterior draw to display.}
 
@@ -34,6 +35,7 @@ The curve and simulated outcomes share one retained posterior draw. The
 optional comparison line is its median expected response, not a matched draw.
 Events show the uncertainty of their probability, with simulated outcomes at 0
 and 1.
+A categorical predictor gets separate intervals, with no line between levels.
 }
 \examples{
 if (requireNamespace('ggplot2', quietly = TRUE)) {

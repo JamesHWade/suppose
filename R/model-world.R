@@ -2,11 +2,19 @@ world_outcome_type <- function(x) {
   x$outcome_type %||% 'continuous'
 }
 
+world_varying_type <- function(x) {
+  x$varying_type %||% 'numeric'
+}
+
 world_uses_schema15 <- function(x) {
   fields <- c(
     'outcome_type',
     'response_scale',
-    'trials'
+    'trials',
+    'varying_type',
+    'observed_levels',
+    'group_scope',
+    'sample_new_levels'
   )
   any(fields %in% names(x))
 }
@@ -23,35 +31,44 @@ world_uses_schema15 <- function(x) {
 #' `gaussian` and `student` (identity or log link), `lognormal` (identity),
 #' `Gamma` (log or identity), `Beta` (logit), `poisson` and `negbinomial` (log),
 #' and `bernoulli` and `binomial` (logit, probit or cloglog). Formulas may use
-#' numeric predictors, arithmetic, `s()` smooths, formulas for distributional
-#' parameters such as `sigma ~ x`, nonlinear formulas (`nl = TRUE`), and
-#' `trials()`.
+#' numeric and categorical predictors, arithmetic, `s()` smooths, formulas for
+#' distributional parameters such as `sigma ~ x`, nonlinear formulas
+#' (`nl = TRUE`), group-level terms, and `trials()`.
 #'
 #' These need another prediction contract and are refused with a reason:
 #' multivariate models, custom families and Stan code, responses computed inside
 #' the formula such as `log(y)`, other response additions such as `weights()`,
-#' categorical predictors, group-level terms, autocorrelation, special terms
-#' such as `mo()` and `gp()`, prior-only fits, and fits not made by MCMC
-#' sampling.
+#' autocorrelation, special terms such as `mo()`, `gp()` and `mm()`, prior-only
+#' fits, and fits not made by MCMC sampling.
 #'
 #' Predictions are conditional on the supplied inputs; they do not model their
 #' distribution. The fit remains in the caller's R session and is not serialized
 #' into a record.
 #'
+#' @section Prediction levels:
+#' A model with group-level terms describes several kinds of future outcome, so
+#' `group_scope` has no default. `"observed_group"` predicts for a fitted group.
+#' `"new_group"` predicts for a group the model has not seen: each simulated
+#' experiment happens in one such group, and its expected outcomes include that
+#' group's effect. `"population_mean"` leaves group effects out.
+#'
 #' @param model A fitted `brmsfit`.
-#' @param scenarios A data frame of numeric predictor settings, 2 to 101 rows.
-#'   Include any variable in `trials()`.
-#' @param varying Name of the predictor shown on the horizontal axis. Other
-#'   predictors must be constant across these scenarios.
+#' @param scenarios A data frame of 2 to 101 predictor settings, with numbers or
+#'   category labels. Include every predictor the prediction uses, and any
+#'   variable in `trials()`.
+#' @param varying Name of the predictor shown on the horizontal axis: increasing
+#'   numbers, or distinct categories. Other predictors must be constant across
+#'   these scenarios.
 #' @param units Named character vector giving units for every predictor.
 #' @param outcome_units Units of the response.
 #' @param title Short name for the model.
 #' @param scope Population, operating regime and interpretation of predictions.
 #' @param source Provenance of the fitting data; explicitly label synthetic data.
 #' @param assumptions Author-supplied scientific assumptions, as text.
-#' @param training_range Observed range of `varying` in the fitting data.
-#'   Defaults to the actual range. If supplied, it must match that range.
-#'   Being inside a marginal fitting range does not establish applicability.
+#' @param training_range Observed range of a numeric `varying` in the fitting
+#'   data. Defaults to the actual range. If supplied, it must match that range.
+#'   Being inside a marginal fitting range does not establish applicability. For
+#'   a categorical `varying`, the fitted levels are recorded instead.
 #' @param threshold Meaningful response threshold in outcome units, or a
 #'   probability from 0 to 1 for `bernoulli` models and proportions.
 #' @param lower_bound Optional scientifically impossible lower boundary.
@@ -60,6 +77,12 @@ world_uses_schema15 <- function(x) {
 #' @param scale For `binomial` models, show the `"proportion"` of trials or the
 #'   `"count"` of events. Fitted counts are shown only when every fitted cohort
 #'   matches a scenario's number of trials.
+#' @param group_scope Prediction level for a model with group-level terms:
+#'   `"new_group"`, `"observed_group"` or `"population_mean"`. Give one value, or
+#'   a character vector named by grouping factor.
+#' @param sample_new_levels How a new group's effects are drawn: `"gaussian"`
+#'   from the fitted group distribution, or `"uncertainty"` from the fitted
+#'   groups' own draws.
 #' @return A sealed `suppose_model_world` containing scenarios, predictions,
 #'   structure and run provenance. Open with `suppose_app(model = world)`.
 #' @export
@@ -78,7 +101,9 @@ inspect_model <- function(
   lower_bound = NULL,
   draws = 400L,
   seed = 47L,
-  scale = c('proportion', 'count')
+  scale = c('proportion', 'count'),
+  group_scope = NULL,
+  sample_new_levels = c('gaussian', 'uncertainty')
 ) {
   rlang::check_installed('brms')
   info <- brms_introspect_model(model)
@@ -99,19 +124,26 @@ inspect_model <- function(
   }
   if (
     !is.data.frame(scenarios) ||
-      nrow(scenarios) < 2 ||
-      nrow(scenarios) > 101 ||
+      nrow(scenarios) < 2L ||
+      nrow(scenarios) > 101L ||
       !ncol(scenarios) ||
-      anyDuplicated(names(scenarios)) ||
-      !all(vapply(
-        scenarios,
-        function(v) is.numeric(v) && all(is.finite(v)),
-        logical(1)
-      ))
+      anyDuplicated(names(scenarios))
   ) {
     abort_suppose(
-      'scenarios must contain 2 to 101 complete numeric predictor rows.'
+      'scenarios must contain 2 to 101 complete predictor rows with unique column names.'
     )
+  }
+  for (col in names(scenarios)) {
+    v <- scenarios[[col]]
+    valid_num <- is.numeric(v) && all(is.finite(v))
+    valid_cat <- (is.character(v) || is.factor(v)) &&
+      !anyNA(v) &&
+      all(nzchar(trimws(as.character(v))))
+    if (!valid_num && !valid_cat) {
+      abort_suppose(
+        'Scenario column {.val {col}} must contain finite numbers or nonempty category labels without missing values.'
+      )
+    }
   }
   check_strings(units, 'units')
   if (
@@ -131,9 +163,27 @@ inspect_model <- function(
   }
 
   trials_info <- brms_parse_trials(info$adforms, model$data, scenarios)
-  required_predictors <- setdiff(info$all_vars, info$response)
+  group_info <- brms_resolve_group_scope(
+    info,
+    group_scope,
+    sample_new_levels,
+    model$data,
+    scenarios
+  )
+
+  # Terms left out of the prediction need no scenario values, unless another term
+  # or trials() uses the same column.
+  used_vars <- c(info$fixed_vars, group_info$used_vars)
+  omitted_vars <- setdiff(
+    group_info$unused_vars,
+    c(used_vars, trials_info$vars)
+  )
+  required_predictors <- setdiff(info$all_vars, c(info$response, omitted_vars))
   missing_scen <- setdiff(required_predictors, names(scenarios))
-  extra_scen <- setdiff(names(scenarios), required_predictors)
+  extra_scen <- setdiff(
+    names(scenarios),
+    union(required_predictors, omitted_vars)
+  )
   if (length(missing_scen) || length(extra_scen)) {
     abort_suppose(
       c(
@@ -162,40 +212,75 @@ inspect_model <- function(
     } else {
       model$data[[col]]
     }
-    if (!is.numeric(v) || !all(is.finite(v))) {
+    ok_num <- is.numeric(v) && all(is.finite(v))
+    ok_cat <- (is.character(v) || is.factor(v)) && !anyNA(v)
+    if (!ok_num && !ok_cat) {
       abort_suppose(
-        'The model fitting data column {.val {col}} must hold numbers, with no missing or non-finite values.'
+        'The model fitting data column {.val {col}} must hold numbers, category labels or factor levels, with no missing or non-finite values.'
       )
     }
   }
 
-  if (is.unsorted(scenarios[[varying]], strictly = TRUE)) {
-    abort_suppose('The varying predictor must be strictly increasing.')
+  # Validate varying predictor (numeric or categorical) and non-varying constants.
+  varying_vals <- scenarios[[varying]]
+  varying_is_cat <- is.character(varying_vals) || is.factor(varying_vals)
+  if (varying_is_cat) {
+    if (!is.null(training_range)) {
+      abort_suppose(
+        '{.arg training_range} applies only to numeric {.arg varying} predictors; categorical predictors record {.field observed_levels}.'
+      )
+    }
+    scen_levels <- as.character(varying_vals)
+    if (anyDuplicated(scen_levels)) {
+      abort_suppose(
+        'Categorical {.arg varying} predictor {.val {varying}} must contain unique discrete levels across {.arg scenarios}.'
+      )
+    }
+    raw_fit_v <- model$data[[varying]]
+    observed_levels <- if (is.factor(raw_fit_v)) {
+      levels(droplevels(raw_fit_v))
+    } else {
+      unique(as.character(raw_fit_v))
+    }
+    training_range_out <- NULL
+  } else {
+    if (!is.numeric(model$data[[varying]])) {
+      abort_suppose(
+        'Scenario predictor {.val {varying}} is numeric, but the fitting data column is categorical.'
+      )
+    }
+    if (is.unsorted(varying_vals, strictly = TRUE)) {
+      abort_suppose('The varying predictor must be strictly increasing.')
+    }
+    observed_range <- unname(range(model$data[[varying]]))
+    training_range <- training_range %||% observed_range
+    if (
+      !is.numeric(training_range) ||
+        length(training_range) != 2L ||
+        !all(is.finite(training_range)) ||
+        training_range[1] >= training_range[2]
+    ) {
+      abort_suppose('training_range must contain two increasing finite values.')
+    }
+    if (
+      !isTRUE(all.equal(
+        unname(training_range),
+        observed_range,
+        tolerance = 1e-12
+      ))
+    ) {
+      abort_suppose(
+        'training_range must match the observed range of the varying predictor in the retained fitting data.'
+      )
+    }
+    training_range_out <- unname(training_range)
+    observed_levels <- NULL
   }
-  observed_range <- unname(range(model$data[[varying]]))
-  training_range <- training_range %||% observed_range
-  if (
-    !is.numeric(training_range) ||
-      length(training_range) != 2L ||
-      !all(is.finite(training_range)) ||
-      training_range[1] >= training_range[2]
-  ) {
-    abort_suppose('training_range must contain two increasing finite values.')
-  }
-  if (
-    !isTRUE(all.equal(
-      unname(training_range),
-      observed_range,
-      tolerance = 1e-12
-    ))
-  ) {
-    abort_suppose(
-      'training_range must match the observed range of the varying predictor in the retained fitting data.'
-    )
-  }
+
+  other_cols <- setdiff(names(scenarios), varying)
   if (
     any(vapply(
-      scenarios[setdiff(names(scenarios), varying)],
+      scenarios[other_cols],
       function(v) length(unique(v)) != 1L,
       logical(1)
     ))
@@ -229,12 +314,28 @@ inspect_model <- function(
     abort_suppose('The model has fewer retained draws than requested.')
   }
 
+  # brms checks every column it is given, so pass only those a prediction uses.
+  newdata <- scenarios[setdiff(names(scenarios), omitted_vars)]
+  pred_args <- list()
+  if (group_info$has_groups) {
+    pred_args$re_formula <- group_info$re_formula
+    pred_args$allow_new_levels <- group_info$allow_new_levels
+    if (isTRUE(group_info$allow_new_levels)) {
+      pred_args$sample_new_levels <- group_info$sample_new_levels
+    }
+  }
+
   result <- tryCatch(
     withr::with_seed(seed, {
       ids <- sort(sample.int(total, draws))
       c(
         list(ids = ids),
-        brms_predict_scenarios(model, scenarios, ids)
+        brms_predict_scenarios(
+          model,
+          newdata,
+          ids,
+          pred_args
+        )
       )
     }),
     error = function(e) {
@@ -362,12 +463,37 @@ inspect_model <- function(
       )
     )
   }
+  if (group_info$has_groups) {
+    scope_desc <- paste(
+      vapply(
+        names(group_info$scopes),
+        function(g) paste0(g, ' = ', group_info$scopes[[g]]),
+        character(1)
+      ),
+      collapse = '; '
+    )
+    structure_text <- c(
+      structure_text,
+      sprintf(
+        'Prediction level (group_scope): %s.%s',
+        scope_desc,
+        if (!is.null(group_info$sample_new_levels)) {
+          sprintf(
+            " Unseen group draws use sample_new_levels = \"%s\", and each simulated experiment draws one effect for each new group.",
+            group_info$sample_new_levels
+          )
+        } else {
+          ''
+        }
+      )
+    )
+  }
 
   # Fitting points show one predictor against the outcome, so models with other
   # predictors have none.
   # Counts from cohorts of another size do not share the scenarios' axis, so they
   # are left out rather than shown beside it.
-  trials_only <- setdiff(trials_info$vars, info$fixed_vars)
+  trials_only <- setdiff(trials_info$vars, used_vars)
   other_predictors <- setdiff(required_predictors, c(varying, trials_only))
   other_cohorts <- identical(response_scale, 'count') &&
     !all(trials_info$fitted %in% trials_info$values)
@@ -377,15 +503,22 @@ inspect_model <- function(
     if (identical(response_scale, 'proportion')) {
       raw_y <- raw_y / trials_info$fitted
     }
+    raw_x <- if (varying_is_cat) {
+      as.character(model$data[[varying]])
+    } else {
+      as.numeric(model$data[[varying]])
+    }
     lapply(seq_len(min(nrow(model$data), 1000L)), function(i) {
-      list(x = as.numeric(model$data[[varying]][i]), y = raw_y[i])
+      list(x = raw_x[i], y = raw_y[i])
     })
   } else {
     list()
   }
 
+  # Serialize scenarios cleanly (character for factors, numeric for numbers).
   scenarios_out <- lapply(seq_len(nrow(scenarios)), function(i) {
-    as.list(scenarios[i, , drop = FALSE])
+    row <- as.list(scenarios[i, , drop = FALSE])
+    lapply(row, function(v) if (is.factor(v)) as.character(v) else v)
   })
 
   diag_info <- brms_extract_diagnostics(model)
@@ -399,7 +532,9 @@ inspect_model <- function(
   capabilities <- c(
     'conditional_expected_response',
     'conditional_future_observations',
-    'coherent_scenario_draws'
+    'coherent_scenario_draws',
+    if (varying_is_cat) 'categorical_varying',
+    if (group_info$has_groups) 'hierarchical_prediction_level'
   )
 
   # A model that schema 14 can describe is still saved as schema 14.
@@ -408,6 +543,9 @@ inspect_model <- function(
     has_dpar_dispersion ||
     info$is_nl ||
     trials_info$present ||
+    varying_is_cat ||
+    group_info$has_groups ||
+    !all(vapply(scenarios, is.numeric, logical(1))) ||
     length(info$smooths) > 0L
 
   payload <- list(
@@ -419,7 +557,7 @@ inspect_model <- function(
     outcome_units = outcome_units,
     varying = varying,
     units = as.list(units[names(scenarios)]),
-    training_range = unname(training_range),
+    training_range = training_range_out,
     threshold = threshold,
     lower_bound = lower_bound,
     fitting_points = fitting_points,
@@ -457,11 +595,21 @@ inspect_model <- function(
   )
   if (needs_schema15) {
     payload$outcome_type <- outcome_type
+    if (varying_is_cat) {
+      payload$varying_type <- 'categorical'
+      payload$observed_levels <- unname(observed_levels)
+    }
     if (!is.null(response_scale)) {
       payload$response_scale <- response_scale
     }
     if (trials_info$present) {
       payload$trials <- unname(trials_info$values)
+    }
+    if (group_info$has_groups) {
+      payload$group_scope <- group_info$scopes
+      if (!is.null(group_info$sample_new_levels)) {
+        payload$sample_new_levels <- group_info$sample_new_levels
+      }
     }
   }
   out <- seal(payload, 'suppose_model_world')
@@ -495,6 +643,14 @@ validate_model_world <- function(x) {
   if (!is.character(ot) || length(ot) != 1L || !ot %in% valid_ots) {
     abort_suppose('Invalid model-world outcome_type.', 'record')
   }
+  vt <- world_varying_type(x)
+  if (
+    !is.character(vt) ||
+      length(vt) != 1L ||
+      !vt %in% c('numeric', 'categorical')
+  ) {
+    abort_suppose('Invalid model-world varying_type.', 'record')
+  }
   check_number(x$threshold, 'threshold')
   if (
     ot %in% c('binary', 'proportion') && (x$threshold < 0 || x$threshold > 1)
@@ -510,6 +666,30 @@ validate_model_world <- function(x) {
   ) {
     abort_suppose('Invalid model-world response_scale.', 'record')
   }
+  if (!is.null(x$group_scope)) {
+    if (
+      !is.list(x$group_scope) ||
+        !length(x$group_scope) ||
+        is.null(names(x$group_scope)) ||
+        !all(vapply(
+          x$group_scope,
+          function(s) {
+            is.character(s) &&
+              length(s) == 1L &&
+              s %in% c('new_group', 'observed_group', 'population_mean')
+          },
+          logical(1)
+        ))
+    ) {
+      abort_suppose('Invalid model-world group_scope.', 'record')
+    }
+  }
+  if (
+    !is.null(x$sample_new_levels) &&
+      !x$sample_new_levels %in% c('gaussian', 'uncertainty')
+  ) {
+    abort_suppose('Invalid model-world sample_new_levels.', 'record')
+  }
   check_strings(x$structure, 'structure')
   check_strings(x$capabilities, 'capabilities')
   check_strings(x$limitations, 'limitations')
@@ -524,13 +704,32 @@ validate_model_world <- function(x) {
   for (unit in x$units) {
     check_text(unit, 'unit')
   }
-  if (
-    !is.numeric(x$training_range) ||
-      length(x$training_range) != 2L ||
-      !all(is.finite(x$training_range)) ||
-      x$training_range[1] >= x$training_range[2]
-  ) {
-    abort_suppose('Invalid model-world fitting range.', 'record')
+  if (identical(vt, 'numeric')) {
+    if (
+      !is.numeric(x$training_range) ||
+        length(x$training_range) != 2L ||
+        !all(is.finite(x$training_range)) ||
+        x$training_range[1] >= x$training_range[2]
+    ) {
+      abort_suppose('Invalid model-world fitting range.', 'record')
+    }
+  } else {
+    if (!is.null(x$training_range)) {
+      abort_suppose(
+        'Categorical varying model worlds must not set numeric training_range.',
+        'record'
+      )
+    }
+    if (
+      !is.character(x$observed_levels) ||
+        !length(x$observed_levels) ||
+        anyNA(x$observed_levels)
+    ) {
+      abort_suppose(
+        'Invalid model-world observed_levels for categorical varying predictor.',
+        'record'
+      )
+    }
   }
   for (field in c(
     'engine',
@@ -565,7 +764,13 @@ validate_model_world <- function(x) {
             setequal(names(r), names(x$units)) &&
             all(vapply(
               r,
-              function(v) is.numeric(v) && length(v) == 1 && is.finite(v),
+              function(v) {
+                (is.numeric(v) && length(v) == 1L && is.finite(v)) ||
+                  (is.character(v) &&
+                    length(v) == 1L &&
+                    !is.na(v) &&
+                    nzchar(trimws(v)))
+              },
               logical(1)
             ))
         },
@@ -575,13 +780,28 @@ validate_model_world <- function(x) {
     abort_suppose('Invalid model-world scenarios.', 'record')
   }
   settings <- world_scenarios(x)
+  if (identical(vt, 'numeric')) {
+    if (
+      !is.numeric(settings[[x$varying]]) ||
+        is.unsorted(settings[[x$varying]], strictly = TRUE)
+    ) {
+      abort_suppose('Invalid model-world scenario ordering.', 'record')
+    }
+  } else {
+    if (anyDuplicated(as.character(settings[[x$varying]]))) {
+      abort_suppose(
+        'Invalid model-world categorical scenario ordering.',
+        'record'
+      )
+    }
+  }
+  non_varying <- setdiff(names(settings), x$varying)
   if (
-    is.unsorted(settings[[x$varying]], strictly = TRUE) ||
-      any(vapply(
-        settings[setdiff(names(settings), x$varying)],
-        function(v) length(unique(v)) != 1L,
-        logical(1)
-      ))
+    any(vapply(
+      settings[non_varying],
+      function(v) length(unique(v)) != 1L,
+      logical(1)
+    ))
   ) {
     abort_suppose('Invalid model-world scenario ordering.', 'record')
   }
@@ -602,11 +822,14 @@ validate_model_world <- function(x) {
         function(r) {
           is.list(r) &&
             setequal(names(r), c('x', 'y')) &&
-            all(vapply(
-              r,
-              function(v) is.numeric(v) && length(v) == 1 && is.finite(v),
-              logical(1)
-            ))
+            all(lengths(r) == 1L) &&
+            is.numeric(r$y) &&
+            is.finite(r$y) &&
+            if (identical(vt, 'categorical')) {
+              is.character(r$x) && !is.na(r$x)
+            } else {
+              is.numeric(r$x) && is.finite(r$x)
+            }
         },
         logical(1)
       ))
@@ -671,11 +894,13 @@ world_draws_possible <- function(outcome_type, expected, future) {
 #' - `negbinomial` counts line defects that vary more than a Poisson model allows.
 #' - `smooth` fits a reactor's yield with a spline, `s(temperature)`.
 #' - `conversion` is a binomial model of the share of visitors who buy.
+#' - `grouped` predicts coating strength at a production site the model has not
+#'   seen, with sites as a group-level term.
 #'
 #' Rebuilding code and data-generation seeds are shipped in
 #' `model-worlds/build-model-worlds.R`.
 #' @param example `"linear"`, `"curved"`, `"waiting"`, `"negbinomial"`,
-#'   `"smooth"` or `"conversion"`.
+#'   `"smooth"`, `"conversion"` or `"grouped"`.
 #' @return A validated `suppose_model_world` snapshot.
 #' @export
 #' @examples
@@ -688,7 +913,8 @@ suppose_model_example <- function(
     'waiting',
     'negbinomial',
     'smooth',
-    'conversion'
+    'conversion',
+    'grouped'
   )
 ) {
   example <- match.arg(example)
@@ -950,12 +1176,24 @@ world_scenarios <- function(x) {
 }
 
 world_reference_index <- function(x) {
+  if (identical(world_varying_type(x), 'categorical')) {
+    settings <- vapply(
+      x$scenarios,
+      function(s) as.character(s[[x$varying]]),
+      character(1)
+    )
+    in_obs <- which(settings %in% x$observed_levels)
+    return(if (length(in_obs)) in_obs[1] else 1L)
+  }
   settings <- vapply(x$scenarios, function(s) s[[x$varying]], numeric(1))
   which.min(abs(settings - mean(x$training_range)))
 }
 
 world_scenario_outside <- function(x, index) {
   val <- x$scenarios[[index]][[x$varying]]
+  if (identical(world_varying_type(x), 'categorical')) {
+    return(!as.character(val) %in% x$observed_levels)
+  }
   val < x$training_range[1] || val > x$training_range[2]
 }
 

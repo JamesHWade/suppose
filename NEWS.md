@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `inspect_model()` accepts group-level terms such as `(1 | site)`, once `group_scope` says whether predictions are for an observed group, a new one, or the population mean. Each simulated experiment in a new group stays in that one group. `suppose_model_example("grouped")` predicts for a new site.
+
+* `inspect_model()` accepts categorical predictors, held fixed or varied. The plot of a varied one shows separate levels, with no line between them.
+
 * `inspect_model()` accepts yes-or-no outcomes (`bernoulli()`) and events out of a known total (`binomial()` with `trials()`), shown as counts or proportions. For yes-or-no outcomes the workbench reports how uncertain the probability is, separately from the simulated 0s and 1s. `suppose_model_example("conversion")` is an example.
 
 * `inspect_model()` accepts Student-t, Gamma, Beta, Poisson and negative binomial models, `s()` smooths, nonlinear formulas, and formulas for other parameters such as `sigma`. `suppose_model_example()` has two new examples, `"negbinomial"` and `"smooth"`.
