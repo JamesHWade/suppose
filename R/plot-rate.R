@@ -88,7 +88,10 @@ plot_rate <- function(x) {
       do.call(rbind, lapply(x$offers, rate_update_rows, x$threshold)),
       threshold = x$threshold,
       title = "What the results changed",
-      caption = "The update assumes one shared rate for each offer."
+      caption = c(
+        rate_update_lines(x),
+        "The update assumes one shared rate for each offer."
+      )
     )
   )
 }
@@ -274,10 +277,41 @@ rate_update_rows <- function(offer, threshold) {
           format_count(offer$events),
           format_count(offer$trials),
           format_rate(observed)
-        )
+        ),
+        if (offer$missing > 0) {
+          sprintf(
+            "%s not known yet, left out",
+            format_count(offer$missing)
+          )
+        } else {
+          ""
+        }
       )
     },
     belief("Belief after", offer$rate)
+  )
+}
+
+# What to know before relying on an update.
+rate_update_lines <- function(x) {
+  c(
+    unlist(lapply(x$offers, function(o) {
+      c(
+        if (o$prior_predictive_conflict$status == "prior_data_conflict") {
+          sprintf(
+            "%s: the results are surprising under the original belief. Look again at both.",
+            o$offer
+          )
+        },
+        if (o$common_rate$status == "cohorts_differ") {
+          sprintf(
+            "%s: the cohorts differ by more than chance, so one shared rate may be too certain.",
+            o$offer
+          )
+        }
+      )
+    })),
+    unlist(x$notes)
   )
 }
 

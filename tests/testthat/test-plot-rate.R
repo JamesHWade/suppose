@@ -109,6 +109,27 @@ test_that("an update shows both beliefs and the results between them", {
   expect_identical(as.character(second$row), c("Belief before", "Belief after"))
 })
 
+test_that("an update says what it left out and what to look at again", {
+  look <- function(...) {
+    orders <- cohort_import(cohort_rows(...))
+    plot_rate(update_rate(adoption_prior(), orders, independent = TRUE))
+  }
+  p <- look(c(2, NA), c(10, 90))
+  expect_draws(p)
+  expect_identical(p$data$below[2], "90 not known yet, left out")
+  for (text in p$labels[c("caption", "alt")]) {
+    # The caption is wrapped into lines.
+    text <- gsub("\n", " ", text)
+    expect_match(text, "90 outcomes are not known yet and left out")
+    expect_match(text, "only if they would turn out like the rest")
+  }
+  expect_no_match(look()$labels$alt, "left out")
+  # Surprising results, and cohorts that disagree.
+  text <- gsub("\n", " ", look(c(95, 30), c(100, 100))$labels$caption)
+  expect_match(text, "surprising under the original belief")
+  expect_match(text, "cohorts differ by more than chance")
+})
+
 test_that("unknown outcomes are drawn as a range with no point in it", {
   f <- forecast_fixture()
   forecast <- f$record$forecasts[[1]]
