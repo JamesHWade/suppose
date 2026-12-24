@@ -115,6 +115,8 @@ request it.
 ## Keep going
 
 Use the [workbench](workbench.html) for the same review process in conversation,
-or [learn from measurements](measurements.html) once you have observations.
+[explore a model’s world](model-worlds.html) if you already have a `brms` fit,
+[reason about a rate](rates-and-forecasts.html) for a cohort forecast, or
+[learn from measurements](measurements.html) once you have observations.
 The [function reference](../reference/index.html) groups operations by the work
 you are trying to do.

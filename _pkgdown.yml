@@ -33,6 +33,8 @@ navbar:
         href: articles/model-worlds.html
       - text: Inspect prior consequences
         href: articles/prior-consequences.html
+      - text: Reason about a rate
+        href: articles/rates-and-forecasts.html
       - text: Learn from measurements
         href: articles/measurements.html
       - text: Fit and revise a regression
@@ -54,6 +56,7 @@ articles:
   contents:
   - model-worlds
   - prior-consequences
+  - rates-and-forecasts
   - measurements
   - regression
   - research-design
@@ -64,6 +67,7 @@ articles:
   - terminal
 reference:
 - title: Explore an external model
+  desc: Turn a fitted brms model into a portable snapshot of scenarios, inspect its implications, and compare smaller submodels with projpred.
   contents:
   - inspect_model
   - plot_model_world
@@ -109,6 +113,7 @@ reference:
   - assess_forecast
   - plot_forecast
 - title: Commit and assess
+  desc: Freeze predictions before outcomes are examined and assess complete future cohorts without refitting.
   contents:
   - plan_regression_test
   - commit_regression_test
@@ -118,6 +123,7 @@ reference:
   - assess_test
   - plot_test
 - title: Review sensitivity
+  desc: Perturb joint-prior strength and likelihood weight separately to see which conclusions depend on them.
   contents:
   - sensitivity_regression
   - record_regression_sensitivity
@@ -125,6 +131,7 @@ reference:
   - record_sensitivity
   - plot_sensitivity
 - title: Review model growth
+  desc: Inspect how adding one predictor changes prior predictions before fitting it.
   contents:
   - compare_extension
   - record_extension
@@ -146,6 +153,7 @@ reference:
   - record_regression
   - plot_regression
 - title: Retain measurements
+  desc: Attach observations and exploratory code executions with their source, exposure, and context.
   contents:
   - import_observations
   - record_observations
@@ -160,6 +168,7 @@ reference:
   - write_record
   - record_summary
 - title: Start here
+  desc: Open the conversation workbench, bundled teaching records, external model examples, or the CLI launcher.
   contents:
   - suppose_example
   - suppose_worked_example
@@ -170,6 +179,7 @@ reference:
   - install_suppose_cli
 search:
   exclude:
+  - AGENTS.html
   - CONCEPT.html
   - GLOSSARY.html
   - WALKTHROUGH.html

@@ -27,11 +27,11 @@ The core package is available to people with access to the private repository:
 pak::pak("JamesHWade/suppose", dependencies = NA)
 ```
 
-The UI depends on Shiny, bslib, and shinychat 0.5.0 or later. AI conversations
-also use Deputy 0.0.0.9002 or later, from GitHub, and ellmer. The ellmer
-revision below passed focused workbench checks on 9 September 2026. These are
-development snapshots; the complete installation recipe has not been
-revalidated in a fresh environment.
+The UI depends on Shiny, bslib, shinychat (0.5.0 or later), ggplot2, and
+patchwork. Add `ggdist` and `plotly` for enhanced quantile-dot and interactive
+hover tabs on two-condition priors. AI conversations also use ellmer (0.5.0 or
+later) and Deputy (0.0.0.9002 or later, from GitHub). Add `httr2` if you want
+to browse the OpenRouter model catalog from inside the app.
 
 ```{r app-install, eval=FALSE}
 pak::pak(c(
@@ -39,8 +39,9 @@ pak::pak(c(
   "bslib",
   "R6",
   "ggplot2",
+  "patchwork",
   "shinychat",
-  "tidyverse/ellmer@92cfa7f48270048105ea1bfb44d23a2e59c2df6e",
+  "ellmer",
   "JamesHWade/deputy"
 ))
 ```
@@ -53,8 +54,13 @@ suppose_app()
 ```
 
 Open **Record** in the footer to edit your question, expectations, and assumptions.
-The labeled local guide does not interpret your messages with AI. Use JSON export
-to keep a portable copy of this manual session.
+When no model is connected, the welcome screen notes that you are in local guide
+mode; if local provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+`GOOGLE_API_KEY`, or `OPENROUTER_API_KEY`) are set and Deputy is installed, you
+can connect directly from the model picker without restarting. Downstream record
+panels appear as their prerequisites enter the record (or click **Show all
+methods** in the drawer). Use JSON export to keep a portable copy of a manual
+session.
 
 For a connected conversation, use an ellmer provider that you have configured
 locally. For example, with an OpenAI API key available to ellmer:
@@ -131,17 +137,18 @@ conversation moves on.
 
 | You want to… | Open… | What you review |
 |---|---|---|
-| Attach a CSV table | Import a table | Columns, units, source, exposure, and measurement identities |
+| Attach a CSV table | Import a table, or `/import` | Columns, units, source, exposure, and measurement identities |
+| Review files prepared in the sandbox | Files from the sandbox, or `/files` | Plot or table preview, limitations, SHA-256 hash, and running code |
 | Update a two-condition model | Learn from measurements | Condition mapping and independence |
-| Compare regression models | Fit and compare models | Predictors, priors, checks, and scientific reason |
-| Explore assumptions | Check sensitivity, or Regression and design sensitivity for a retained regression | Prior and likelihood powers varied separately; optional utility thresholds separate |
-| Continue a saved plan | Plan the next measurement | Restore reviewed settings and recompute before a new review |
-| Challenge regression predictions | A future regression test | Exact future settings, joint uncertainty, complete cohorts and preserved corrections |
-| Plan a measurement | Plan the next measurement | Target contrast, feasible alternatives, costs, and preferences |
+| Compare regression models | Fit and compare models, or `/regression` | Predictors, derived features, transforms, priors, checks, and reason |
+| Compare one added predictor | Review a model extension, or `/extend` | Raw-unit vs meaningful-change prior and shifted predictions |
+| Explore assumptions | Check sensitivity, or `/sensitivity` | Prior and likelihood powers varied separately; optional utility thresholds separate |
+| Plan or continue a measurement | Plan the next measurement, or `/design` | Target contrast, feasible alternatives, costs, and preferences |
+| Freeze a future check | A future test (or regression test), or `/test` | Model basis, exact future settings, protocol, and deadline |
 | Work with a rate, such as the share who buy | Rates and forecasts, or `/forecast` | Stated range, assumed scenario rates, what people did or said, and independence |
-| Test a forecast of a rate | Freeze a forecast, then Assess a forecast, in the same drawer | Eligible group, exact offer, cohort, deadline, and that nobody has seen the outcomes |
-| Use fewer predictors in a brms model | Smaller versions of a model, or `/submodels` | What each size loses and costs, predictors that move together, and your reason |
-| Freeze a future check | A future test | Model basis, planned cohort, protocol, and deadline |
+| Test a forecast of a rate | Freeze a forecast, then Assess a forecast, in `/forecast` | Eligible group, exact offer, cohort, deadline, and that nobody has seen the outcomes |
+| Explore a fitted `brms` model | Model worlds, or `/world` | Formula, coherent draws, extrapolation range, and challenges |
+| Use fewer predictors in a `brms` model | Smaller versions of a model, or `/submodels` | What each size loses and costs, predictors that move together, and your reason |
 
 Chat can prepare forms. Review the fields and preview before retaining a result.
 For a rate, it fills in only a range you stated, and asks how sure you are of it.
@@ -157,7 +164,7 @@ objects for follow-up requests in the open conversation.
 [Console](https://posit-dev.github.io/mcp-console/), which you install once:
 
 ```{r console, eval=FALSE}
-pak::pak("posit-dev/mcp-console/r@v0.4.0")
+pak::pak("github::posit-dev/mcp-console/r")
 ```
 
 It also needs the `mcp-console` program. Suppose looks for it on the `PATH`, then
@@ -279,6 +286,7 @@ conversation stays in place. The examples work without a model provider.
 
 | Example | What to learn | Evidence |
 |:--|:--|:--|
+| Start with a model: what world does it describe? | Coherent draws, extrapolation, and model comparison | Bundled `brms` fits to synthetic data |
 | Turn a hunch into a question | Clarify, revise, and review an interpretation | Fictional workplace scenario |
 | Explore beliefs through possible outcomes | Correlation, linked draws, and mean versus measurement uncertainty | Invented strength judgments |
 | Learn from measurements | Prior-to-posterior updating and sensitivity | Retrospective PlantGrowth analysis with illustrative assumptions |
@@ -290,7 +298,8 @@ cannot establish. Tutorial reviews are attributed to the tutorial analyst.
 Use **Save conversation and record** before closing an example tab to retain
 changes and the walkthrough. These separate example sessions do not autosave.
 
-The same records are available in R:
+The same records are available in R, alongside `suppose_model_example()` and
+`suppose_projection_example()`:
 
 ```{r worked-record, eval=FALSE}
 suppose_app(suppose_worked_example("plants"))

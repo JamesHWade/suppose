@@ -19,9 +19,9 @@ After reviewing a regression, the next useful question may be where a new
 measurement would change your understanding most. Suppose compares explicit,
 feasible alternatives under that retained model. It does not conduct experiments.
 
-This workflow requires an optional alloptr build exporting
-`bed_normal_contrast()`. The score is an exact calculation for the supported
-normal/inverse-gamma model; it does not train a learned design policy.
+The score is an exact closed-form calculation for the supported
+normal/inverse-gamma model; it uses no Monte Carlo approximation and does not
+train a learned design policy.
 
 ## Decide what you want to learn
 
@@ -38,11 +38,12 @@ itself, a conversion from time or money into utility. State that tradeoff explic
 
 ## Describe alternatives in original units
 
-Continue from the retained `record` at the end of the
-[regression tutorial](regression.html). These example calls are not run on this
-page because they depend on that record and the optional alloptr method.
+Start from the retained synthetic coating regression in
+`suppose_worked_example("regression")` (the same model built in the
+[regression tutorial](regression.html)).
 
-```{r candidates, eval=FALSE}
+```{r candidates}
+record <- suppose_worked_example("regression", seed = 1)
 contrast <- data.frame(temperature = c(140, 160), duration = c(60, 60))
 candidates <- data.frame(
   candidate_id = c("low-1", "high-1", "low-6", "high-6"),
@@ -61,6 +62,15 @@ plan <- design_regression(
   max_units = 6,
   rationale = "Compare independent preparations; omit costs explicitly under a six-unit budget."
 )
+do.call(rbind, lapply(plan$candidates, function(r) {
+  data.frame(
+    candidate = r$candidate_id,
+    repeats = r$repeats,
+    benefit = round(r$benefit, 4),
+    net_benefit = round(r$net_benefit, 4)
+  )
+}))
+plan$recommended
 ```
 
 The target is the second contrast row minus the first. Each candidate is a
@@ -76,7 +86,7 @@ an inadequate scientific model.
 
 `record_research_design()` retains a chosen candidate ID, reviewer, and reason.
 You can retain `"none"` if none is appropriate. In the workbench,
-**Plan the next measurement** provides the preview and review controls.
+**Plan the next measurement** (`/design`) provides the preview and review controls.
 
 A saved plan is neither an executed experiment nor a frozen prospective test.
 Use the [continue, test and sensitivity guide](research-loop.html) to resume a
