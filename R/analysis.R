@@ -358,6 +358,36 @@ analysis_inventory <- function(x) {
   })
 }
 
+# The code and output of a stored execution. Without .noWS, the page's own
+# indentation becomes part of the code.
+execution_code_ui <- function(e) {
+  shiny::tags$pre(shiny::tags$code(
+    class = paste0("language-", e$language),
+    e$code,
+    .noWS = "outside"
+  ))
+}
+
+execution_output_ui <- function(e, alt = "Saved plot from the displayed") {
+  if (!length(e$segments)) {
+    return(shiny::tags$p("No output."))
+  }
+  lapply(e$segments, function(s) {
+    if (identical(s$type, "plot")) {
+      shiny::tags$img(
+        src = paste0("data:image/png;base64,", s$data),
+        alt = paste0(alt, " ", execution_languages[[e$language]], " code."),
+        style = "max-width:100%;height:auto;"
+      )
+    } else {
+      shiny::tags$pre(paste0(
+        if (!s$type %in% c("text", "output")) paste0(s$type, ": "),
+        terminal_text(s$text)
+      ))
+    }
+  })
+}
+
 analysis_inventory_ui <- function(x) {
   tags <- shiny::tags
   if (!length(x$analyses)) {
@@ -409,27 +439,8 @@ analysis_inventory_ui <- function(x) {
           "This code was still running when the assistant last looked, so its output may be incomplete."
         )
       },
-      # Without .noWS, the page's own indentation becomes part of the code.
-      tags$pre(tags$code(
-        class = paste0("language-", e$language),
-        e$code,
-        .noWS = "outside"
-      )),
-      if (!length(e$segments)) tags$p("No output."),
-      lapply(e$segments, function(s) {
-        if (identical(s$type, "plot")) {
-          tags$img(
-            src = paste0("data:image/png;base64,", s$data),
-            alt = paste0("Saved plot from the displayed ", language, " code."),
-            style = "max-width:100%;height:auto;"
-          )
-        } else {
-          tags$pre(paste0(
-            if (!s$type %in% c("text", "output")) paste0(s$type, ": "),
-            terminal_text(s$text)
-          ))
-        }
-      })
+      execution_code_ui(e),
+      execution_output_ui(e)
     )
   })
 }

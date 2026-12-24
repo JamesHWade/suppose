@@ -207,11 +207,9 @@ console_session <- function(
   # The result of a call, with what it ran for the record's journal.
   answer <- function(arguments, replies, stopped = FALSE) {
     result <- console_result(replies)
-    result@extra$suppose_executions <- journal$record(
-      arguments,
-      replies,
-      stopped
-    )
+    executions <- journal$record(arguments, replies, stopped)
+    result@extra$suppose_executions <- executions
+    result@extra$display <- console_display(result, executions)
     result
   }
 
@@ -319,7 +317,9 @@ console_tool <- function(definition, send) {
       title = "Run code in the sandbox",
       read_only_hint = FALSE,
       destructive_hint = FALSE,
-      open_world_hint = FALSE
+      open_world_hint = FALSE,
+      # Chat otherwise folds several calls into one line, and hides the plots.
+      grouping = "none"
     )
   )
 }
@@ -415,4 +415,50 @@ console_join_text <- function(contents) {
     out[[length(out) + 1L]] <- content
   }
   out
+}
+
+# How chat shows a result: the code that ran and its output in order, as for
+# Deputy's R tool. Chat has its own way to show a failed call.
+console_display <- function(result, executions) {
+  if (!is.null(result@error)) {
+    return(NULL)
+  }
+  if (!length(executions)) {
+    contents <- if (is.list(result@value)) result@value else list(result@value)
+    text <- paste(console_text(contents), collapse = "\n")
+    return(list(title = "Sandbox", text = terminal_text(text)))
+  }
+  shown <- lapply(executions, new_execution)
+  languages <- vapply(
+    shown,
+    function(e) execution_languages[[e$language]],
+    character(1)
+  )
+  running <- shown[[length(shown)]]$outcome == "running"
+  list(
+    title = paste0(
+      paste(unique(languages), collapse = " and "),
+      " in the sandbox",
+      if (running) ", still running"
+    ),
+    open = TRUE,
+    show_request = FALSE,
+    html = shiny::HTML(as.character(shiny::tagList(lapply(
+      shown,
+      function(e) {
+        shiny::tags$div(
+          class = "console-result",
+          shiny::tags$details(
+            shiny::tags$summary(paste(
+              "Details:",
+              execution_languages[[e$language]],
+              "code"
+            )),
+            execution_code_ui(e)
+          ),
+          execution_output_ui(e, alt = "Plot from the")
+        )
+      }
+    ))))
+  )
 }

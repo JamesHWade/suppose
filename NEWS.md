@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* Chat shows the output and plots of code that ran in the sandboxed Console, in order, with the code under **Details**. Until now it only said that code had run.
+
 * **Saved analyses** in the workbench now keeps everything that chat runs in the sandboxed Console, in R, Python or SQL, beside what it runs with Deputy. Each entry shows the language, whether a sandbox limited the code, the code, and its output and plots in order. A cell that takes several calls is one entry. `record_analysis()` accepts these executions too, and records with earlier analyses still open.
 
 * The Tools window says whether the sandboxed Console can run on your computer: whether it is installed, which version, and whether its sandbox starts. When it is not installed, the window shows how to install it. Turning it on turns **Run R code** off, so that code does not run outside the sandbox by accident. The **Request** form now handles Console's typed inputs, and long tool descriptions open from their first sentence.

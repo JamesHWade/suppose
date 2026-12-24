@@ -331,6 +331,38 @@ test_that("an interrupt with empty code collects the cell's last output", {
   expect_identical(journal_text(last[[1]]), "a\nb\n")
 })
 
+test_that("chat shows the code of each cell with its output and plots in order", {
+  skip_if_not_installed("ellmer")
+  skip_if_not_installed("shiny")
+  display <- function(result) result@extra$display
+  session <- journal_session(
+    console_says("a <b>\n", fake_console_image(), "\033[31mc\033[0m\n"),
+    console_still_running("partly\n"),
+    console_says("\n[1] \"next\"\n[done]"),
+    console_says("\n[idle]"),
+    ellmer::ContentText("only one language at a time")
+  )
+  one <- display(session$tool(r = "x < 1"))
+  expect_identical(one$title, "R in the sandbox")
+  expect_true(one$open)
+  expect_match(one$html, "<code class=\"language-r\">x &lt; 1</code>")
+  expect_match(one$html, "a &lt;b&gt;.*data:image/png;base64,iVBOR.*<pre>c\n")
+  expect_match(one$html, "Plot from the R code.", fixed = TRUE)
+
+  slow <- display(session$tool(python = "slow()", timeout_ms = 0L))
+  expect_identical(slow$title, "Python in the sandbox, still running")
+  both <- display(session$tool(control = "interrupt", r = "'next'"))
+  expect_identical(both$title, "Python and R in the sandbox")
+  expect_match(both$html, "partly.*next")
+
+  # Nothing ran: the reply itself, and chat's own view of a failed call.
+  idle <- display(session$tool())
+  expect_match(idle$text, "[idle]", fixed = TRUE)
+  expect_null(display(session$tool(r = "1", sql = "2")))
+  # One row for each call, or chat would fold the plots away.
+  expect_identical(session$tool@annotations$grouping, "none")
+})
+
 test_that("the workbench journals what chat ran in Console, and nothing else changes", {
   skip_if_no_app()
   skip_if_no_deputy()

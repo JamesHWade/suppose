@@ -193,6 +193,7 @@ details.
 **Run R code** runs R with your account's access and no sandbox. It needs nothing
 else to install.
 
+Chat shows the output and plots of each run, with the code under **Details**.
 **Saved analyses** in the Record drawer keeps the code of both tools, with output
 and static plots in order. Each entry shows the language and whether a sandbox
 limited the code. Console does not say whether code failed, so its entries are
