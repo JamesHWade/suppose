@@ -301,6 +301,7 @@ inquiry_editor_server <- function(
       ))
     }
     shiny::tags$details(
+      id = "review-panel",
       shiny::tags$summary("Review and accept"),
       shiny::textAreaInput(
         "review_reason",

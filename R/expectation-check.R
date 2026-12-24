@@ -114,6 +114,7 @@ check_expectations <- function(x, linear = FALSE, conditions = NULL) {
 expectation_check_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::tags$details(
+    id = ns("panel"),
     shiny::tags$summary("Inspect expectations beyond the anchors"),
     shiny::tags$p(
       "The two elicited conditions do not determine the response shape between or beyond them."

@@ -343,7 +343,7 @@ inquiry_tools_server <- function(
           ),
           shiny::tags$p(
             class = "hint",
-            "Inquiry tools are always on: read your record, draft an interpretation, propose a numerical comparison, and preview a suggestion."
+            "Inquiry and form-drafting tools are always on: read your record, draft an interpretation or method form, propose a numerical comparison, and preview a suggestion."
           ),
           if (is.null(config)) {
             shiny::tags$p("Choose a conversation model to change tool access.")

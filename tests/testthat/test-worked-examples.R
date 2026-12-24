@@ -72,6 +72,11 @@ test_that("example navigation starts a separate unsaved copy and never mutates t
   html <- as.character(worked_examples_ui())
   expect_equal(length(gregexpr('target="_blank"', html, fixed = TRUE)[[1]]), 6)
   expect_equal(length(gregexpr('rel="noopener"', html, fixed = TRUE)[[1]]), 6)
+  expect_identical(lesson$example, "strength")
+  expect_null(normal$example)
+  for (id in names(worked_examples())) {
+    expect_true(nzchar(worked_example_panel(id)))
+  }
 })
 
 test_that("browsing the gallery preserves the active record and walkthrough", {

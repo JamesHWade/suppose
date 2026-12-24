@@ -11,6 +11,7 @@ measurement_import_ui <- function(id) {
       shiny::tags$summary("Table and column mapping"),
       shiny::fileInput(ns("csv_file"), "Table CSV", accept = ".csv"),
       shiny::textAreaInput(ns("csv_text"), "CSV table", rows = 7),
+      shiny::uiOutput(ns("detected_columns")),
       shiny::textInput(
         ns("id_column"),
         "Measurement ID column",
@@ -263,6 +264,43 @@ measurement_import_server <- function(
       })
     )
     output$status <- shiny::renderText(status())
+    output$detected_columns <- shiny::renderUI({
+      text <- trimws(input$csv_text %||% "")
+      if (!nzchar(text)) {
+        return(NULL)
+      }
+      data <- tryCatch(measurement_table(text), error = function(e) NULL)
+      if (is.null(data) || !ncol(data)) {
+        return(NULL)
+      }
+      chips <- lapply(names(data), function(col) {
+        vals <- data[[col]]
+        num <- suppressWarnings(as.numeric(vals))
+        non_blank <- nzchar(trimws(as.character(vals))) & !is.na(vals)
+        kind <- if (any(non_blank) && all(!is.na(num[non_blank]))) {
+          "num"
+        } else {
+          "text"
+        }
+        shiny::tags$span(
+          class = "csv-column-chip",
+          shiny::tags$code(col),
+          shiny::tags$span(class = "csv-column-kind", kind)
+        )
+      })
+      shiny::tags$div(
+        class = "csv-column-summary",
+        shiny::tags$p(
+          class = "hint",
+          sprintf(
+            "Detected %d columns (%d rows):",
+            ncol(data),
+            nrow(data)
+          )
+        ),
+        shiny::tags$div(class = "csv-column-chips", chips)
+      )
+    })
     output$draft_notice <- shiny::renderUI({
       if (!is.null(incoming())) {
         shiny::actionButton(session$ns("use_draft"), "Use chat import draft")

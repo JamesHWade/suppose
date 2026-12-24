@@ -166,6 +166,9 @@ test_that("picker changes are explicit and commands only operate the app", {
         state$controls$handlers,
         c(
           "record",
+          "world",
+          "import",
+          "files",
           "test",
           "forecast",
           "submodels",
@@ -173,6 +176,7 @@ test_that("picker changes are explicit and commands only operate the app", {
           "extend",
           "design",
           "regression",
+          "examples",
           "model",
           "tools",
           "help"
@@ -210,4 +214,17 @@ test_that("a catalog failure leaves the current conversation usable", {
       )
     }
   )
+})
+
+test_that("detected local provider keys power quick connect without mutating env", {
+  found <- inquiry_detected_providers(c(
+    OPENAI_API_KEY = "sk-test",
+    ANTHROPIC_API_KEY = "   ",
+    GEMINI_API_KEY = "gem-test",
+    OPENROUTER_API_KEY = "or-test"
+  ))
+  expect_named(found, c("openai", "google", "openrouter"))
+  expect_identical(found$openai$label, "OpenAI")
+  expect_identical(found$google$label, "Google Gemini")
+  expect_length(inquiry_detected_providers(character()), 0)
 })

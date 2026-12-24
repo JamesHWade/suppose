@@ -109,9 +109,13 @@ inquiry_question_card_ui <- function(key, card, state) {
     labels <- vapply(q$options, function(o) o$label, character(1))
     names <- lapply(q$options, function(o) {
       shiny::tags$span(
-        shiny::tags$strong(o$label),
+        class = "inquiry-option-body",
+        shiny::tags$span(class = "inquiry-option-label", o$label),
         if (nzchar(o$description %||% "")) {
-          shiny::tags$span(class = "hint", paste0(" \u2014 ", o$description))
+          shiny::tags$span(
+            class = "hint inquiry-option-desc",
+            o$description
+          )
         }
       )
     })

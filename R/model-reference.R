@@ -81,6 +81,7 @@ validate_model_references <- function(x) {
 model_reference_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::tags$details(
+    id = ns("panel"),
     shiny::tags$summary("Relate a claim to a retained prior"),
     shiny::tags$p(
       "A model can have implications for several claims. A reference records that relationship; it does not refit or accept the model."

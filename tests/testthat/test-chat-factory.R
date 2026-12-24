@@ -66,7 +66,8 @@ test_that("the public app wires chat objects and constructors into each session"
     chat_factory,
     agent_factory,
     history_dir,
-    model = NULL
+    model = NULL,
+    example = NULL
   ) {
     seen[[length(seen) + 1L]] <<- chat_factory()
   })

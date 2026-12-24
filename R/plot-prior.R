@@ -2,7 +2,8 @@
 #'
 #' Returns an editable ggplot2 plot, or a patchwork composition for the overview.
 #' Densities and intervals use analytic normal summaries. These plots describe
-#' elicited beliefs, not evidence from observations. The interval view uses ggdist.
+#' elicited beliefs, not evidence from observations. The interval view uses
+#' ggdist when installed and falls back to ggplot2 otherwise.
 #' @param x A fitted `suppose_prior` from [fit_prior()].
 #' @param prediction Optional matching result from [predict_prior()]. If omitted,
 #'   the analytic summaries are calculated with the default seed; RNG state is
@@ -59,13 +60,17 @@ prior_ggplot <- function(x, view) {
   d <- x$summary$mean_difference
   b <- x$summary$batch_difference
   if (view == "intervals") {
-    rlang::check_installed("ggdist")
     data <- data.frame(
       quantity = c("Mean difference", "Future measurements"),
       center = c(d$mean, b$mean),
       lower = c(d$lower, b$lower),
       upper = c(d$upper, b$upper)
     )
+    interval_layer <- if (rlang::is_installed("ggdist")) {
+      ggdist::geom_pointinterval(colour = colors[1])
+    } else {
+      ggplot2::geom_pointrange(colour = colors[1], linewidth = 0.8)
+    }
     return(
       ggplot2::ggplot(
         data,
@@ -76,7 +81,7 @@ prior_ggplot <- function(x, view) {
           xmax = .data$upper
         )
       ) +
-        ggdist::geom_pointinterval(colour = colors[1]) +
+        interval_layer +
         ggplot2::geom_vline(
           xintercept = x$threshold,
           colour = colors[2],

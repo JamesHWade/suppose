@@ -61,10 +61,22 @@ inquiry_card_view <- function(key, entries, proposal, record, running) {
   )
   newest <- identical(utils::tail(names(same_request), 1), key)
   ready <- identical(state, "ready") && !running && newest
+  applied_num <- if (grepl("^Applied as revision [0-9]+$", state)) {
+    as.integer(sub("^Applied as revision ", "", state))
+  } else {
+    NA_integer_
+  }
+  revs <- record$revisions %||% list()
+  needs_review <- !is.na(applied_num) &&
+    applied_num == length(revs) &&
+    is.null(revs[[applied_num]]$acceptance) &&
+    is.null(proposal) &&
+    !running
   list(
     wording = if (ready) proposal$claim$wording else entry$wording,
     visual = !is.null(entry$visual),
     proposal = if (ready) proposal,
+    needs_review = needs_review,
     note = if (ready) {
       NULL
     } else if (running) {
@@ -82,11 +94,20 @@ inquiry_card_ui <- function(key, view) {
     return(NULL)
   }
   p <- view$proposal
+  state_class <- if (!is.null(p)) {
+    "is-ready"
+  } else if (grepl("^Applied as revision ", view$note %||% "")) {
+    "is-applied"
+  } else if (identical(view$note, "Declined")) {
+    "is-declined"
+  } else {
+    "is-inactive"
+  }
   shiny::tags$section(
-    class = "inquiry-chat-decision",
+    class = paste("inquiry-chat-decision", state_class),
     `aria-label` = "Interpretation decision",
-    shiny::tags$p(class = "hint", "Proposed interpretation"),
-    shiny::tags$p(view$wording),
+    shiny::tags$p(class = "hint decision-kicker", "Proposed interpretation"),
+    shiny::tags$p(class = "decision-wording", view$wording),
     if (view$visual) {
       shiny::tagList(
         inquiry_prior_output(paste0(key, "_prior")),
@@ -116,12 +137,38 @@ inquiry_card_ui <- function(key, view) {
             "Apply interpretation",
             class = "btn-primary"
           ),
-          shiny::actionButton(paste0(key, "_edit"), "Correct"),
-          shiny::actionButton(paste0(key, "_decline"), "Decline")
+          shiny::actionButton(
+            paste0(key, "_edit"),
+            "Correct",
+            class = "btn-outline-secondary"
+          ),
+          shiny::actionButton(
+            paste0(key, "_decline"),
+            "Decline",
+            class = "btn-outline-secondary"
+          )
+        )
+      )
+    } else if (isTRUE(view$needs_review)) {
+      shiny::tags$div(
+        class = "decision-followup",
+        shiny::tags$p(
+          role = "status",
+          class = "hint decision-status",
+          view$note
+        ),
+        shiny::tags$button(
+          type = "button",
+          class = "btn btn-sm btn-outline-primary inquiry-open-review",
+          "Review & accept in Record \u2192"
         )
       )
     } else {
-      shiny::tags$p(role = "status", class = "hint", view$note)
+      shiny::tags$p(
+        role = "status",
+        class = "hint decision-status",
+        view$note
+      )
     }
   )
 }

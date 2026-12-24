@@ -28,7 +28,8 @@ A ggplot2 object, a patchwork overview, or an interactive Plotly widget.
 \description{
 Returns an editable ggplot2 plot, or a patchwork composition for the overview.
 Densities and intervals use analytic normal summaries. These plots describe
-elicited beliefs, not evidence from observations. The interval view uses ggdist.
+elicited beliefs, not evidence from observations. The interval view uses
+ggdist when installed and falls back to ggplot2 otherwise.
 }
 \examples{
 record <- suppose_example()

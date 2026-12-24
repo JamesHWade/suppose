@@ -115,12 +115,67 @@ prior_draw_plot <- function(x, index, view = "pair") {
     x$draws$batch_difference,
     x$threshold
   )
-  ggplot2::ggplot(dots, ggplot2::aes(x = .data$value, y = 0)) +
-    ggdist::geom_dots(
-      ggplot2::aes(fill = .data$above),
-      side = "top",
-      dotsize = 0.7,
-      colour = NA
+  if (rlang::is_installed("ggdist")) {
+    return(
+      ggplot2::ggplot(dots, ggplot2::aes(x = .data$value, y = 0)) +
+        ggdist::geom_dots(
+          ggplot2::aes(fill = .data$above),
+          side = "top",
+          dotsize = 0.7,
+          colour = NA
+        ) +
+        ggplot2::geom_vline(
+          xintercept = x$threshold,
+          linetype = 2,
+          colour = "#b74d08"
+        ) +
+        ggplot2::geom_point(
+          data = selected,
+          shape = 18,
+          size = 4,
+          colour = "#17121c"
+        ) +
+        ggplot2::facet_wrap(~quantity, ncol = 1) +
+        ggplot2::scale_fill_manual(
+          values = c("FALSE" = "#aa94bc", "TRUE" = "#633b83")
+        ) +
+        ggplot2::scale_y_continuous(breaks = NULL) +
+        ggplot2::coord_cartesian(xlim = limits) +
+        ggplot2::labs(
+          x = paste0("Difference (", x$units, ")"),
+          y = NULL,
+          alt = paste(
+            prior_draw_probability(x),
+            "Each dot represents one percent. Black diamonds show the selected realization."
+          )
+        ) +
+        theme
+    )
+  }
+  # Pure ggplot2 quantile-dot fallback when ggdist is not installed.
+  stacked <- do.call(
+    rbind,
+    lapply(split(dots, dots$quantity), function(df) {
+      df <- df[order(df$value), , drop = FALSE]
+      span <- diff(limits)
+      if (!is.finite(span) || span <= 0) {
+        df$bin_x <- df$value
+        df$stack <- seq_len(nrow(df))
+      } else {
+        breaks <- seq(limits[1], limits[2], length.out = 25L)
+        bin <- findInterval(df$value, breaks, rightmost.closed = TRUE)
+        bin <- pmax(1L, pmin(length(breaks) - 1L, bin))
+        mids <- (breaks[-1L] + breaks[-length(breaks)]) / 2
+        df$bin_x <- mids[bin]
+        df$stack <- stats::ave(seq_len(nrow(df)), bin, FUN = seq_along)
+      }
+      df
+    })
+  )
+  ggplot2::ggplot(stacked, ggplot2::aes(x = .data$bin_x, y = .data$stack)) +
+    ggplot2::geom_point(
+      ggplot2::aes(colour = .data$above),
+      size = 2.4
     ) +
     ggplot2::geom_vline(
       xintercept = x$threshold,
@@ -129,12 +184,13 @@ prior_draw_plot <- function(x, index, view = "pair") {
     ) +
     ggplot2::geom_point(
       data = selected,
+      ggplot2::aes(x = .data$value, y = 0.2),
       shape = 18,
       size = 4,
       colour = "#17121c"
     ) +
-    ggplot2::facet_wrap(~quantity, ncol = 1) +
-    ggplot2::scale_fill_manual(
+    ggplot2::facet_wrap(~quantity, ncol = 1, scales = "free_y") +
+    ggplot2::scale_colour_manual(
       values = c("FALSE" = "#aa94bc", "TRUE" = "#633b83")
     ) +
     ggplot2::scale_y_continuous(breaks = NULL) +
@@ -170,8 +226,19 @@ bind_prior_draws <- function(output, id, visual, session) {
         step = 1,
         sep = ""
       ),
-      shiny::actionButton(paste0(id, "_draw_previous"), "Previous realization"),
-      shiny::actionButton(paste0(id, "_draw_next"), "Next realization")
+      shiny::tags$div(
+        class = "record-step-actions",
+        shiny::actionButton(
+          paste0(id, "_draw_previous"),
+          "Previous realization",
+          class = "btn-outline-secondary"
+        ),
+        shiny::actionButton(
+          paste0(id, "_draw_next"),
+          "Next realization",
+          class = "btn-outline-secondary"
+        )
+      )
     )
   })
   observers <- lapply(c("previous", "next"), function(direction) {

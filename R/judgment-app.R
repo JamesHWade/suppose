@@ -31,6 +31,7 @@ record_judgment <- function(x, judgment, reason) {
 judgment_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::tags$details(
+    id = ns("panel"),
     shiny::tags$summary("Record an expectation"),
     shiny::tags$p(
       "Retain a range, explicit quantiles, a comparison, or an expected shape. This records your answer without fitting it or changing the current model."

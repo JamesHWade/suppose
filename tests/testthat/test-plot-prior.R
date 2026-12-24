@@ -1,7 +1,6 @@
 test_that("editable plots retain exact analytic intervals and matching provenance", {
   skip_if_not_installed("ggplot2")
   skip_if_not_installed("patchwork")
-  skip_if_not_installed("ggdist")
   record <- suppose_example()
   entry <- record$revisions[[3]]
   withr::local_seed(2026)

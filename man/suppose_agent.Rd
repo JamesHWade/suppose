@@ -37,9 +37,11 @@ A fresh \code{deputy::Agent} for one workbench session.
 }
 \description{
 The returned Deputy Agent is passed directly to \code{shinychat::chat_server()}.
-Suppose attaches its four session-bound inquiry tools. Deputy owns model
-execution, permissions, usage limits, streaming and cancellation. Optional
-bundles of tools are disabled by default and can be enabled in the Tools modal.
+Suppose attaches its session-bound inquiry and form-drafting tools, plus
+guiding questions when supported and sandbox file staging when \code{console} is
+enabled. Deputy owns model execution, permissions, usage limits, streaming
+and cancellation. Optional bundles of tools are disabled by default and can
+be enabled in the Tools modal.
 }
 \section{Running code}{
 

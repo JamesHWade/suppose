@@ -217,3 +217,110 @@ test_that("failed uploads explain recovery beside the upload without losing the 
     }
   )
 })
+
+test_that("drawer status strip, badges, button labels and export filenames reflect record state", {
+  skip_if_not_installed("shiny")
+  expect_identical(inquiry_record_button_label(NULL, list()), "Record")
+  expect_identical(
+    inquiry_record_button_label(list(id = "p1"), list()),
+    "Record \u00b7 suggestion ready"
+  )
+  expect_identical(
+    inquiry_record_button_label(
+      NULL,
+      list(regression = list(form = "regression"))
+    ),
+    "Record \u00b7 1 waiting"
+  )
+  expect_identical(
+    inquiry_record_button_label(
+      list(id = "p1"),
+      list(regression = list(form = "regression"))
+    ),
+    "Record \u00b7 2 waiting"
+  )
+
+  x <- suppose_worked_example("migration")
+  expect_identical(
+    inquiry_export_filename(x, as.Date("2026-12-24")),
+    "migration-service-2026-12-24.json"
+  )
+  expect_identical(
+    inquiry_export_filename(NULL, as.Date("2026-12-24")),
+    "suppose-conversation-2026-12-24.json"
+  )
+
+  badges <- inquiry_section_badges(
+    x,
+    forms = list(import = list(form = "import"))
+  )
+  expect_identical(
+    badges$`import-panel`,
+    list(badge = "draft", attention = TRUE)
+  )
+  expect_identical(badges$`forecast-panel`$badge, "6")
+
+  strip <- as.character(inquiry_record_strip_ui(x, proposal = list(id = "p1")))
+  expect_match(strip, "Rev 1", fixed = TRUE)
+  expect_match(strip, "Suggestion waiting", fixed = TRUE)
+  expect_match(strip, "3 forecasts", fixed = TRUE)
+})
+
+test_that("table import detects CSV column names and types before preview", {
+  skip_if_not_installed("shiny")
+  x <- elicitation_record(claim("Heat raises strength", "You"))
+  shiny::testServer(
+    measurement_import_server,
+    args = list(current = shiny::reactiveVal(x), guard = function() NULL),
+    {
+      session$setInputs(
+        csv_text = "observation_id,outcome,temperature\np1,52.1,140\np2,58.4,160"
+      )
+      html <- output$detected_columns$html
+      expect_match(html, "Detected 3 columns (2 rows)", fixed = TRUE)
+      expect_match(html, "temperature", fixed = TRUE)
+      expect_match(html, "num", fixed = TRUE)
+    }
+  )
+})
+
+test_that("welcome banner, progressive disclosure, and system prompt reflect real onboarding state", {
+  skip_if_not_installed("shiny")
+  expect_null(inquiry_welcome_banner_ui(list(model = "connected")))
+  no_keys <- as.character(inquiry_welcome_banner_ui(
+    NULL,
+    providers = list(),
+    can_connect = TRUE
+  ))
+  expect_match(no_keys, "Local guide mode", fixed = TRUE)
+  expect_match(no_keys, "chat_openai", fixed = TRUE)
+
+  with_keys <- as.character(inquiry_welcome_banner_ui(
+    NULL,
+    providers = list(openai = list(id = "openai", label = "OpenAI")),
+    can_connect = TRUE
+  ))
+  expect_match(with_keys, "OpenAI", fixed = TRUE)
+  expect_match(with_keys, "Connect a model", fixed = TRUE)
+
+  empty_panels <- inquiry_active_panels(NULL)
+  expect_length(empty_panels$active, 0)
+  expect_true("regression-panel" %in% unlist(empty_panels$optional))
+
+  reg_record <- suppose_worked_example("regression")
+  reg_panels <- unlist(inquiry_active_panels(reg_record)$active)
+  expect_true(all(
+    c(
+      "measurements-panel",
+      "regression-panel",
+      "design-panel",
+      "regression_test-panel",
+      "regression_sensitivity-panel"
+    ) %in%
+      reg_panels
+  ))
+
+  prompt <- inquiry_prompt()
+  expect_no_match(prompt, "remain unimplemented", fixed = TRUE)
+  expect_match(prompt, "history_dir", fixed = TRUE)
+})
