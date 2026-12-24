@@ -169,6 +169,102 @@ test_that("the tool is there only when there is a folder to take files from", {
   )
 })
 
+test_that("a table of measurements goes to the form that maps its columns", {
+  skip_if_not_installed("ellmer")
+  ran <- list(session_id = "console_1", execution_id = "cell-4")
+  workspace <- fixture_workspace(running_at = function(time) ran)
+  x <- elicitation_record(claim("Hotter drying may help", "Ada"))
+  path <- workspace_file(workspace, cleaned_csv, "clean.csv")
+  # Written on Windows, where lines end in another way.
+  writeBin(
+    charToRaw(paste0(cleaned_csv, "\r\n", collapse = "")),
+    file.path(workspace$working_dir, path)
+  )
+  s <- offer_session(x, workspace)
+  answer <- s$offer(path, "observations", table = cleaned_table())
+  expect_identical(answer$file$execution_id, "cell-4")
+  expect_equal(answer$preview$rows, 6)
+  expect_null(answer$values$csv_text)
+  expect_match(answer$status, "human review")
+  s$session$finish(s$id, "Offered.")
+  expect_named(s$published$drafts, "import")
+  d <- s$published$drafts$import
+  expect_identical(
+    d$values$csv_text,
+    paste0(cleaned_csv, "\n", collapse = "")
+  )
+  expect_identical(
+    d$artifact$sha256,
+    digest::digest(
+      file = file.path(workspace$working_dir, path),
+      algo = "sha256"
+    )
+  )
+  saved <- measurement_form_preview(x, d$values, d)$record
+  expect_length(saved$observations[[1]]$data$rows, 6)
+  expect_length(saved$predictors, 1)
+  entry <- saved$artifacts[[1]]
+  expect_identical(entry$kind, "observations")
+  expect_identical(entry$attached_id, saved$observations[[1]]$id)
+  expect_identical(entry$execution_id, "cell-4")
+  expect_false(entry$edited)
+
+  # The person has to be able to say where the numbers come from.
+  s <- offer_session(x, workspace)
+  expect_error(
+    s$offer(path, "observations", table = cleaned_table(protocol = "")),
+    "protocol"
+  )
+  expect_error(
+    s$offer(path, "observations", table = list(measurements_id = "a")),
+    "can hold only",
+    class = "suppose_artifact_format"
+  )
+  s$session$finish(s$id, "None.")
+  expect_length(s$published$drafts, 0)
+})
+
+test_that("a table of predictors has to fit measurements in the record", {
+  skip_if_not_installed("ellmer")
+  workspace <- fixture_workspace()
+  x <- measured_record()
+  id <- x$observations[[1]]$id
+  csv <- c("observation_id,humidity", paste0("R", 1:6, ",", 41:46))
+  path <- workspace_file(workspace, csv, "humidity.csv")
+  about <- list(predictor_units = "%", source = "Hygrometer log")
+  offer <- function(x, path, ...) {
+    offer_session(x, workspace)$offer(
+      path,
+      "predictors",
+      table = utils::modifyList(about, list(...))
+    )
+  }
+  answer <- offer(x, path)
+  expect_identical(answer$file$title, "humidity")
+  # The only measurements there are.
+  expect_identical(answer$file$table$measurements_id, id)
+
+  expect_error(offer(question_record(), path), "holds no measurements")
+  expect_error(offer(x, path, measurements_id = "x"), "Select one retained")
+  expect_error(
+    offer(x, path, predictor_units = c("%", "s")),
+    "in the order of the columns"
+  )
+  expect_error(offer(x, path, id_column = "run"), "can hold only")
+  short <- workspace_file(workspace, csv[-7], "short.csv")
+  expect_error(offer(x, short), "exactly once", class = "suppose_identity")
+  words <- workspace_file(workspace, sub("44", "wet", csv), "words.csv")
+  expect_error(offer(x, words), "nonnumeric")
+
+  twice <- measured_record(x, "Pilot of October")
+  expect_error(offer(twice, path), "Say which measurements", fixed = TRUE)
+  chosen <- twice$observations[[2]]$id
+  expect_identical(
+    offer(twice, path, measurements_id = chosen)$file$table$measurements_id,
+    chosen
+  )
+})
+
 test_that("an agent says where its code leaves files for as long as it runs code", {
   skip_if_no_deputy()
   skip_if_not_installed("ellmer")

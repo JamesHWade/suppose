@@ -60,6 +60,17 @@ measurement_table <- function(text) {
   d
 }
 
+table_numbers <- function(d, name) {
+  raw <- d[[name]]
+  out <- suppressWarnings(as.numeric(raw))
+  if (any(!is.na(raw) & is.na(out)) || any(is.infinite(out))) {
+    abort_suppose(
+      "Column {.val {name}} contains nonnumeric or infinite measurements."
+    )
+  }
+  out
+}
+
 measurement_form_preview <- function(record, values, form_draft = NULL) {
   v <- workbench_form_values(record, "import", values)
   d <- measurement_table(v$csv_text)
@@ -82,16 +93,7 @@ measurement_form_preview <- function(record, values, form_draft = NULL) {
   ) {
     abort_suppose("Map distinct ID, outcome and predictor columns.")
   }
-  numeric_column <- function(name) {
-    raw <- d[[name]]
-    out <- suppressWarnings(as.numeric(raw))
-    if (any(!is.na(raw) & is.na(out)) || any(is.infinite(out))) {
-      abort_suppose(
-        "Column {.val {name}} contains nonnumeric or infinite measurements."
-      )
-    }
-    out
-  }
+  numeric_column <- function(name) table_numbers(d, name)
   mapped <- function(name, default = "unknown") {
     if (nzchar(name)) d[[name]] else rep(default, nrow(d))
   }
@@ -159,6 +161,20 @@ measurement_form_preview <- function(record, values, form_draft = NULL) {
     )
     out <- record_predictors(out, predictors)
   }
+  if (!is.null(form_draft$artifact)) {
+    # Whose name it goes under is not a change to the table.
+    offered <- workbench_form_values(record, "import", form_draft$values)
+    offered$author <- v$author
+    out <- record_artifact(
+      out,
+      form_draft$artifact,
+      utils::tail(out$observations, 1)[[1]]$id,
+      form_draft$source_quote,
+      form_draft$reason,
+      v$author,
+      edited = !identical(object_id(v), object_id(offered))
+    )
+  }
   list(values = v, data = observations, predictors = predictors, record = out)
 }
 
@@ -182,6 +198,55 @@ measurement_source_check <- function(csv_text, messages) {
       "source"
     )
   }
+}
+
+# What a table's columns mean, and where its numbers come from.
+measurement_mapping_types <- function() {
+  list(
+    id_column = ellmer::type_string(required = FALSE),
+    outcome_column = ellmer::type_string(required = FALSE),
+    predictor_columns = ellmer::type_array(
+      ellmer::type_string(),
+      required = FALSE
+    ),
+    predictor_units = ellmer::type_array(
+      ellmer::type_string(),
+      required = FALSE
+    ),
+    source = ellmer::type_string(
+      "Stable source label, explicitly label fictional/synthetic data.",
+      required = FALSE
+    ),
+    protocol = ellmer::type_string(
+      "Stated collection/measurement protocol; do not invent missing details.",
+      required = FALSE
+    ),
+    units = ellmer::type_string(
+      "Outcome units stated by the user.",
+      required = FALSE
+    ),
+    author = ellmer::type_string(required = FALSE),
+    role = ellmer::type_enum(
+      c("exploration", "update", "assessment"),
+      required = FALSE
+    ),
+    exposure = ellmer::type_enum(
+      c("unknown", "unseen", "explored", "prior"),
+      required = FALSE
+    ),
+    batch_column = ellmer::type_string(required = FALSE),
+    specimen_column = ellmer::type_string(required = FALSE),
+    condition_column = ellmer::type_string(required = FALSE),
+    observed_at_column = ellmer::type_string(required = FALSE),
+    observed_at = ellmer::type_string(
+      "Common exact UTC timestamp or unknown.",
+      required = FALSE
+    ),
+    collection_note = ellmer::type_string(
+      "Stated date or other collection detail at its original precision.",
+      required = FALSE
+    )
+  )
 }
 
 measurement_form_tools <- function(id, guard, state, receipt) {
@@ -238,60 +303,20 @@ measurement_form_tools <- function(id, guard, state, receipt) {
       "The person must click Attach reviewed table; the tool neither attaches evidence nor fits models.",
       "Do not create another interpretation draft merely to import data."
     ),
-    arguments = list(
-      source_quote = ellmer::type_string(
-        "Exact user request or source message."
+    arguments = c(
+      list(
+        source_quote = ellmer::type_string(
+          "Exact user request or source message."
+        ),
+        reason = ellmer::type_string(
+          "Why these measurements belong to the inquiry."
+        ),
+        csv_text = ellmer::type_string(
+          "Exact CSV from the user's message.",
+          required = FALSE
+        )
       ),
-      reason = ellmer::type_string(
-        "Why these measurements belong to the inquiry."
-      ),
-      csv_text = ellmer::type_string(
-        "Exact CSV from the user's message.",
-        required = FALSE
-      ),
-      id_column = ellmer::type_string(required = FALSE),
-      outcome_column = ellmer::type_string(required = FALSE),
-      predictor_columns = ellmer::type_array(
-        ellmer::type_string(),
-        required = FALSE
-      ),
-      predictor_units = ellmer::type_array(
-        ellmer::type_string(),
-        required = FALSE
-      ),
-      source = ellmer::type_string(
-        "Stable source label, explicitly label fictional/synthetic data.",
-        required = FALSE
-      ),
-      protocol = ellmer::type_string(
-        "Stated collection/measurement protocol; do not invent missing details.",
-        required = FALSE
-      ),
-      units = ellmer::type_string(
-        "Outcome units stated by the user.",
-        required = FALSE
-      ),
-      author = ellmer::type_string(required = FALSE),
-      role = ellmer::type_enum(
-        c("exploration", "update", "assessment"),
-        required = FALSE
-      ),
-      exposure = ellmer::type_enum(
-        c("unknown", "unseen", "explored", "prior"),
-        required = FALSE
-      ),
-      batch_column = ellmer::type_string(required = FALSE),
-      specimen_column = ellmer::type_string(required = FALSE),
-      condition_column = ellmer::type_string(required = FALSE),
-      observed_at_column = ellmer::type_string(required = FALSE),
-      observed_at = ellmer::type_string(
-        "Common exact UTC timestamp or unknown.",
-        required = FALSE
-      ),
-      collection_note = ellmer::type_string(
-        "Stated date or other collection detail at its original precision.",
-        required = FALSE
-      )
+      measurement_mapping_types()
     ),
     name = "draft_measurements",
     annotations = inquiry_draft_annotations()

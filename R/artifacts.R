@@ -12,7 +12,8 @@ artifact_collections <- c(
 
 # `artifact` is what was staged: its kind, the file's path, size and hash, and
 # the execution that wrote it, if Suppose saw that. `attached_id` is the entry
-# that the file became. `edited` says that the person changed the content first.
+# that the file became. `edited` says that the person changed the content, or what
+# was said about it, first.
 record_artifact <- function(
   x,
   artifact,

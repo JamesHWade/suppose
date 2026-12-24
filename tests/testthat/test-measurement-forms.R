@@ -229,3 +229,176 @@ test_that("native history preserves table drafts and concurrent edits need revie
     }
   )
 })
+
+test_that("a table from the sandbox keeps its origin until another takes its place", {
+  skip_if_no_app()
+  skip_if_not_installed("ellmer")
+  x <- elicitation_record(claim("Hotter drying may help", "Ada"))
+  ran <- list(session_id = "console_1", execution_id = "cell-1")
+  workspace <- fixture_workspace(running_at = function(time) ran)
+  s <- offer_session(x, workspace)
+  s$offer(
+    workspace_file(workspace, cleaned_csv, "clean.csv"),
+    "observations",
+    table = cleaned_table()
+  )
+  s$session$finish(s$id, "Offered.")
+  offered <- s$published$drafts$import
+  import <- function(code) {
+    current <- shiny::reactiveVal(x)
+    shiny::testServer(
+      measurement_import_server,
+      args = list(
+        current = current,
+        guard = function() NULL,
+        draft = function() offered
+      ),
+      {
+        # What the browser shows once the draft has filled the form.
+        fill <- function(v) {
+          v$predictor_columns <- paste(v$predictor_columns, collapse = ", ")
+          v$predictor_units <- paste(v$predictor_units, collapse = ", ")
+          do.call(session$setInputs, v)
+          session$setInputs(use_draft = 1)
+        }
+        fill(offered$values)
+        {{ code }}
+      }
+    )
+  }
+  import({
+    expect_match(output$preview_card$html, "nothing simulated or filled in")
+    expect_match(
+      output$preview_card$html,
+      offered$artifact$sha256,
+      fixed = TRUE
+    )
+    # Saving what code ran is no reason to start over.
+    current(keep_analysis(
+      current(),
+      fixture_execution(
+        code = "clean()",
+        session_id = ran$session_id,
+        execution_id = ran$execution_id
+      )
+    ))
+    session$flushReact()
+    expect_match(output$preview_card$html, "clean()", fixed = TRUE)
+    # A name is not a change to the table.
+    session$setInputs(author = "Ada", preview = 1)
+    session$setInputs(attach = 1)
+    entry <- current()$artifacts[[1]]
+    expect_identical(entry$attached_id, current()$observations[[1]]$id)
+    expect_identical(entry$analysis_id, current()$analyses[[1]]$id)
+    expect_identical(entry$author, "Ada")
+    expect_false(entry$edited)
+  })
+  import({
+    session$setInputs(units = "hours", preview = 1)
+    session$setInputs(attach = 1)
+    expect_true(current()$artifacts[[1]]$edited)
+  })
+  import({
+    session$setInputs(
+      csv_text = sub("125", "124", offered$values$csv_text),
+      preview = 1
+    )
+    session$setInputs(attach = 1)
+    expect_true(current()$artifacts[[1]]$edited)
+    expect_equal(current()$observations[[1]]$data$rows[[6]]$outcome, 124)
+  })
+  import({
+    own <- withr::local_tempfile(lines = cleaned_csv, fileext = ".csv")
+    session$setInputs(csv_file = list(datapath = own))
+    session$setInputs(preview = 1)
+    expect_no_match(output$preview_card$html, "simulated")
+    session$setInputs(attach = 1)
+    expect_length(current()$observations, 1)
+    expect_null(current()$artifacts)
+  })
+})
+
+test_that("a table from the sandbox can still be attached after the record changed", {
+  skip_if_no_app()
+  skip_if_not_installed("ellmer")
+  x <- elicitation_record(claim("Hotter drying may help", "Ada"))
+  workspace <- fixture_workspace()
+  s <- offer_session(x, workspace)
+  s$offer(
+    workspace_file(workspace, cleaned_csv, "clean.csv"),
+    "observations",
+    table = cleaned_table()
+  )
+  s$session$finish(s$id, "Offered.")
+  offered <- s$published$drafts$import
+  import <- function(record, code) {
+    current <- shiny::reactiveVal(record)
+    shiny::testServer(
+      measurement_import_server,
+      args = list(current = current, guard = function() NULL),
+      {
+        form <- session$getReturned()
+        v <- offered$values
+        v$predictor_columns <- paste(v$predictor_columns, collapse = ", ")
+        v$predictor_units <- paste(v$predictor_units, collapse = ", ")
+        do.call(session$setInputs, v)
+        {{ code }}
+      }
+    )
+  }
+  after <- record_model_world(x, suppose_model_example())
+  import(x, {
+    form$restore(offered)
+    # Adding a model that chat offered with the table, say.
+    current(after)
+    session$setInputs(attach = 1)
+    expect_match(status(), "Preview again")
+    expect_length(current()$observations, 0)
+    session$setInputs(preview = 1)
+    expect_match(status(), "Check that it still belongs")
+    expect_length(current()$observations, 0)
+    session$setInputs(attach = 1)
+    expect_length(current()$observations, 1)
+    expect_false(current()$artifacts[[1]]$edited)
+  })
+  # Reopened later, when the folder is gone.
+  import(after, {
+    form$restore(offered)
+    session$flushReact()
+    expect_match(status(), "Check that it still belongs")
+    expect_match(output$preview_card$html, offered$artifact$sha256)
+    session$setInputs(attach = 1)
+    expect_length(current()$artifacts, 1)
+  })
+  # Chat can prepare a table from the person's message again.
+  pasted <- offered
+  pasted$id <- pasted$artifact <- NULL
+  pasted <- seal(pasted, "suppose_form_draft")
+  import(after, {
+    form$restore(pasted)
+    expect_match(status(), "Ask chat to prepare this table again")
+    expect_null(staged())
+  })
+  # A pasted table that is in the form already becomes the person's own.
+  import(x, {
+    form$restore(pasted)
+    current(after)
+    session$setInputs(preview = 1)
+    expect_match(status(), "Review the mapped measurements")
+    session$setInputs(attach = 1)
+    evidence <- current()$observations[[1]]
+    expect_length(evidence$data$rows, 6)
+    expect_null(evidence$table_import$form_draft)
+    expect_null(current()$artifacts)
+  })
+  # A draft that waits for the person is no choice once the record changed.
+  import(x, {
+    incoming(pasted)
+    session$flushReact()
+    expect_match(output$draft_notice$html, "Use chat import draft")
+    current(after)
+    session$setInputs(use_draft = 1)
+    expect_match(status(), "Ask chat to prepare this table again")
+    expect_null(output$draft_notice)
+  })
+})

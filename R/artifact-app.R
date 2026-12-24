@@ -41,8 +41,16 @@ artifact_server <- function(
         if (name %in% names(drafts())) name else artifact_first(drafts())
       ]]
     })
+    # What the person corrected about a table of predictors.
+    corrected <- shiny::reactive({
+      artifact_corrected(chosen(), function(field) {
+        input[[artifact_input(chosen(), field)]]
+      })
+    })
+    # Only predictors read the record here, so a snapshot is parsed once.
     content <- shiny::reactive({
-      parse_artifact(chosen()$values$text, chosen()$values$kind)
+      v <- chosen()$values
+      artifact_content(v$kind, v$text, current(), corrected(), author())
     })
     basis <- shiny::reactive(proposal_basis_id(current()))
     # What a person did last is old news in another conversation, and once chat
@@ -80,13 +88,7 @@ artifact_server <- function(
           )
         },
         shiny::uiOutput(ns("about")),
-        shiny::plotOutput(ns("plot"), height = "auto"),
-        # The plot's own text says as much to people who cannot see it.
-        shiny::tags$p(
-          class = "hint",
-          `aria-hidden` = "true",
-          shiny::textOutput(ns("caption"), inline = TRUE)
-        ),
+        shiny::uiOutput(ns("picture")),
         shiny::uiOutput(ns("findings")),
         shiny::uiOutput(ns("origin")),
         shiny::uiOutput(ns("decide"))
@@ -101,11 +103,32 @@ artifact_server <- function(
         switch(
           chosen()$values$kind,
           model_world = artifact_world_ui(content()),
-          projection = projection_about_ui(content())
+          projection = projection_about_ui(content()),
+          # Typing does not draw the fields again, and what someone typed is
+          # still there after a look at another file.
+          predictors = artifact_predictors_ui(
+            shiny::isolate(current()),
+            chosen(),
+            shiny::isolate(corrected()),
+            function(field) ns(artifact_input(chosen(), field))
+          )
+        )
+      )
+    })
+    output$picture <- shiny::renderUI({
+      shiny::req(chosen()$values$kind != "predictors")
+      shiny::tagList(
+        shiny::plotOutput(ns("plot"), height = "auto"),
+        # The plot's own text says as much to people who cannot see it.
+        shiny::tags$p(
+          class = "hint",
+          `aria-hidden` = "true",
+          shiny::textOutput(ns("caption"), inline = TRUE)
         )
       )
     })
     plotted <- shiny::reactive({
+      shiny::req(chosen()$values$kind != "predictors")
       artifact_plot(chosen()$values$kind, content())
     })
     output$plot <- shiny::renderPlot(
@@ -123,13 +146,7 @@ artifact_server <- function(
       )
     })
     output$origin <- shiny::renderUI({
-      d <- chosen()
-      shiny::tags$details(
-        shiny::tags$summary("Where this comes from"),
-        inquiry_field("Your words", d$source_quote),
-        inquiry_field("Why chat offers it", d$reason),
-        artifact_file_ui(current(), d$values, d$values)
-      )
+      artifact_origin_ui(current(), chosen(), chosen()$values)
     })
 
     # A click names the draft that was on screen, which can have changed since.
@@ -147,10 +164,10 @@ artifact_server <- function(
     }
     output$decide <- shiny::renderUI({
       stale <- !identical(chosen()$base_id, basis())
-      obstacle <- artifact_obstacle(
-        current(),
-        chosen()$values$kind,
-        content()
+      # A correction that does not work says so here, before anyone adds it.
+      obstacle <- tryCatch(
+        artifact_obstacle(current(), chosen()$values$kind, content()),
+        suppose_error = function(e) cli::ansi_strip(conditionMessage(e))
       )
       shiny::tagList(
         if (stale) {
@@ -192,7 +209,13 @@ artifact_server <- function(
     act("add", function(d) {
       guard()
       x <- current()
-      added <- add_artifact(x, d, content(), author())
+      added <- add_artifact(
+        x,
+        d,
+        content(),
+        author(),
+        edited = !identical(corrected(), d$values$table)
+      )
       # The other files were offered for the record that this one is now part of.
       rest <- forms()
       rest[[d$form]] <- NULL
@@ -259,7 +282,7 @@ artifact_server <- function(
 }
 
 # The record with a file's content, and with where it came from.
-add_artifact <- function(x, draft, content, author) {
+add_artifact <- function(x, draft, content, author, edited = FALSE) {
   check_seal(draft, "suppose_form_draft")
   if (!identical(draft$base_id, proposal_basis_id(x))) {
     abort_suppose(
@@ -275,7 +298,8 @@ add_artifact <- function(x, draft, content, author) {
   x <- switch(
     kind,
     model_world = record_model_world(x, content),
-    projection = record_projection(x, content)
+    projection = record_projection(x, content),
+    predictors = record_predictors(x, content)
   )
   record_artifact(
     x,
@@ -283,8 +307,32 @@ add_artifact <- function(x, draft, content, author) {
     content$id,
     draft$source_quote,
     draft$reason,
-    author
+    author,
+    edited = edited
   )
+}
+
+# Each version of a file has inputs of its own, so nothing typed for one counts
+# for another.
+artifact_input <- function(draft, field) {
+  paste(field, object_id(draft$values), sep = "_")
+}
+
+# What the draft says about its table, with what the person typed instead.
+artifact_corrected <- function(draft, typed) {
+  table <- draft$values$table
+  for (field in names(table)) {
+    value <- typed(field)
+    if (!is.null(value)) {
+      if (field == "predictor_units") {
+        value <- comma_words(value)
+      }
+      if (!identical(as.character(table[[field]]), value)) {
+        table[[field]] <- value
+      }
+    }
+  }
+  table
 }
 
 rebase_draft <- function(draft, x) {
@@ -356,6 +404,62 @@ artifact_world_ui <- function(w) {
   )
 }
 
+artifact_table_note <- function() {
+  shiny::tags$p(
+    class = "record-alert",
+    "Code prepared this table. Check that it holds what was measured, and nothing simulated or filled in."
+  )
+}
+
+# `input_id()` gives the input for a field that the person can correct.
+artifact_predictors_ui <- function(x, draft, table, input_id) {
+  measured <- stats::setNames(
+    vapply(x$observations, `[[`, character(1), "id"),
+    vapply(
+      x$observations,
+      function(a) {
+        sprintf(
+          "%s (%s rows)",
+          a$data$source,
+          format_count(length(a$data$rows))
+        )
+      },
+      character(1)
+    )
+  )
+  data <- measurement_table(draft$values$text)
+  shiny::tagList(
+    artifact_table_note(),
+    shiny::selectInput(
+      input_id("measurements_id"),
+      "Measurements that these describe",
+      measured,
+      selected = table$measurements_id,
+      selectize = FALSE,
+      width = "100%"
+    ),
+    shiny::textInput(
+      input_id("predictor_units"),
+      paste(
+        "Units of",
+        paste(setdiff(names(data), "observation_id"), collapse = ", ")
+      ),
+      paste(table$predictor_units, collapse = ", "),
+      width = "100%"
+    ),
+    shiny::textInput(
+      input_id("source"),
+      "Where these numbers come from",
+      table$source,
+      width = "100%"
+    ),
+    predictor_rows_ui(
+      lapply(seq_len(nrow(data)), function(i) as.list(data[i, ])),
+      names(data)
+    )
+  )
+}
+
 artifact_limitations_ui <- function(content) {
   shiny::tags$details(
     shiny::tags$summary("Limitations"),
@@ -384,6 +488,15 @@ artifact_plot <- function(kind, content) {
     height = 360,
     caption = paste(c(plot$labels$subtitle, about), collapse = ". "),
     alt = about
+  )
+}
+
+artifact_origin_ui <- function(x, draft, artifact) {
+  shiny::tags$details(
+    shiny::tags$summary("Where this comes from"),
+    inquiry_field("Your words", draft$source_quote),
+    inquiry_field("Why chat offers it", draft$reason),
+    artifact_file_ui(x, artifact, artifact)
   )
 }
 
@@ -436,21 +549,26 @@ artifact_kept_ui <- function(x, a, open_id) {
     inquiry_field("Added by", paste(a$author, "on", a$created_at)),
     inquiry_field("Your words", a$source_quote),
     inquiry_field("Why", a$reason),
+    if (a$edited) {
+      shiny::tags$p(class = "hint", "Changed by hand before it was added.")
+    },
     artifact_file_ui(x, a$file, a),
-    # The ID is a digest that the seal has checked.
-    shiny::tags$button(
-      type = "button",
-      class = "btn btn-default",
-      onclick = sprintf(
-        "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
-        open_id,
-        a$attached_id
-      ),
-      switch(
-        a$kind,
-        model_world = "Explore this model",
-        projection = "Open this comparison"
+    if (a$kind %in% c("model_world", "projection")) {
+      # The ID is a digest that the seal has checked.
+      shiny::tags$button(
+        type = "button",
+        class = "btn btn-default",
+        onclick = sprintf(
+          "Shiny.setInputValue('%s', '%s', {priority: 'event'})",
+          open_id,
+          a$attached_id
+        ),
+        switch(
+          a$kind,
+          model_world = "Explore this model",
+          projection = "Open this comparison"
+        )
       )
-    )
+    }
   )
 }

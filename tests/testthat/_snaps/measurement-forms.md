@@ -36,7 +36,7 @@
     Code
       measurement_form_preview(f$record, v)
     Condition
-      Error in `numeric_column()`:
+      Error in `table_numbers()`:
       ! Column "life" contains nonnumeric or infinite measurements.
 
 ---
