@@ -511,3 +511,21 @@ test_that("printed updates and records explain what changed", {
     adoption_record()
   })
 })
+
+test_that("printed results count one cohort as one, and large counts in full", {
+  prior <- adoption_prior()
+  one <- cohort_import(cohort_rows(2e4, 1e5))
+  printed <- function(x) paste(cli::cli_fmt(print(x)), collapse = " ")
+  expect_match(printed(one), "1 cohort from")
+  expect_match(printed(one), "20,000 of 100,000")
+  expect_match(
+    printed(cohort_import(unit_rows(c(1, 0)))),
+    "2 people or accounts from"
+  )
+  expect_match(
+    printed(update_rate(prior, one, independent = TRUE)),
+    "20,000 of 100,000 moved"
+  )
+  x <- record_cohorts(elicitation_record(prior$claim), one, "Spring")
+  expect_match(printed(x), "Revision 1: 1 cohort from")
+})

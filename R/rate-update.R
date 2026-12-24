@@ -117,7 +117,7 @@ update_rate <- function(
     n <- sum(mine$trials)
     if (n > rate_max_cohort) {
       abort_suppose(
-        "An update can use at most {rate_max_cohort} trials for one offer.",
+        "An update can use at most {format_count(rate_max_cohort)} trials for one offer.",
         "unsupported"
       )
     }
@@ -170,7 +170,7 @@ update_rate <- function(
             if (missing == 1) {
               "1 outcome is"
             } else {
-              sprintf("%.0f outcomes are", missing)
+              paste(format_count(missing), "outcomes are")
             }
           )
         },
@@ -612,7 +612,7 @@ print.suppose_rate_update <- function(x, ...) {
     before <- offer$prior_rate
     after <- offer$rate
     cli::cli_text(
-      "{offer$offer}: {offer$events} of {offer$trials} moved the rate from {format_rate(before$median)} to {format_rate(after$median)}, central 90% interval {format_rate(after$lower)} to {format_rate(after$upper)}. The chance it is at least {format_rate(x$threshold)} went from {format_chance(before$probability_at_least)} to {format_chance(after$probability_at_least)}."
+      "{offer$offer}: {format_count(offer$events)} of {format_count(offer$trials)} moved the rate from {format_rate(before$median)} to {format_rate(after$median)}, central 90% interval {format_rate(after$lower)} to {format_rate(after$upper)}. The chance it is at least {format_rate(x$threshold)} went from {format_chance(before$probability_at_least)} to {format_chance(after$probability_at_least)}."
     )
     if (offer$prior_predictive_conflict$status == "prior_data_conflict") {
       cli::cli_text(

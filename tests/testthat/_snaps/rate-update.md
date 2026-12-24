@@ -33,10 +33,10 @@
       Revision 1 (draft): Initial claim
       
       -- Attached cohort results 
-      Revision 1: 4 rows from Customer interviews; 1 not known yet; interview or
-      survey, use exploration, exposure prior.
-      Revision 1: 2 rows from Orders export; 0 not known yet; behavioral observation,
-      use update, exposure unseen.
+      Revision 1: 4 people or accounts from Customer interviews; 1 not known yet;
+      interview or survey, use exploration, exposure prior.
+      Revision 1: 2 cohorts from Orders export; 0 not known yet; behavioral
+      observation, use update, exposure unseen.
       
       -- Results about a rate 
       Revision 1 (belief): What we expect

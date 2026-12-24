@@ -390,13 +390,23 @@ print.suppose_cohorts <- function(x, ...) {
   said <- x$evidence_kind == "interview_or_survey"
   cli::cli_h2("Cohort results")
   cli::cli_text(
-    "{length(x$rows[[1]])} {if (x$layout == 'cohort') 'cohorts' else 'people or accounts'} from {x$source}. {if (said) 'What people said, not what they did.' else 'What people did.'}"
+    "{cohort_row_count(x)} from {x$source}. {if (said) 'What people said, not what they did.' else 'What people did.'}"
   )
   for (total in x$totals) {
     cli::cli_text(
-      "{total$offer}: {total$events} of {total$trials}{if (total$missing > 0) paste0('; ', total$missing, ' not known yet') else ''}."
+      "{total$offer}: {format_count(total$events)} of {format_count(total$trials)}{if (total$missing > 0) paste0('; ', format_count(total$missing), ' not known yet') else ''}."
     )
   }
   cli::cli_text("Use: {x$role}. Prior exposure: {x$exposure}.")
   invisible(x)
+}
+
+cohort_row_count <- function(x) {
+  n <- length(x$rows[[1]])
+  name <- if (x$layout == "cohort") {
+    c("cohort", "cohorts")
+  } else {
+    c("person or account", "people or accounts")
+  }
+  paste(format_count(n), name[[if (n == 1L) 1L else 2L]])
 }

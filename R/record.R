@@ -530,7 +530,7 @@ print.suppose_record <- function(x, ...) {
     for (a in x$cohorts) {
       d <- a$data
       cli::cli_text(
-        "Revision {a$revision}: {length(d$rows[[1]])} rows from {d$source}; {length(d$missing_ids)} not known yet; {gsub('_', ' ', d$evidence_kind)}, use {d$role}, exposure {d$exposure}."
+        "Revision {a$revision}: {cohort_row_count(d)} from {d$source}; {format_count(length(d$missing_ids))} not known yet; {gsub('_', ' ', d$evidence_kind)}, use {d$role}, exposure {d$exposure}."
       )
     }
   }
