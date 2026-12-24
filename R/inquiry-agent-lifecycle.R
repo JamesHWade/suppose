@@ -61,6 +61,12 @@ inquiry_agent_lifecycle <- function(
       runtime_activity(inquiry_run_activity(agent$client))
     }
   }
+  use_record <- function(client) {
+    if (!is.null(client) && is.function(client$inquiry_use_record)) {
+      client$inquiry_use_record(function() shiny::isolate(current()))
+    }
+  }
+  use_record(agent$client)
   switch_agent <- function(new_agent, preserve_session = TRUE) {
     busy()
     if (!inherits(new_agent, "Agent")) {
@@ -89,6 +95,7 @@ inquiry_agent_lifecycle <- function(
     if (!is.null(agent$client) && is.function(agent$client$inquiry_close)) {
       agent$client$inquiry_close()
     }
+    use_record(new_agent)
     agent$client <- new_agent
     assistant$set_model(agent$client$get_model(), "deputy")
     if (is.null(agent$chat)) {

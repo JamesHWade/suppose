@@ -56,6 +56,11 @@ conversation closes. It has no network access.
 to your model provider. Suppose blocks the usual places for keys, such as
 \verb{~/.Renviron} and \verb{~/.ssh}, and passes on none of your environment
 variables except ordinary system ones. Other private files stay readable.
+\item In the workbench, code can read the data attached to the record. Suppose
+writes read-only copies to a folder under \code{.suppose/console} in the working
+folder, brings them up to date before each cell, and removes them when the
+conversation closes. Nothing reads them back, so they cannot change the
+record.
 \item If code needs a package that is missing, Console can download and install
 it into its own cache. That is a separate step with its own sandbox.
 \item Console keeps a recording of all code and output, by default under

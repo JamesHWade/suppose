@@ -1,0 +1,217 @@
+# Console code reads the data attached to a record from copies in the working
+# folder. The copies go one way: nothing reads them back, so a changed copy
+# cannot change the record.
+
+# The part of a record that is copied. Earlier analyses hold plots, are long,
+# and change with every cell.
+console_copied <- function(x) {
+  x$analyses <- NULL
+  x
+}
+
+# Every file to write, by name: one table for each attachment, and a summary
+# that says what each table is.
+console_record_files <- function(x) {
+  tables <- c(
+    console_tables(x$observations, "observations", function(a) {
+      list(
+        rows = rows_table(a$data$rows),
+        about = a$data[c(
+          "source",
+          "protocol",
+          "units",
+          "target_units",
+          "role",
+          "exposure"
+        )]
+      )
+    }),
+    console_tables(x$predictors, "predictors", function(d) {
+      list(
+        rows = rows_table(d$rows),
+        about = d[c("evidence_id", "source", "units")]
+      )
+    }),
+    console_tables(x$cohorts, "cohorts", function(a) {
+      list(
+        rows = as.data.frame(a$data$rows),
+        about = a$data[c(
+          "source",
+          "protocol",
+          "evidence_kind",
+          "layout",
+          "role",
+          "exposure"
+        )]
+      )
+    })
+  )
+  summary <- record_summary(console_copied(x))
+  # Their rows are in the tables, and analyses are not copied.
+  summary[c("observations", "predictor_datasets", "cohorts", "analyses")] <-
+    NULL
+  summary <- c(list(tables = unname(lapply(tables, `[[`, "about"))), summary)
+  c(
+    lapply(tables, `[[`, "rows"),
+    list(
+      "record-summary.json" = as.character(jsonlite::toJSON(
+        plain(summary),
+        auto_unbox = TRUE,
+        null = "null",
+        na = "null",
+        digits = NA,
+        pretty = TRUE
+      ))
+    )
+  )
+}
+
+console_tables <- function(attachments, name, describe) {
+  tables <- lapply(seq_along(attachments), function(i) {
+    attachment <- attachments[[i]]
+    table <- describe(attachment)
+    table$about <- c(
+      list(
+        file = sprintf("%s-%d.csv", name, i),
+        contains = name,
+        id = attachment$id,
+        rows = nrow(table$rows)
+      ),
+      table$about
+    )
+    table
+  })
+  names(tables) <- vapply(tables, function(t) t$about$file, character(1))
+  tables
+}
+
+# Rows kept as lists, where a missing value is NULL.
+rows_table <- function(rows) {
+  fields <- unique(unlist(lapply(rows, names)))
+  columns <- lapply(stats::setNames(fields, fields), function(field) {
+    unlist(lapply(rows, function(row) row[[field]] %||% NA))
+  })
+  as.data.frame(columns, check.names = FALSE)
+}
+
+# One conversation's copies, in a folder of their own: two conversations can
+# share a working folder. `update()` runs before each cell, so a cell sees the
+# record as it is, and no file changes while a cell runs.
+console_record_copy <- function(working_dir) {
+  parent <- file.path(".suppose", "console")
+  folder <- file.path(parent, basename(tempfile("inquiry-")))
+  root <- file.path(working_dir, folder)
+  state <- new.env(parent = emptyenv())
+  state$record <- NULL
+  state$files <- NULL
+  state$added <- character()
+
+  stamp <- function(paths) unname(as.list(file.info(paths)[c("size", "mtime")]))
+  write_files <- function(files) {
+    if (!dir.exists(root)) {
+      folders <- file.path(working_dir, c(".suppose", parent))
+      state$added <- folders[!dir.exists(folders)]
+      dir.create(root, recursive = TRUE, mode = "0700")
+      # A project under version control should not pick up copies of its data.
+      ignore <- file.path(working_dir, parent, ".gitignore")
+      if (!file.exists(ignore)) {
+        writeLines("*", ignore)
+      }
+    }
+    paths <- file.path(root, names(files))
+    unlink(setdiff(
+      list.files(root, full.names = TRUE, all.files = TRUE, no.. = TRUE),
+      paths
+    ))
+    for (i in seq_along(files)) {
+      write_read_only(files[[i]], paths[[i]])
+    }
+    state$files <- list(paths = paths, stamp = stamp(paths))
+  }
+  remove <- function() {
+    if (length(state$files)) {
+      Sys.chmod(state$files$paths, "0600")
+      unlink(root, recursive = TRUE)
+      state$files <- state$record <- NULL
+      shared <- file.path(working_dir, parent)
+      if (
+        identical(
+          list.files(shared, all.files = TRUE, no.. = TRUE),
+          ".gitignore"
+        )
+      ) {
+        unlink(file.path(shared, ".gitignore"))
+      }
+      # Only folders made here, and only once nothing is left in them.
+      suppressWarnings(file.remove(rev(state$added)))
+    }
+    invisible(NULL)
+  }
+  # Copies of data should not outlive R when it quits with a conversation open.
+  reg.finalizer(state, function(e) remove(), onexit = TRUE)
+
+  list(
+    folder = folder,
+    update = function(record) {
+      current <- !is.null(state$files) &&
+        identical(console_copied(record), state$record) &&
+        identical(stamp(state$files$paths), state$files$stamp)
+      if (!is.null(record) && !current) {
+        files <- console_record_files(record)
+        tryCatch(
+          withCallingHandlers(
+            write_files(files),
+            warning = function(w) stop(conditionMessage(w), call. = FALSE)
+          ),
+          error = function(e) {
+            reason <- cli::ansi_strip(conditionMessage(e))
+            abort_suppose(
+              c(
+                "Console code reads copies of the record's data, and they could not be written to {.path {root}}.",
+                x = "{reason}",
+                i = "Choose a working folder that you can write to."
+              ),
+              "console"
+            )
+          }
+        )
+        state$record <- console_copied(record)
+      }
+      invisible(NULL)
+    },
+    remove = remove
+  )
+}
+
+# A table or text, replaced whole so a reader sees the old file or the new one.
+write_read_only <- function(content, path) {
+  temporary <- tempfile(".suppose-", tmpdir = dirname(path))
+  on.exit(unlink(temporary), add = TRUE)
+  if (is.data.frame(content)) {
+    utils::write.csv(
+      content,
+      temporary,
+      row.names = FALSE,
+      na = "",
+      fileEncoding = "UTF-8"
+    )
+  } else {
+    writeLines(enc2utf8(content), temporary, useBytes = TRUE)
+  }
+  Sys.chmod(temporary, "0400")
+  if (file.exists(path)) {
+    Sys.chmod(path, "0600")
+  }
+  file.rename(temporary, path)
+}
+
+console_record_text <- function(folder) {
+  paste0(
+    "\n\nThe data attached to this inquiry's record is in the folder `",
+    folder,
+    "`, under the working directory. `record-summary.json` lists the tables, ",
+    "with their units and sources, and describes the rest of the record. The ",
+    "files are read-only copies, brought up to date before each cell. Results ",
+    "enter the record only when the person reviews them."
+  )
+}

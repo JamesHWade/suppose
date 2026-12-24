@@ -168,6 +168,13 @@ for every session:
 suppose_app(agent_factory = function() suppose_agent(bundles = "console"))
 ```
 
+Once your record has data, you can ask questions about it straight away, such as
+"plot strength against temperature, by batch". Suppose gives the code read-only
+copies of the attached measurements, predictors and cohort results, and brings them
+up to date before each cell. The copies are in `.suppose/console` in the working
+folder until the conversation closes. Results reach the record only when you review
+them.
+
 Code can read your files but cannot change them, and it has no network access.
 What it prints goes to your model provider, like the rest of the conversation.
 Suppose blocks the usual places for keys, such as `~/.Renviron` and `~/.ssh`, but

@@ -103,7 +103,10 @@ local_fake_console <- function(console, env = parent.frame()) {
   )
 }
 
-fixture_console_agent <- function(base_url = "http://127.0.0.1:3893/v1", ...) {
+fixture_console_agent <- function(
+  base_url = "http://127.0.0.1:3893/v1",
+  folder = tempdir()
+) {
   suppose_agent(
     ellmer::chat_openai_compatible(
       base_url = base_url,
@@ -112,7 +115,6 @@ fixture_console_agent <- function(base_url = "http://127.0.0.1:3893/v1", ...) {
       echo = "none"
     ),
     bundles = "console",
-    working_dir = tempdir(),
-    ...
+    working_dir = folder
   )
 }
