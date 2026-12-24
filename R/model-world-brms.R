@@ -310,6 +310,15 @@ brms_group_term_vars <- function(rows) {
   ))
 }
 
+# What is left of `|`: `y` in `y | cens(status) ~ x`.
+brms_response <- function(formula) {
+  response <- formula[[2]]
+  while (is.call(response) && identical(response[[1]], quote(`|`))) {
+    response <- response[[2]]
+  }
+  response
+}
+
 brms_introspect_model <- function(model, call = rlang::caller_env()) {
   if (!inherits(model, "brmsfit")) {
     abort_suppose("{.arg model} must be a fitted {.cls brmsfit}.", call = call)
@@ -388,10 +397,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
       call = call
     )
   }
-  response <- form$formula[[2]]
-  while (is.call(response) && identical(response[[1]], quote(`|`))) {
-    response <- response[[2]]
-  }
+  response <- brms_response(form$formula)
   if (!is.symbol(response)) {
     abort_suppose(
       c(

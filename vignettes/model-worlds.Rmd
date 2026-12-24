@@ -243,9 +243,12 @@ stay inside the stated bounds.
 
 `compare_submodels()` asks how much a checked model loses when it uses fewer
 predictors. It needs the live fit, its snapshot, and
-[projpred](https://mc-stan.org/projpred/) 3.1 or later. You choose what is left
-out when the submodels are scored. Here each synthetic site is left out in turn,
-because the aim is to predict for a new one:
+[projpred](https://mc-stan.org/projpred/) 3.1 or later. Every outcome family
+described above works, and so do censored outcomes. Models with `trunc()`,
+correlation terms such as `ar()`, nonlinear formulas, or a formula for a second
+parameter do not. You choose what is left out when the submodels are scored. Here
+each synthetic site is left out in turn, because the aim is to predict for a new
+one:
 
 ```{r submodels, eval=FALSE}
 set.seed(12)

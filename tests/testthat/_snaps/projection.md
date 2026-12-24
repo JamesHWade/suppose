@@ -91,7 +91,8 @@
       compare_submodels(fit, world, "kfold", group = "site")
     Condition
       Error in `compare_submodels()`:
-      ! "site" has levels found in only one fold: "a", "b", "c", and "d". Their effects cannot be learned when that fold is left out.
+      ! "site" has levels found in only one fold: "a", "b", "c", and "d".
+      x Their effects cannot be learned when that fold is left out.
       i Choose folds that share every level, or model "site" as a group-level term.
 
 # splitting a known group needs a reason
@@ -160,6 +161,60 @@
       Error in `check_seal()`:
       ! Expected a valid <suppose_model_world> record.
 
+# every family says how it was projected, and is scored on the outcome
+
+    Code
+      limits
+    Output
+      $gaussian
+      character(0)
+      
+      $lognormal
+      [1] "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
+      
+      $student
+      [1] "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
+      [2] "Submodels keep the reference model's nu instead of finding their own."                                                                                     
+      
+      $gamma
+      [1] "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
+      [2] "Submodels keep the reference model's shape instead of finding their own."                                                                                  
+      
+      $beta
+      [1] "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
+      [2] "Submodels keep the reference model's phi instead of finding their own."                                                                                    
+      
+      $poisson
+      character(0)
+      
+      $negbinomial
+      [1] "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
+      [2] "Submodels keep the reference model's shape instead of finding their own."                                                                                  
+      
+      $bernoulli
+      character(0)
+      
+      $binomial
+      [1] "One observation is one row with all of its trials, so a whole row is left out at a time."
+      
+      $cumulative
+      [1] "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
+      [2] "Submodels keep the reference model's category thresholds instead of finding their own."                                                                    
+      
+      $categorical
+      [1] "A term enters a submodel for every outcome category at once."
+      
+
+# an outcome category must be known to every fold
+
+    Code
+      compare_submodels(fit, family_world(fit), "kfold", folds = rep(1:2, 20))
+    Condition
+      Error in `compare_submodels()`:
+      ! "grade" has levels found in only one fold: "high", "low", and "mid".
+      x A model fitted without that fold would not know they can happen.
+      i Choose folds that share every level.
+
 # models projpred cannot reduce are refused by name
 
     Code
@@ -168,12 +223,13 @@
           e) cat(conditionMessage(e), "\n\n"))
       }
     Output
-      Submodels of a "bernoulli" model cannot be compared yet.
-      i Supported families: "gaussian", "poisson", "negbinomial", "gamma", "beta", and "student". 
+      Submodels of a censored "binomial" model cannot be compared. 
+      
+      projpred cannot project a model with `trunc()`. 
+      
+      projpred cannot project a "categorical" model with `offset()`. 
       
       Submodels of a "gaussian" model need the "identity" link, not "log". 
-      
-      Submodels of a model with `cens()` cannot be compared yet. 
       
       projpred cannot project a model with correlation terms such as `ar()`.
       i If a model without them passes your checks, use it as the reference, with `validation_scheme = "kfold"` and `time`. 

@@ -273,73 +273,191 @@ test_that("only the fit a snapshot describes can be compared under it", {
   expect_no_error(compare_submodels(fit, older, "loo"))
 })
 
-test_that("a family projected through its linear predictor keeps its likelihood", {
-  skip_if_not_installed("brms")
+# Every family, with draws that differ in each parameter.
+family_cases <- function() {
+  b <- list(b_Intercept = 0.2, b_heat = (1:100) / 500, Intercept = 0)
+  steps <- list(
+    `b_Intercept[1]` = -1,
+    `b_Intercept[2]` = 1,
+    b_heat = (1:100) / 200
+  )
+  shape <- list(shape = 2:101)
+  sigma <- list(sigma = 1 + (1:100) / 100)
+  latent <- "latent_response_scale"
+  list(
+    gaussian = list("yield", stats::gaussian(), c(b, sigma), "traditional"),
+    lognormal = list("size", brms::lognormal(), c(b, sigma), latent),
+    student = list("yield", brms::student(), c(b, sigma, nu = 5), latent),
+    gamma = list("size", stats::Gamma("log"), c(b, shape), latent),
+    beta = list("share", brms::Beta(), c(b, list(phi = 2:101)), latent),
+    poisson = list("count", stats::poisson(), b, "traditional"),
+    negbinomial = list("count", brms::negbinomial(), c(b, shape), latent),
+    bernoulli = list("sold", brms::bernoulli(), b, "traditional"),
+    binomial = list("count", stats::binomial(), b, "traditional"),
+    cumulative = list("grade", brms::cumulative(), steps, latent),
+    categorical = list(
+      "kind",
+      brms::categorical(),
+      list(
+        b_mulow_Intercept = 0.3,
+        b_mumid_Intercept = -0.2,
+        b_mulow_heat = 0.5,
+        b_mumid_heat = (1:100) / 100,
+        Intercept_mulow = 0,
+        Intercept_mumid = 0
+      ),
+      "augmented_data"
+    )
+  )
+}
+
+family_data <- function() {
   d <- yield_data()
   d$count <- rep(c(0, 1, 3, 7), 10)
   d$share <- stats::plogis(d$yield / 3)
   d$size <- exp(d$yield / 3)
-  cases <- list(
-    list(count ~ heat, "negbinomial", brms::negbinomial(), list(shape = 2:101)),
-    list(size ~ heat, "Gamma", stats::Gamma("log"), list(shape = 2:101)),
-    list(share ~ heat, "Beta", brms::Beta(), list(phi = 2:101)),
-    list(
-      yield ~ heat,
-      "student",
-      brms::student(),
-      list(sigma = 1 + (1:100) / 100, nu = 3:102)
-    )
-  )
-  mixed <- withr::with_seed(2, sample.int(100))
-  for (case in cases) {
-    b <- data.frame(b_Intercept = 0.2, b_heat = (1:100) / 500, Intercept = 0)
-    fit <- brms_fit_with_draws(
-      case[[1]],
-      d,
-      cbind(b, as.data.frame(case[[4]]))[mixed, ],
-      family = case[[3]]
-    )
-    world <- inspect_defaults(
-      fit,
-      data.frame(heat = c(-1, 1)),
-      "heat",
-      c(heat = "units"),
-      threshold = 0.5
-    )
-    asked <- mock_projpred("heat", c(-5, 0), c(1, 0), 1, matrix(1))
-    p <- compare_submodels(fit, world, "loo")
-    expect_identical(p$projection_mode, "latent_response_scale")
-    expect_identical(p$evaluation_scale, "response")
-    expect_match(p$limitations, "scale of the linear predictor", all = FALSE)
-    expect_true(asked$refmodel$latent)
+  d$sold <- rep(0:1, 20)
+  d$trials <- 8
+  d$kind <- factor(rep(c("low", "mid", "high", "mid"), 10))
+  d$grade <- factor(d$kind, c("low", "mid", "high"), ordered = TRUE)
+  d
+}
 
-    # Averaged over no clusters, it is the likelihood brms uses.
-    ours <- asked$refmodel$latent_ll_oscale(
-      brms::posterior_epred(fit),
-      dis = asked$refmodel$dis,
-      y_oscale = fit$data[[1]],
-      cl_ref = 1:100
-    )
-    expect_equal(ours, unname(brms::log_lik(fit)), ignore_attr = TRUE)
-    expect_equal(
-      asked$refmodel$ref_predfun(fit),
-      t(brms::posterior_linpred(fit)),
-      ignore_attr = TRUE
-    )
+family_fit <- function(case, data = family_data(), left = case[[1]]) {
+  if (identical(case[[2]]$family, "binomial")) {
+    left <- paste(left, "| trials(trials)")
   }
+  # Shuffled, so that the draws look like a chain and not like a trend.
+  mixed <- withr::with_seed(2, sample.int(100))
+  brms_fit_with_draws(
+    stats::as.formula(paste(left, "~ heat")),
+    data,
+    as.data.frame(case[[3]], optional = TRUE)[mixed, ],
+    family = case[[2]]
+  )
+}
+
+test_that("every family says how it was projected, and is scored on the outcome", {
+  skip_if_not_installed("brms")
+  cases <- family_cases()
+  expect_setequal(names(cases), names(projection_families()))
+  expect_setequal(names(cases), names(brms_supported_families()))
+  limits <- list()
+  for (name in names(cases)) {
+    fit <- family_fit(cases[[name]])
+    asked <- mock_projpred("heat", c(-5, 0), c(1, 0), 1, matrix(1))
+    p <- compare_submodels(fit, family_world(fit), "loo")
+    mode <- cases[[name]][[4]]
+    expect_identical(p$projection_mode, mode, label = name)
+    expect_identical(p$evaluation_scale, "response")
+    # Suppose supplies a likelihood exactly where projpred has none.
+    supplied <- mode == "latent_response_scale" && name != "cumulative"
+    expect_identical(
+      asked$refmodel$built_by,
+      if (supplied) "suppose" else "projpred",
+      label = name
+    )
+    expect_identical(
+      isTRUE(asked$refmodel$latent),
+      mode == "latent_response_scale",
+      label = name
+    )
+    limits[[name]] <- p$limitations[-(1:2)]
+  }
+  expect_snapshot(limits)
+})
+
+test_that("the likelihood given to projpred is the one brms uses", {
+  skip_if_not_installed("brms")
+  d <- family_data()
+  sides <- c("none", "right", "left", "interval")
+  d$side <- rep(sides, each = 2, length.out = 40)
+  for (name in names(Filter(\(f) !is.null(f$latent), projection_families()))) {
+    case <- family_cases()[[name]]
+    y <- d[[case[[1]]]]
+    d$upto <- if (name == "beta") (1 + y) / 2 else y + 2
+    fits <- list(
+      plain = family_fit(case, d),
+      censored = family_fit(case, d, paste(case[[1]], "| cens(side, upto)"))
+    )
+    for (kind in names(fits)) {
+      if (kind == "plain" && case[[4]] == "traditional") {
+        next
+      }
+      fit <- fits[[kind]]
+      asked <- mock_projpred("heat", c(-5, 0), c(1, 0), 1, matrix(1))
+      p <- compare_submodels(fit, family_world(fit), "loo")
+      expect_identical(p$projection_mode, "latent_response_scale")
+      expect_equal(
+        any(grepl("^A censored observation", p$limitations)),
+        kind == "censored"
+      )
+      ref <- asked$refmodel
+      expect_identical(all.vars(ref$formula), c(case[[1]], "heat"))
+      linear <- brms::posterior_linpred(fit)
+      ours <- ref$latent_ll_oscale(
+        ref$family$linkinv(linear),
+        dis = ref$dis,
+        y_oscale = fit$data[[case[[1]]]],
+        cens = if (kind == "censored") {
+          model.matrix(attr(ref$latent_ll_oscale, "cens_var"), ref$data)[, -1]
+        },
+        # Averaged over no clusters.
+        cl_ref = 1:100
+      )
+      label <- paste(name, kind)
+      expect_true(all(is.finite(ours)), label = label)
+      expect_equal(ours, brms::log_lik(fit), ignore_attr = TRUE, label = label)
+      expect_equal(ref$ref_predfun(fit), t(linear), ignore_attr = TRUE)
+    }
+  }
+})
+
+test_that("the chance of an interval survives rounding in either tail", {
+  normal <- function(q, ...) stats::pnorm(q, ...)
+  middle <- log(diff(stats::pnorm(c(-0.5, 1))))
+  expect_equal(log_interval(normal, -0.5, 1), middle)
+  # 30 standard deviations out, both ends are 0 or 1 as plain numbers.
+  far <- log_interval(normal, -31, -30)
+  expect_equal(far, stats::pnorm(-30, log.p = TRUE), tolerance = 1e-10)
+  expect_equal(log_interval(normal, 30, 31), far)
+})
+
+test_that("an outcome category must be known to every fold", {
+  skip_if_not_installed("brms")
+  d <- family_data()
+  d$grade[d$grade == "high"][-1] <- "low"
+  fit <- family_fit(family_cases()$cumulative, d)
+  asked <- mock_projpred("heat", c(-5, 0), c(1, 0), 1, matrix(1))
+  expect_snapshot(
+    error = TRUE,
+    compare_submodels(fit, family_world(fit), "kfold", folds = rep(1:2, 20))
+  )
+  expect_null(asked$folds)
 })
 
 test_that("models projpred cannot reduce are refused by name", {
   skip_if_not_installed("brms")
   d <- yield_data()
   d$sold <- rep(0:1, 20)
-  d$shut <- rep(c("none", "right"), 20)
   world <- yield_world(yield_fit())
   asked <- mock_projpred()
+  d$tries <- 8
+  d$kind <- factor(d$site)
+  d$shut <- rep(c("none", "right"), 20)
   models <- list(
-    make_mock_brmsfit(sold ~ heat, d, brms::bernoulli()),
+    make_mock_brmsfit(
+      sold | trials(tries) + cens(shut) ~ heat,
+      d,
+      stats::binomial()
+    ),
+    make_mock_brmsfit(yield | trunc(lb = -9) ~ heat, d),
+    make_mock_brmsfit(
+      kind ~ heat + offset(flow),
+      d,
+      brms::categorical()
+    ),
     make_mock_brmsfit(yield ~ heat, d, stats::gaussian("log")),
-    make_mock_brmsfit(yield | cens(shut) ~ heat, d),
     make_mock_brmsfit(yield ~ heat + ar(day, site), d),
     make_mock_brmsfit(
       brms::bf(yield ~ a * heat, a ~ 1, nl = TRUE),

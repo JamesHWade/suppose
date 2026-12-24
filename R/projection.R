@@ -39,9 +39,19 @@
 #' Time blocks are predicted from earlier and later data alike, so they do not
 #' test a forecast.
 #' @section Families:
-#' `gaussian` (identity link) and `poisson` (log) are projected directly.
-#' `negbinomial`, `Gamma` (log), `Beta` (logit) and `student` (identity) are
-#' projected through their linear predictor. `projection_mode` records which.
+#' `projection_mode` records how the model was projected:
+#'
+#' * `"traditional"`: directly, for `gaussian`, `poisson`, `bernoulli` and
+#'   `binomial`.
+#' * `"latent_response_scale"`: through the linear predictor, for `lognormal`,
+#'   `student`, `Gamma`, `Beta`, `negbinomial` and `cumulative`, and for any
+#'   outcome with `cens()`.
+#' * `"augmented_data"`: one term for all outcome categories, for `categorical`.
+#'
+#' Links are the usual ones: identity, log for counts and `Gamma`, and logit for
+#' `Beta` and `categorical`. `bernoulli`, `binomial` and `cumulative` also allow
+#' probit and cloglog.
+#'
 #' Scores are always log predictive densities of the observed outcomes, as
 #' `evaluation_scale` records.
 #' @param model A `brmsfit`, sampled with MCMC, that you have already checked.
@@ -136,6 +146,9 @@ compare_submodels <- function(
     seed = seed
   )
   check_fold_levels(plan$folds, model$data[used$population])
+  if (info$family_spec$outcome_type %in% c("ordinal", "categorical")) {
+    check_fold_levels(plan$folds, model$data[info$response], outcome = TRUE)
+  }
   split <- split_groups(plan$folds, model$data, info$groups)
   check_known_groups(split, plan, known_groups_reason)
 
@@ -150,7 +163,6 @@ compare_submodels <- function(
   }
   # brms also warns about these; `concerns` says it once and keeps it.
   diagnostics <- suppressWarnings(brms_extract_diagnostics(model))
-  latent <- !identical(spec$mode, "traditional")
   out <- seal(
     list(
       reference = list(
@@ -202,9 +214,7 @@ compare_submodels <- function(
       limitations = c(
         "Submodels imitate the reference model and are judged against it, so they inherit its mistakes.",
         "The suggested size is a rule of thumb: the smallest size whose score is within one standard error of the reference model's.",
-        if (latent) {
-          "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
-        },
+        projection_limitations(info, spec),
         if (length(split)) {
           sprintf(
             "Left-out observations come from known groups (%s). The scores do not describe a new one.",
@@ -262,9 +272,15 @@ check_projection_reference <- function(
   is_active <- info$re_df$group %in% active
   needed <- c(
     info$fixed_vars,
-    brms_group_term_vars(info$re_df[is_active, , drop = FALSE])
+    brms_group_term_vars(info$re_df[is_active, , drop = FALSE]),
+    all.vars(info$adforms$trials)
   )
-  left_out <- brms_group_term_vars(info$re_df[!is_active, , drop = FALSE])
+  # A snapshot has no values for a group it averages over, or for how the outcome
+  # was recorded.
+  left_out <- c(
+    brms_group_term_vars(info$re_df[!is_active, , drop = FALSE]),
+    all.vars(info$adforms$cens)
+  )
   predictors <- setdiff(
     info$all_vars,
     c(info$response, setdiff(left_out, needed))
@@ -287,7 +303,7 @@ check_projection_reference <- function(
 # Which columns a submodel may drop, which it never can, and which only name
 # groups.
 projection_predictors <- function(info, call = rlang::caller_env()) {
-  all <- setdiff(info$all_vars, info$response)
+  all <- union(info$fixed_vars, brms_group_term_vars(info$re_df))
   offset <- all.vars(info$brmsterms$dpars$mu$offset)
   group <- unique(unlist(strsplit(as.character(info$groups), ":", TRUE)))
   if (!length(setdiff(all, offset))) {
@@ -485,14 +501,19 @@ time_folds <- function(value, k, call) {
   match(block, unique(block))[match(value, times)]
 }
 
-# A model cannot predict a category that its fold never saw.
-check_fold_levels <- function(folds, data, call = rlang::caller_env()) {
+# A model cannot predict from a category that its fold never saw, or predict one.
+check_fold_levels <- function(
+  folds,
+  data,
+  outcome = FALSE,
+  call = rlang::caller_env()
+) {
   if (is.null(folds)) {
     return(invisible())
   }
   for (name in names(data)) {
     value <- data[[name]]
-    if (is.numeric(value)) {
+    if (is.numeric(value) && !outcome) {
       next
     }
     seen <- table(as.character(value), folds) > 0
@@ -500,8 +521,17 @@ check_fold_levels <- function(folds, data, call = rlang::caller_env()) {
     if (length(alone)) {
       abort_suppose(
         c(
-          "{.val {name}} has {cli::qty(length(alone))}{?a level/levels} found in only one fold: {.val {alone}}. {?Its effect/Their effects} cannot be learned when that fold is left out.",
-          "i" = "Choose folds that share every level, or model {.val {name}} as a group-level term."
+          "{.val {name}} has {cli::qty(length(alone))}{?a level/levels} found in only one fold: {.val {alone}}.",
+          "x" = if (outcome) {
+            "A model fitted without that fold would not know {cli::qty(length(alone))}{?it/they} can happen."
+          } else {
+            "{cli::qty(length(alone))}{?Its effect/Their effects} cannot be learned when that fold is left out."
+          },
+          "i" = if (outcome) {
+            "Choose folds that share every level."
+          } else {
+            "Choose folds that share every level, or model {.val {name}} as a group-level term."
+          }
         ),
         "validation_scheme",
         call = call
@@ -613,6 +643,34 @@ correlated_predictors <- function(data, threshold) {
   found[order(-vapply(found, function(p) abs(p$value), numeric(1)))]
 }
 
+projection_limitations <- function(info, spec) {
+  kept <- if (identical(info$family_key, "cumulative")) {
+    "category thresholds"
+  } else if (spec$ours) {
+    spec$latent$parameters
+  }
+  c(
+    if (identical(spec$mode, "latent_response_scale")) {
+      "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."
+    },
+    if (length(kept)) {
+      sprintf(
+        "Submodels keep the reference model's %s instead of finding their own.",
+        kept
+      )
+    },
+    if (identical(spec$mode, "augmented_data")) {
+      "A term enters a submodel for every outcome category at once."
+    },
+    if (spec$censored) {
+      "A censored observation is scored by the probability of what was recorded, not by its unknown value."
+    },
+    if (identical(info$family_key, "binomial")) {
+      "One observation is one row with all of its trials, so a whole row is left out at a time."
+    }
+  )
+}
+
 projection_concerns <- function(diagnostics, found) {
   sampling <- function(d, who) {
     c(
@@ -697,7 +755,8 @@ validate_projection <- function(x) {
   }
   if (
     !isTRUE(
-      x$projection_mode %in% c("traditional", "latent_response_scale")
+      x$projection_mode %in%
+        c("traditional", "latent_response_scale", "augmented_data")
     ) ||
       !identical(x$evaluation_scale, "response")
   ) {
