@@ -145,7 +145,8 @@ console_reply_segments <- function(reply) {
         )) {
           text <- sub(notice, "", text)
         }
-        if (nzchar(trimws(text))) list(type = "output", text = text)
+        # A new line can arrive on its own, between two other pieces.
+        if (nzchar(text)) list(type = "output", text = text)
       } else if (
         inherits(content, "ellmer::ContentImageInline") &&
           identical(content@type, "image/png")

@@ -80,6 +80,24 @@ test_that("a cell that takes several calls is one execution", {
   expect_length(journal_of(session$tool()), 0)
 })
 
+test_that("a new line that arrives on its own is kept", {
+  skip_if_not_installed("ellmer")
+  session <- journal_session(
+    console_still_running("1"),
+    console_still_running("\n"),
+    console_still_running(),
+    console_says("2\n\n[done]")
+  )
+  run <- function(...) journal_of(session$tool(..., timeout_ms = 0L))
+  run(r = "slow()")
+  run()
+  run()
+  expect_identical(
+    run()[[1]]$segments,
+    list(list(type = "output", text = "1\n2\n"))
+  )
+})
+
 test_that("a cell that waits for input has not ended", {
   skip_if_not_installed("ellmer")
   session <- journal_session(
@@ -105,7 +123,8 @@ test_that("an interrupted cell says so, whoever interrupted it", {
   session$tool(r = "slow()", timeout_ms = 0L)
   stopped <- journal_of(session$tool(control = "interrupt"))[[1]]
   expect_identical(stopped$outcome, "interrupted")
-  expect_identical(journal_text(stopped), "partial\n")
+  # Console answers an interrupt with a new line of its own.
+  expect_identical(journal_text(stopped), "partial\n\n")
   # An interrupt can come with the next cell.
   session$tool(r = "slow()", timeout_ms = 0L)
   both <- journal_of(session$tool(control = "interrupt", r = "'next'"))
