@@ -785,11 +785,12 @@ format_rate <- function(x) {
   sprintf("%.*f%%", as.integer(decimals), percent)
 }
 
-# A chance close to 0 or 1 is never shown as 0 or 1.
+# A chance is never shown as 0 or 1. When it comes out as exactly that, it was
+# rounded, or every simulated draw agreed.
 format_chance <- function(x) {
-  if (x > 0.999 && x < 1) {
+  if (x > 0.999) {
     "more than 0.999"
-  } else if (x > 0 && x < 0.001) {
+  } else if (x < 0.001) {
     "less than 0.001"
   } else {
     as.character(round(x, 3))
