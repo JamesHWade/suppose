@@ -95,9 +95,16 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
       open(language, code, console_version(replies))
       stopping <<- stopped
     }
-    # A note, or a list of packages, says nothing about an open cell.
-    apart <- any(c("note", "requirements") %in% given) && !acts
-    if (is.null(cell) || apart) {
+    if (is.null(cell)) {
+      # It can also crash between two cells, and say so later.
+      if (crashed) {
+        start_again("Console stopped")
+      }
+      return(done)
+    }
+    # A note, or a list of packages, says nothing about an open cell, unless
+    # the cell is gone.
+    if (any(c("note", "requirements") %in% given) && !acts && !crashed) {
       return(done)
     }
     cell$segments <<- console_segments(c(

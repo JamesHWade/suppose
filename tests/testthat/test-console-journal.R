@@ -190,6 +190,41 @@ test_that("a restart or a crash begins again without earlier objects", {
   expect_identical(third$reset_reason, "Console stopped")
 })
 
+test_that("a crash between two cells also starts a new generation", {
+  skip_if_not_installed("ellmer")
+  # What the real Console said on the next call after its worker was killed.
+  crashed <- ellmer::ContentText(paste0(
+    "[worker sideband read failed: worker sideband closed]\n",
+    "[worker terminated by signal 9]\n",
+    "[worker stopped: in-memory state lost]"
+  ))
+  session <- journal_session(
+    console_says("1\n"),
+    crashed,
+    console_says("\n[idle]"),
+    console_says("[starting new worker]\n2\n"),
+    console_says("3\n"),
+    console_still_running(),
+    crashed,
+    console_says("4\n")
+  )
+  run <- function(...) journal_of(session$tool(..., timeout_ms = 0L))
+  run(r = "1")
+  expect_length(run(), 0)
+  expect_length(run(), 0)
+  second <- run(r = "2")[[1]]
+  expect_identical(second$generation, 2L)
+  expect_true(second$fresh)
+  expect_identical(second$reset_reason, "Console stopped")
+  expect_identical(run(r = "3")[[1]]$generation, 2L)
+  # A call about packages ends the open cell when it reports that it is gone.
+  run(r = "slow()")
+  gone <- run(requirements = list(r = "cli"))[[1]]
+  expect_identical(gone$execution_id, "cell-4")
+  expect_identical(gone$outcome, "failed")
+  expect_identical(run(r = "4")[[1]]$generation, 3L)
+})
+
 test_that("calls that run no code are not executions", {
   skip_if_not_installed("ellmer")
   session <- journal_session(ellmer::ContentText("only one of r, python"))
