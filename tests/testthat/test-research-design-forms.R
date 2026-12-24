@@ -1,5 +1,4 @@
 test_that("chat stages BED previews with provenance and cancellation protection", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   v <- research_design_test_values(f)
   s <- form_session(f$record)
@@ -9,7 +8,7 @@ test_that("chat stages BED previews with provenance and cancellation protection"
     s$session$tools(id)[[9]],
     c(list(source_quote = request, reason = "Reduce uncertainty"), v)
   )
-  expect_match(result, "alloptr")
+  expect_match(result, "exact-normal-inverse-gamma-contrast-bed-v1")
   expect_length(s$published$drafts, 0)
   s$session$finish(id, "Prepared for review.")
   draft <- s$published$drafts$design
@@ -33,7 +32,6 @@ test_that("chat stages BED previews with provenance and cancellation protection"
 })
 
 test_that("BED review protects changed settings and requires human confirmation", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   v <- research_design_test_values(f)
   shiny::testServer(
@@ -74,7 +72,6 @@ test_that("BED review protects changed settings and requires human confirmation"
 })
 
 test_that("the complete inquiry host can retain a BED planning choice", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   v <- research_design_test_values(f)
   shiny::testServer(
@@ -107,7 +104,6 @@ test_that("the complete inquiry host can retain a BED planning choice", {
 })
 
 test_that("resuming a reviewed plan restores actual settings and retains ancestry", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   original <- research_design_test_preview(f)
   x <- record_research_design(
@@ -146,7 +142,6 @@ test_that("resuming a reviewed plan restores actual settings and retains ancestr
 })
 
 test_that("a cost-only chat revision preserves the resumed plan and concurrent edits", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   x <- record_research_design(
     f$record,
@@ -232,7 +227,6 @@ test_that("a cost-only chat revision preserves the resumed plan and concurrent e
 })
 
 test_that("resuming protects populated forms and rejects a revised scientific claim", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   x <- record_research_design(
     f$record,

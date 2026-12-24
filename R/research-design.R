@@ -1,10 +1,152 @@
+# Exact Student-t linear loss integral: E[max(0, T - threshold)] - max(0, mu - threshold)
+# for T ~ t_df(mu, scale), with delta = threshold - mu and df > 1.
+student_t_eol <- function(delta, scale, df) {
+  if (!is.finite(scale) || scale <= 0) {
+    return(0)
+  }
+  u <- abs(delta) / scale
+  if (u == 0) {
+    return(scale * (df / (df - 1)) * stats::dt(0, df))
+  }
+  val <- ((df + u^2) / (df - 1)) *
+    stats::dt(u, df) -
+    u * stats::pt(u, df, lower.tail = FALSE)
+  if (!is.finite(val) || val < 0) {
+    val <- tryCatch(
+      stats::integrate(
+        function(z) (z - u) * stats::dt(z, df),
+        lower = u,
+        upper = Inf,
+        rel.tol = 1e-12
+      )$value,
+      error = function(e) 0
+    )
+  }
+  max(0, scale * val)
+}
+
+# Exact normal/inverse-gamma Bayesian experimental design for a scalar linear
+# contrast theta = c' beta under m independent replicates at one design row x.
+# Sherman-Morrison gives the exact contrast-scale drop dv = m (c' V x)^2 / (1 + m x' V x),
+# so the updated posterior mean has preposterior distribution t_{2a}(c' mu, sqrt(dv * b / a)).
+bed_normal_contrast <- function(
+  mean,
+  v,
+  shape,
+  rate,
+  candidates,
+  contrast,
+  repeats,
+  threshold = 0
+) {
+  mean <- as.numeric(mean)
+  contrast <- as.numeric(contrast)
+  p <- length(mean)
+  if (!p || any(!is.finite(mean))) {
+    abort_suppose("Posterior mean must be a finite numeric vector.")
+  }
+  if (
+    !is.matrix(v) ||
+      nrow(v) != p ||
+      ncol(v) != p ||
+      any(!is.finite(v))
+  ) {
+    abort_suppose("Posterior scale matrix must be finite and square.")
+  }
+  if (
+    !is.numeric(shape) || length(shape) != 1L || !is.finite(shape) || shape <= 1
+  ) {
+    abort_suppose(
+      "Posterior inverse-gamma shape must be greater than one for finite expected variance."
+    )
+  }
+  if (
+    !is.numeric(rate) || length(rate) != 1L || !is.finite(rate) || rate <= 0
+  ) {
+    abort_suppose("Posterior inverse-gamma rate must be positive.")
+  }
+  if (
+    !is.matrix(candidates) ||
+      nrow(candidates) < 1L ||
+      ncol(candidates) != p ||
+      any(!is.finite(candidates))
+  ) {
+    abort_suppose(
+      "Candidate design matrix must be finite with one column per model term."
+    )
+  }
+  if (length(contrast) != p || any(!is.finite(contrast))) {
+    abort_suppose("Contrast vector must match the model terms.")
+  }
+  n_cand <- nrow(candidates)
+  if (
+    !is.numeric(repeats) ||
+      length(repeats) != n_cand ||
+      any(
+        !is.finite(repeats) |
+          repeats < 1 |
+          repeats > 100 |
+          repeats != floor(repeats)
+      )
+  ) {
+    abort_suppose(
+      "Supply one to 100 independent replicates for each candidate row."
+    )
+  }
+  check_number(threshold, "threshold")
+
+  df <- 2 * shape
+  expected_var <- rate / (shape - 1)
+  contrast_mean <- sum(contrast * mean)
+  v_contrast <- max(0, drop(t(contrast) %*% v %*% contrast))
+  contrast_variance <- expected_var * v_contrast
+  contrast_scale <- sqrt(v_contrast * rate / shape)
+  delta <- threshold - contrast_mean
+  opportunity_loss <- student_t_eol(delta, contrast_scale, df)
+
+  variance_gain <- numeric(n_cand)
+  decision_gain <- numeric(n_cand)
+  for (i in seq_len(n_cand)) {
+    x_i <- candidates[i, ]
+    m <- repeats[i]
+    vx <- drop(v %*% x_i)
+    h <- max(0, sum(x_i * vx))
+    g <- sum(contrast * vx)
+    dv <- min(v_contrast, max(0, (m * g^2) / (1 + m * h)))
+    variance_gain[i] <- expected_var * dv
+    info_scale <- sqrt(dv * rate / shape)
+    decision_gain[i] <- min(
+      opportunity_loss,
+      student_t_eol(delta, info_scale, df)
+    )
+  }
+
+  list(
+    method = "exact-normal-inverse-gamma-contrast-bed-v1",
+    current = list(
+      contrast_mean = contrast_mean,
+      contrast_variance = contrast_variance,
+      opportunity_loss = opportunity_loss
+    ),
+    scores = list(
+      variance_gain = variance_gain,
+      decision_gain = decision_gain
+    ),
+    assumptions = c(
+      "Normal/inverse-gamma conjugate posterior with unknown common measurement variance.",
+      "Independent replicates at a single candidate setting; multi-setting batches are not scored.",
+      "Squared-error loss for estimation, or linear two-action utility for decisions with explicit threshold."
+    )
+  )
+}
+
 #' Compare next measurements using a retained regression
 #'
-#' Uses alloptr's exact normal/inverse-gamma BED calculation. Each candidate is
-#' an alternative experiment with independent replicates at one setting. The
-#' target is the mean at the second contrast row minus the first. `estimate`
-#' minimizes squared-error loss for that contrast; `decide` minimizes expected
-#' opportunity loss between those two protocols under linear utility.
+#' Computes exact normal/inverse-gamma Bayesian experimental design scores. Each
+#' candidate is an alternative experiment with independent replicates at one
+#' setting. The target is the mean at the second contrast row minus the first.
+#' `estimate` minimizes squared-error loss for that contrast; `decide` minimizes
+#' expected opportunity loss between those two protocols under linear utility.
 #'
 #' For decisions, `threshold` is the outcome-equivalent penalty of choosing the
 #' second protocol. It is an explicit preference, not inferred from scientific
@@ -42,16 +184,6 @@ design_regression <- function(
   source_plan_id = NULL
 ) {
   validate_record(x)
-  rlang::check_installed(
-    "alloptr",
-    reason = "to calculate Bayesian design benefits"
-  )
-  if (!"bed_normal_contrast" %in% getNamespaceExports("alloptr")) {
-    abort_suppose(
-      "Install alloptr with bed_normal_contrast() support.",
-      "dependency"
-    )
-  }
   entry <- research_regression(x, regression_id)
   if (!is.null(source_plan_id)) {
     original <- research_plan(x, source_plan_id)
@@ -149,7 +281,7 @@ design_regression <- function(
     abort_suppose("Choose two different settings for the target contrast.")
   }
   p <- f$posterior
-  computation <- alloptr::bed_normal_contrast(
+  computation <- bed_normal_contrast(
     p$mean,
     do.call(rbind, p$v),
     p$shape,
@@ -248,11 +380,11 @@ design_regression <- function(
         computation$assumptions,
         "Feasibility and cost are user-supplied assumptions; marginal range checks do not prove joint support or safe operation.",
         "Scores are conditional on this retained model, including unresolved predictive checks and observational-data limitations.",
-        "This preview and any retained choice are research planning only, not an alloptr campaign proposal, execution or frozen prospective test."
+        "This preview and any retained choice are research planning only, not an experiment execution or frozen prospective test."
       ),
       engine = list(
-        package = "alloptr",
-        version = as.character(utils::packageVersion("alloptr")),
+        package = "suppose",
+        version = as.character(utils::packageVersion("suppose")),
         method = computation$method
       ),
       created_at = now_utc()

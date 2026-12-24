@@ -38,10 +38,6 @@ regression_power_posterior <- function(
 }
 
 regression_design_variant <- function(entry, settings, post, threshold) {
-  rlang::check_installed(
-    "alloptr",
-    reason = "to compare research-design sensitivity"
-  )
   fields <- regression_fit_source_predictors(regression_selected_fit(entry))
   matrix_for <- function(d) {
     regression_design_matrix(
@@ -53,7 +49,7 @@ regression_design_variant <- function(entry, settings, post, threshold) {
   target <- matrix_for(settings$contrast)
   c <- drop(target[2, ] - target[1, ])
   candidates <- settings$candidates
-  computation <- alloptr::bed_normal_contrast(
+  computation <- bed_normal_contrast(
     post$mean,
     post$v,
     post$shape,

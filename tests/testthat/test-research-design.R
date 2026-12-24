@@ -1,5 +1,4 @@
 test_that("BED links exact scores to retained models without changing scientific evidence", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   d <- research_design_test_preview(f)
   expect_s3_class(d, "suppose_research_design")
@@ -35,7 +34,6 @@ test_that("BED links exact scores to retained models without changing scientific
 })
 
 test_that("costs, feasibility and budgets allow no experiment", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   d <- research_design_test_preview(f, max_units = 1)
   expect_equal(d$candidates[[4]]$eligible, FALSE)
@@ -57,7 +55,6 @@ test_that("costs, feasibility and budgets allow no experiment", {
 })
 
 test_that("decision preferences change value without being mistaken for data", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   estimate <- research_design_test_preview(f)
   decide <- research_design_test_preview(
@@ -80,7 +77,6 @@ test_that("decision preferences change value without being mistaken for data", {
 })
 
 test_that("reviews reject stale, missing, ineligible and malformed inputs", {
-  skip_if_not_installed("alloptr")
   f <- research_design_fixture()
   d <- research_design_test_preview(f)
   expect_snapshot(
@@ -119,4 +115,60 @@ test_that("reviews reject stale, missing, ineligible and malformed inputs", {
   f$candidates$repeats[1] <- 1
   f$candidates$temperature[1] <- NA_real_
   expect_snapshot(error = TRUE, research_design_test_preview(f))
+})
+
+test_that("bed_normal_contrast matches matrix precision updates and Student-t quadrature", {
+  mu <- c(54, 4, 15)
+  v <- matrix(
+    c(0.12, -0.02, 0.01, -0.02, 0.08, -0.015, 0.01, -0.015, 0.09),
+    3,
+    3
+  )
+  shape <- 8
+  rate <- 40
+  c_vec <- c(0, 2, 0)
+  candidates <- rbind(c(1, -1, 0.5), c(1, 1, -0.5))
+  repeats <- c(1, 6)
+  threshold <- 7.5
+  out <- bed_normal_contrast(
+    mu,
+    v,
+    shape,
+    rate,
+    candidates,
+    c_vec,
+    repeats,
+    threshold
+  )
+
+  # Direct matrix precision update check for variance_gain
+  v_inv <- solve(v)
+  v_c <- drop(t(c_vec) %*% v %*% c_vec)
+  expected_var <- rate / (shape - 1)
+  expect_equal(out$current$contrast_mean, sum(c_vec * mu))
+  expect_equal(out$current$contrast_variance, expected_var * v_c)
+  for (i in seq_along(repeats)) {
+    x_i <- candidates[i, ]
+    v_new <- solve(v_inv + repeats[i] * tcrossprod(x_i))
+    dv <- v_c - drop(t(c_vec) %*% v_new %*% c_vec)
+    expect_equal(
+      out$scores$variance_gain[i],
+      expected_var * dv,
+      tolerance = 1e-12
+    )
+
+    # Independent 1D Student-t quadrature for EVSI
+    s_info <- sqrt(dv * rate / shape)
+    evsi_quad <- stats::integrate(
+      function(z) {
+        pmax(0, sum(c_vec * mu) + s_info * z - threshold) *
+          stats::dt(z, 2 * shape)
+      },
+      lower = -Inf,
+      upper = Inf,
+      rel.tol = 1e-12
+    )$value -
+      max(0, sum(c_vec * mu) - threshold)
+    expect_equal(out$scores$decision_gain[i], evsi_quad, tolerance = 1e-10)
+  }
 })

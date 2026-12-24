@@ -3,15 +3,15 @@ Title: Make Beliefs Explicit and Inspect Their Consequences
 Version: 0.0.0.9000
 Authors@R: 
     person("James", "Wade", , "github@jameshwade.com", role = c("aut", "cre"))
-Description: Record attributed claims and elicited judgments, construct
-    bounded normal prior models, inspect predictive consequences, and
-    retain reviewed revisions in portable local bundles.
+Description: Record attributed claims and elicited judgments, explore prior and
+    brms model-world predictions, compare bounded regressions and projected
+    submodels, forecast and assess cohort rates, and retain reviewed revisions
+    in portable JSON bundles.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Suggests: 
     brms,
-    alloptr,
     projpred (>= 3.1.0),
     ggplot2,
     patchwork,
@@ -46,7 +46,7 @@ Depends:
 Config/Needs/website: pkgdown, knitr, rmarkdown
 Remotes:
     JamesHWade/deputy,
-    posit-dev/mcp-console/r@v0.4.0
+    mcp.console=github::posit-dev/mcp-console/r
 URL: https://github.com/JamesHWade/suppose
 BugReports: https://github.com/JamesHWade/suppose/issues
 Config/roxygen2/version: 8.1.2

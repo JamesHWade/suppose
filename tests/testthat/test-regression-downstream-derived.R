@@ -263,7 +263,6 @@ test_that("sensitivity_regression supports derived-feature regressions and prese
 })
 
 test_that("design_regression evaluates derived features in original units, flags extrapolation, and validates domains", {
-  skip_if_not_installed("alloptr")
   f <- derived_downstream_fixture()
   candidates <- data.frame(
     candidate_id = c("low_corner", "high_corner", "extrapolated"),
@@ -438,44 +437,42 @@ test_that("downstream workbench forms and drawers work end-to-end on a derived-f
     }
   )
 
-  # 3. draft_research_design + drawer (when alloptr is installed)
-  if (requireNamespace("alloptr", quietly = TRUE)) {
-    cand_csv <- paste(
-      "candidate_id,temperature,duration,humidity,repeats,cost,feasible",
-      "low,135,30,45,2,0,TRUE",
-      "high,165,80,45,4,0,TRUE",
-      sep = "\n"
-    )
-    chat_d <- form_session(f$record)
-    req_d <- "Compare next measurements for the derived-feature model."
-    id_d <- chat_d$session$begin(req_d)
-    tool_d <- Filter(
-      function(t) identical(t@name, "draft_research_design"),
-      chat_d$session$tools(id_d)
-    )[[1]]
-    tool_d(
-      source_quote = req_d,
-      reason = "Reduce contrast variance on derived model",
-      candidates_csv = cand_csv,
-      contrast_csv = contrast_csv,
-      purpose = "estimate",
-      threshold = 0,
-      max_units = 6,
-      rationale = "Synthetic independent batches"
-    )
-    chat_d$session$finish(id_d, "Prepared design.")
-    draft_d <- chat_d$published$drafts$design
-    expect_s3_class(draft_d, "suppose_form_draft")
-    shiny::testServer(
-      function(input, output, session) {
-        current <- shiny::reactiveVal(f$record)
-        controller <- research_design_server("rd", current, function() NULL)
-      },
-      {
-        controller$restore(draft_d)
-        expect_s3_class(controller$preview()$fit, "suppose_research_design")
-        expect_length(controller$preview()$fit$derived, 3L)
-      }
-    )
-  }
+  # 3. draft_research_design + drawer
+  cand_csv <- paste(
+    "candidate_id,temperature,duration,humidity,repeats,cost,feasible",
+    "low,135,30,45,2,0,TRUE",
+    "high,165,80,45,4,0,TRUE",
+    sep = "\n"
+  )
+  chat_d <- form_session(f$record)
+  req_d <- "Compare next measurements for the derived-feature model."
+  id_d <- chat_d$session$begin(req_d)
+  tool_d <- Filter(
+    function(t) identical(t@name, "draft_research_design"),
+    chat_d$session$tools(id_d)
+  )[[1]]
+  tool_d(
+    source_quote = req_d,
+    reason = "Reduce contrast variance on derived model",
+    candidates_csv = cand_csv,
+    contrast_csv = contrast_csv,
+    purpose = "estimate",
+    threshold = 0,
+    max_units = 6,
+    rationale = "Synthetic independent batches"
+  )
+  chat_d$session$finish(id_d, "Prepared design.")
+  draft_d <- chat_d$published$drafts$design
+  expect_s3_class(draft_d, "suppose_form_draft")
+  shiny::testServer(
+    function(input, output, session) {
+      current <- shiny::reactiveVal(f$record)
+      controller <- research_design_server("rd", current, function() NULL)
+    },
+    {
+      controller$restore(draft_d)
+      expect_s3_class(controller$preview()$fit, "suppose_research_design")
+      expect_length(controller$preview()$fit$derived, 3L)
+    }
+  )
 })
