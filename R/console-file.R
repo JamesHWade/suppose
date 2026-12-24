@@ -3,6 +3,9 @@
 # read, or a named pipe that never answers, and the assistant chooses the path.
 # So the path has to stay in the working folder, every step of it has to be a
 # real folder and the end a plain file, and no message repeats what a file says.
+# Code that still runs could swap any of them between the look and the opening.
+# So opening never waits, and every step has to be the same afterwards: moving
+# a file or folder away and back changes the time that the system keeps for it.
 
 # What a person can review, and the files that hold it.
 artifact_kinds <- list(
@@ -58,7 +61,7 @@ check_artifact_path <- function(path, kind, call = rlang::caller_env()) {
       call = call
     )
   }
-  parts <- setdiff(parts, c("", "."))
+  parts <- parts[!parts %in% c("", ".")]
   format <- tolower(tools::file_ext(utils::tail(parts, 1)))
   if (format %in% artifact_object_formats) {
     abort_suppose(
@@ -84,7 +87,7 @@ check_artifact_path <- function(path, kind, call = rlang::caller_env()) {
 # What a path is, without following a link.
 artifact_file_info <- function(path) {
   info <- fs::file_info(path, follow = FALSE)
-  info[c("type", "size", "inode", "hard_links", "change_time")]
+  info[c("type", "size", "device_id", "inode", "hard_links", "change_time")]
 }
 
 # The file's text with its size and hash, and when it last changed.
@@ -96,10 +99,18 @@ read_artifact_file <- function(
 ) {
   parts <- check_artifact_path(path, kind, call = call)
   relative <- paste(parts, collapse = "/")
-  here <- working_dir
-  for (i in seq_along(parts)) {
-    here <- file.path(here, parts[[i]])
-    info <- artifact_file_info(here)
+  # The file, and each folder on the way to it.
+  steps <- file.path(
+    working_dir,
+    vapply(
+      seq_along(parts),
+      function(i) paste(parts[seq_len(i)], collapse = "/"),
+      character(1)
+    )
+  )
+  found <- list()
+  for (i in seq_along(steps)) {
+    info <- artifact_file_info(steps[[i]])
     if (is.na(info$type)) {
       abort_suppose(
         "There is no file {.file {relative}} in the working folder.",
@@ -107,7 +118,7 @@ read_artifact_file <- function(
         call = call
       )
     }
-    wanted <- if (i < length(parts)) "directory" else "file"
+    wanted <- if (i < length(steps)) "directory" else "file"
     # A second name for a file can also stand for one that code may not read.
     if (
       info$type != wanted || (wanted == "file" && isTRUE(info$hard_links > 1))
@@ -118,6 +129,7 @@ read_artifact_file <- function(
         call = call
       )
     }
+    found[[i]] <- info
   }
   limit <- artifact_max_bytes[[artifact_kinds[[kind]]$extension]]
   size <- as.numeric(info$size)
@@ -128,8 +140,11 @@ read_artifact_file <- function(
       call = call
     )
   }
-  bytes <- read_bytes(here, size + 1)
-  if (length(bytes) != size || !identical(artifact_file_info(here), info)) {
+  bytes <- read_bytes(steps[[length(steps)]], size + 1)
+  if (
+    length(bytes) != size ||
+      !identical(lapply(steps, artifact_file_info), found)
+  ) {
     abort_suppose(
       "{.file {relative}} changed while Suppose read it. Try again when no code is writing it.",
       "artifact_path",
@@ -154,9 +169,15 @@ read_artifact_file <- function(
   )
 }
 
-# As they are, even if the content looks like a compressed file.
+# As they are, even if the content looks like a compressed file. A connection
+# for named pipes also opens ordinary files, and does not wait: file() would
+# wait for ever if a pipe stood here now. Windows has no pipes in folders.
 read_bytes <- function(path, n) {
-  connection <- file(path, "rb", raw = TRUE)
+  connection <- if (.Platform$OS.type == "windows") {
+    file(path, "rb", raw = TRUE)
+  } else {
+    fifo(path, "rb", blocking = FALSE)
+  }
   on.exit(close(connection))
   readBin(connection, "raw", n)
 }

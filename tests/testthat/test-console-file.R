@@ -61,6 +61,17 @@ test_that("a path has to stay in the working folder", {
     read_artifact_file("./a//b.json", folder, "model_world")$path,
     "a/b.json"
   )
+  # A folder inside another of the same name.
+  dir.create(file.path(folder, "a", "a"))
+  artifact_file(folder, "{ }", "a/a/b.json")
+  again <- read_artifact_file("a/a/b.json", folder, "model_world")
+  expect_identical(
+    again[c("path", "text")],
+    list(
+      path = "a/a/b.json",
+      text = "{ }\n"
+    )
+  )
 })
 
 test_that("links, pipes and folders are refused before they are opened", {
@@ -95,21 +106,67 @@ test_that("links, pipes and folders are refused before they are opened", {
   }
 })
 
-test_that("a file that is swapped while it is read is refused", {
+test_that("a file or folder that is swapped while it is read is refused", {
+  skip_on_os("windows")
   folder <- local_folder()
-  writeLines("{}", file.path(folder, "made.json"))
+  outside <- local_folder()
+  dir.create(file.path(folder, "a"))
+  artifact_file(folder, "{}", "a/made.json")
+  artifact_file(outside, "{}")
   read <- read_bytes
-  local_mocked_bindings(read_bytes = function(path, n) {
-    bytes <- read(path, n)
-    # Moved away and back, as code would after showing something else here.
-    file.rename(path, paste0(path, "x"))
-    file.copy(paste0(path, "x"), path)
-    bytes
+  # `swap()` runs after Suppose looked and before it opens the file, and what
+  # it returns puts everything back.
+  refused <- function(swap) {
+    swaps <- 0L
+    local_mocked_bindings(read_bytes = function(path, n) {
+      swaps <<- swaps + 1L
+      back <- swap(path)
+      bytes <- read(path, n)
+      back()
+      bytes
+    })
+    expect_error(
+      read_artifact_file("a/made.json", folder, "model_world"),
+      "changed while",
+      class = "suppose_artifact_path"
+    )
+    expect_identical(swaps, 1L)
+  }
+  replace <- function(path, make) {
+    away <- paste0(path, "-away")
+    file.rename(path, away)
+    make(path)
+    function() {
+      unlink(path)
+      file.rename(away, path)
+    }
+  }
+  refused(function(path) {
+    replace(path, function(to) artifact_file(dirname(to), "[]"))
   })
-  expect_error(
-    read_artifact_file("made.json", folder, "model_world"),
-    "changed while",
-    class = "suppose_artifact_path"
+  refused(function(path) {
+    replace(path, function(to) {
+      file.symlink(file.path(outside, "made.json"), to)
+    })
+  })
+  refused(function(path) {
+    replace(dirname(path), function(to) file.symlink(outside, to))
+  })
+  # Opening a pipe to read waits until something writes to it, here after 5
+  # seconds.
+  started <- Sys.time()
+  refused(function(path) {
+    replace(path, function(to) {
+      system2("mkfifo", shQuote(to))
+      writer <- paste("sleep 5; echo >", shQuote(to))
+      system2("sh", c("-c", shQuote(writer)), wait = FALSE, stderr = FALSE)
+    })
+  })
+  expect_lt(as.numeric(Sys.time() - started, units = "secs"), 4)
+  # Left alone, it is read.
+  expect_identical(
+    read_artifact_file("a/made.json", folder, "model_world")$text,
+    "{}\n"
   )
 })
 
