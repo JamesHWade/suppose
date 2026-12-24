@@ -515,4 +515,14 @@ test_that("a fit keeps its fingerprint until the model itself changes", {
     prior = brms::set_prior("normal(0, 1)", class = "b")
   )
   expect_false(fingerprint(other_prior) == first)
+
+  # Which level is the event depends on their order, and nothing else shows it.
+  sold <- function(levels) {
+    d$sold <- factor(rep(c("no", "yes"), 4), levels = levels)
+    chance <- draws[, c("b_Intercept", "b_x", "Intercept")]
+    brms_fit_with_draws(sold ~ x, d, chance, family = brms::bernoulli())
+  }
+  expect_false(
+    fingerprint(sold(c("no", "yes"))) == fingerprint(sold(c("yes", "no")))
+  )
 })

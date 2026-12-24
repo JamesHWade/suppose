@@ -974,7 +974,8 @@ brms_model_hash <- function(model) {
     ),
     family = c(fam$family, fam$link),
     data = lapply(as.list(model$data), function(v) {
-      if (is.factor(v)) as.character(v) else as.vector(v)
+      # The order of the levels says which outcome is the event, or comes first.
+      if (is.factor(v)) list(levels(v), as.integer(v)) else as.vector(v)
     })
   ))
 }
