@@ -18,6 +18,14 @@ projection_ui <- function(id) {
   )
 }
 
+# A record change invalidates everything read from it, even what stays the same.
+# This passes on only a new value, so a form keeps what was typed.
+distinct_reactive <- function(read) {
+  value <- shiny::reactiveVal(shiny::isolate(read()))
+  shiny::observe(value(read()), priority = 10)
+  value
+}
+
 projection_server <- function(
   id,
   current,
@@ -29,15 +37,10 @@ projection_server <- function(
     ns <- session$ns
     status <- shiny::reactiveVal("")
     reviewed <- shiny::reactiveVal(NULL)
-    # A record change invalidates everything read from it, even what stays the
-    # same. This passes on only a new value, so a form keeps what was typed.
-    distinct <- function(read) {
-      value <- shiny::reactiveVal(shiny::isolate(read()))
-      shiny::observe(value(read()), priority = 10)
-      value
-    }
+    # A comparison that something else in the drawer asked to open.
+    asked <- shiny::reactiveVal(NULL)
     # Another conversation starts over, even if it holds the same comparisons.
-    shown <- distinct(function() {
+    shown <- distinct_reactive(function() {
       x <- current()
       list(
         x$revisions[[1]]$claim$id,
@@ -49,6 +52,7 @@ projection_server <- function(
       {
         status("")
         reviewed(NULL)
+        asked(NULL)
       },
       ignoreInit = TRUE
     )
@@ -71,17 +75,19 @@ projection_server <- function(
           "This record holds no comparison yet. Make one in R with compare_submodels(), and add it with record_projection()."
         ))
       }
-      latest <- found[[length(found)]]
+      ids <- vapply(found, `[[`, character(1), "id")
+      at <- match(shiny::isolate(asked()) %||% "", ids)
+      first <- found[[if (is.na(at)) length(found) else at]]
       shiny::tagList(
         if (length(found) > 1L) {
           shiny::selectInput(
             ns("comparison"),
             "Comparison",
             stats::setNames(
-              vapply(found, `[[`, character(1), "id"),
+              ids,
               vapply(found, projection_title, character(1))
             ),
-            selected = latest$id,
+            selected = first$id,
             selectize = FALSE,
             width = "100%"
           )
@@ -90,7 +96,7 @@ projection_server <- function(
         shiny::radioButtons(
           ns("view"),
           "Show",
-          projection_views(latest),
+          projection_views(first),
           inline = TRUE
         ),
         shiny::tags$div(class = "hint", shiny::textOutput(ns("caption"))),
@@ -102,7 +108,7 @@ projection_server <- function(
           ns("decision"),
           "Decision",
           projection_decision_choices(
-            projection_options(shiny::isolate(current()), latest)
+            projection_options(shiny::isolate(current()), first)
           ),
           selectize = FALSE,
           width = "100%"
@@ -143,28 +149,7 @@ projection_server <- function(
       )
     })
 
-    output$about <- shiny::renderUI({
-      p <- chosen()
-      shiny::tagList(
-        inquiry_field(
-          "Reference model",
-          c(
-            p$reference$title,
-            sprintf(
-              "%s (%s), %s observations",
-              p$reference$formula,
-              p$reference$family,
-              format_count(p$reference$rows)
-            )
-          )
-        ),
-        shiny::tags$p(projection_validation_text(p)),
-        inquiry_field("Diagnostics", projection_diagnostic_lines(p)),
-        lapply(p$concerns, function(concern) {
-          shiny::tags$p(class = "record-alert", paste("Check:", concern))
-        })
-      )
-    })
+    output$about <- shiny::renderUI(projection_about_ui(chosen()))
     plotted <- shiny::reactive({
       p <- chosen()
       view <- input$view %||% "loss"
@@ -184,33 +169,7 @@ projection_server <- function(
       res = 90,
       alt = shiny::reactive(ggplot2::get_alt_text(plotted()$plot))
     )
-    output$sizes <- shiny::renderUI({
-      p <- chosen()
-      shiny::tagList(
-        projection_sizes_table(p),
-        shiny::tags$p(projection_suggestion_text(p)),
-        lapply(p$correlated$pairs, function(pair) {
-          shiny::tags$p(
-            class = "record-alert",
-            sprintf(
-              "%s and %s move together (%s %.2f). Either may stand in for the other, whichever the search found first.",
-              pair$first,
-              pair$second,
-              pair$kind,
-              pair$value
-            )
-          )
-        }),
-        shiny::tags$p(
-          class = "hint",
-          "Selecting a predictor does not show that it is a cause."
-        ),
-        shiny::tags$details(
-          shiny::tags$summary("Limitations"),
-          shiny::tags$ul(lapply(p$limitations, shiny::tags$li))
-        )
-      )
-    })
+    output$sizes <- shiny::renderUI(projection_findings_ui(chosen()))
     output$worlds <- shiny::renderUI({
       p <- chosen()
       submodels <- submodels_of(current(), p)
@@ -331,7 +290,66 @@ projection_server <- function(
         )
       }
     })
+    # The panel is drawn when it first opens, and an update that comes before
+    # that is lost. So the comparison is also kept until then.
+    list(
+      open = function(id) {
+        asked(id)
+        shiny::updateSelectInput(session, "comparison", selected = id)
+      }
+    )
   })
+}
+
+# What was compared, and how it was checked.
+projection_about_ui <- function(p) {
+  shiny::tagList(
+    inquiry_field(
+      "Reference model",
+      c(
+        p$reference$title,
+        sprintf(
+          "%s (%s), %s observations",
+          p$reference$formula,
+          p$reference$family,
+          format_count(p$reference$rows)
+        )
+      )
+    ),
+    shiny::tags$p(projection_validation_text(p)),
+    inquiry_field("Diagnostics", projection_diagnostic_lines(p)),
+    lapply(p$concerns, function(concern) {
+      shiny::tags$p(class = "record-alert", paste("Check:", concern))
+    })
+  )
+}
+
+# What each size loses, and what to keep in mind.
+projection_findings_ui <- function(p) {
+  shiny::tagList(
+    projection_sizes_table(p),
+    shiny::tags$p(projection_suggestion_text(p)),
+    lapply(p$correlated$pairs, function(pair) {
+      shiny::tags$p(
+        class = "record-alert",
+        sprintf(
+          "%s and %s move together (%s %.2f). Either may stand in for the other, whichever the search found first.",
+          pair$first,
+          pair$second,
+          pair$kind,
+          pair$value
+        )
+      )
+    }),
+    shiny::tags$p(
+      class = "hint",
+      "Selecting a predictor does not show that it is a cause."
+    ),
+    shiny::tags$details(
+      shiny::tags$summary("Limitations"),
+      shiny::tags$ul(lapply(p$limitations, shiny::tags$li))
+    )
+  )
 }
 
 projection_title <- function(projection) {

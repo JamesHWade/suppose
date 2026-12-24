@@ -27,7 +27,7 @@ review <- function(record, code) {
       blocked <- shiny::reactiveVal(FALSE)
       name <- shiny::reactiveVal("Ada")
       opened <- shiny::reactiveVal(NULL)
-      projection_server(
+      panel <- projection_server(
         "p",
         current,
         function() {
@@ -251,6 +251,77 @@ test_that("Model worlds opens on the models it is asked for, and keeps what was 
       session$setInputs(model = ids[1], comparison = ids[2], mounted = 2)
       session$setInputs(scenario = 180, threshold = 50, realization = 1)
       expect_identical(comparison()$id, ids[2])
+    }
+  )
+})
+
+# The same comparison, made a second time.
+second_projection <- function() {
+  p <- unclass(suppose_projection_example()$projection)
+  p$id <- p$type <- NULL
+  p$limitations <- c(p$limitations, "Made a second time.")
+  seal(p, "suppose_projection")
+}
+
+test_that("the panel opens on the comparison it is asked for", {
+  x <- pilot_record()
+  other <- second_projection()
+  ids <- c(x$projections[[1]]$id, other$id)
+  selected <- function(id) sprintf('value="%s" selected', id)
+  updated <- NULL
+  local_mocked_bindings(
+    updateSelectInput = function(session, inputId, ...) {
+      if (inputId == "comparison") updated <<- list(...)$selected
+    },
+    .package = "shiny"
+  )
+  review(record_projection(x, other), {
+    # Before the panel was ever open, it is drawn with the right one.
+    panel$open(ids[1])
+    session$flushReact()
+    expect_match(output[["p-body"]]$html, selected(ids[1]))
+    # Later, the controls are in the browser already.
+    panel$open(ids[2])
+    expect_identical(updated, ids[2])
+    # A record that changed since then shows its latest comparison.
+    panel$open(ids[1])
+    current(x)
+    session$flushReact()
+    current(record_projection(x, other))
+    session$flushReact()
+    expect_match(output[["p-body"]]$html, selected(ids[2]))
+  })
+})
+
+test_that("a comparison from the sandbox opens, and not a later one", {
+  skip_if_no_app()
+  x <- pilot_record()
+  first <- x$projections[[1]]$id
+  x <- record_artifact(
+    record_projection(x, second_projection()),
+    list(
+      kind = "projection",
+      path = "comparison.json",
+      bytes = 10,
+      sha256 = strrep("a", 64)
+    ),
+    first,
+    "Keep the comparison.",
+    "It is the one that you asked for.",
+    "Ada"
+  )
+  updated <- NULL
+  local_mocked_bindings(
+    updateSelectInput = function(session, inputId, ...) {
+      if (inputId == "comparison") updated <<- list(...)$selected
+    },
+    .package = "shiny"
+  )
+  shiny::testServer(
+    function(input, output, session) inquiry_server(input, output, session, x),
+    {
+      session$setInputs(`artifact-open` = first)
+      expect_identical(updated, first)
     }
   )
 })

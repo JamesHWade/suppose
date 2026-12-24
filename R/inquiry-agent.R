@@ -20,6 +20,8 @@ deputy_version <- "0.0.0.9002"
 #' * Code can write only to a temporary folder and to one that Suppose makes for
 #'   it under `.suppose/console` in the working folder. Both are removed when the
 #'   conversation closes. It has no network access.
+#' * Code can also make a model snapshot or a comparison of submodels for your
+#'   record. Chat offers it in the Record drawer, and only you can add it.
 #' * Code can read the files that your account can read, and what it prints goes
 #'   to your model provider. Suppose blocks the usual places for keys, such as
 #'   `~/.Renviron` and `~/.ssh`, and passes on none of your environment
@@ -245,6 +247,21 @@ inquiry_agent_class <- function(
           ...,
           tool_mode = tool_mode,
           controller = controller
+        )
+      },
+      # Where sandboxed code leaves files that chat can offer for the record, or
+      # NULL without a sandbox or a folder.
+      inquiry_workspace = function() {
+        console <- private$inquiry_console
+        folder <- private$inquiry_results$folder
+        if (is.null(folder) || is.null(console) || !console$is_open()) {
+          return(NULL)
+        }
+        list(
+          working_dir = config$working_dir,
+          folder = folder,
+          is_running = console$is_running,
+          running_at = console$running_at
         )
       },
       inquiry_close = function() {

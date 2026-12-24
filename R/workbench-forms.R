@@ -1,3 +1,15 @@
+# The part of the drawer where a draft is reviewed.
+workbench_form_section <- function(form) {
+  step <- forecast_draft_step(form)
+  if (!is.null(step)) {
+    paste0("forecast-", step, "_step")
+  } else if (is_artifact_form(form)) {
+    "artifact-panel"
+  } else {
+    paste0(form, "-panel")
+  }
+}
+
 workbench_form_values <- function(record, form, values) {
   if (
     !is.list(values) ||

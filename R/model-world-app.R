@@ -442,6 +442,86 @@ world_examples <- function() {
   world_example_cache$worlds
 }
 
+# What a snapshot's plot shows at one scenario, for people who cannot see it. `s`
+# is its world_summary() there.
+world_plot_alt <- function(w, index, draw, s) {
+  ot <- world_outcome_type(w)
+  setting_txt <- world_setting_label(w, index)
+  range_txt <- if (identical(world_varying_type(w), 'categorical')) {
+    paste(
+      'Observed levels:',
+      paste(w$observed_levels, collapse = ', ')
+    )
+  } else {
+    sprintf(
+      'Fitting range %g to %g',
+      w$training_range[1],
+      w$training_range[2]
+    )
+  }
+  if (identical(ot, 'ordinal')) {
+    return(sprintf(
+      '%s. At %s, median P(Y >= %s) is %.1f percent (central 90 percent interval %.1f to %.1f percent). Experiment %d simulated outcome: %s. %s.',
+      w$title,
+      setting_txt,
+      s$threshold_category,
+      100 * s$expected_at_least[2],
+      100 * s$expected_at_least[1],
+      100 * s$expected_at_least[3],
+      draw,
+      w$future[[draw]][index],
+      range_txt
+    ))
+  }
+  if (identical(ot, 'categorical')) {
+    return(sprintf(
+      '%s. At %s, median P(Y = %s) is %.1f percent (central 90 percent interval %.1f to %.1f percent). Experiment %d simulated outcome: %s. %s.',
+      w$title,
+      setting_txt,
+      s$target_category,
+      100 * s$expected_target[2],
+      100 * s$expected_target[1],
+      100 * s$expected_target[3],
+      draw,
+      w$future[[draw]][index],
+      range_txt
+    ))
+  }
+  if (identical(ot, 'binary')) {
+    return(sprintf(
+      '%s. At %s, median event probability is %.1f percent (central 90 percent interval %.1f to %.1f percent), with %.1f percent simulated 1 outcomes across draws. Experiment %d shown. %s.',
+      w$title,
+      setting_txt,
+      100 * s$expected[2],
+      100 * s$expected[1],
+      100 * s$expected[3],
+      100 * s$future_event_rate,
+      draw,
+      range_txt
+    ))
+  }
+  fmt <- world_number_format(w)
+  sprintf(
+    paste0(
+      '%s. At %s, median expected outcome ',
+      fmt,
+      ' %s; central 90 percent interval for a future outcome ',
+      fmt,
+      ' to ',
+      fmt,
+      '. Purple shared-draw curve and orange simulated outcomes show experiment %d. Bands are pointwise intervals. %s.'
+    ),
+    w$title,
+    setting_txt,
+    s$expected[2],
+    w$outcome_units,
+    s$future[1],
+    s$future[3],
+    draw,
+    range_txt
+  )
+}
+
 model_world_server <- function(
   id,
   current,
@@ -827,83 +907,7 @@ model_world_server <- function(
       },
       res = 110,
       alt = function() {
-        w <- world()
-        s <- current_summary()
-        ot <- world_outcome_type(w)
-        setting_txt <- world_setting_label(w, index())
-        range_txt <- if (identical(world_varying_type(w), 'categorical')) {
-          paste(
-            'Observed levels:',
-            paste(w$observed_levels, collapse = ', ')
-          )
-        } else {
-          sprintf(
-            'Fitting range %g to %g',
-            w$training_range[1],
-            w$training_range[2]
-          )
-        }
-        if (identical(ot, 'ordinal')) {
-          return(sprintf(
-            '%s. At %s, median P(Y >= %s) is %.1f percent (central 90 percent interval %.1f to %.1f percent). Experiment %d simulated outcome: %s. %s.',
-            w$title,
-            setting_txt,
-            s$threshold_category,
-            100 * s$expected_at_least[2],
-            100 * s$expected_at_least[1],
-            100 * s$expected_at_least[3],
-            draw(),
-            w$future[[draw()]][index()],
-            range_txt
-          ))
-        }
-        if (identical(ot, 'categorical')) {
-          return(sprintf(
-            '%s. At %s, median P(Y = %s) is %.1f percent (central 90 percent interval %.1f to %.1f percent). Experiment %d simulated outcome: %s. %s.',
-            w$title,
-            setting_txt,
-            s$target_category,
-            100 * s$expected_target[2],
-            100 * s$expected_target[1],
-            100 * s$expected_target[3],
-            draw(),
-            w$future[[draw()]][index()],
-            range_txt
-          ))
-        }
-        if (identical(ot, 'binary')) {
-          return(sprintf(
-            '%s. At %s, median event probability is %.1f percent (central 90 percent interval %.1f to %.1f percent), with %.1f percent simulated 1 outcomes across draws. Experiment %d shown. %s.',
-            w$title,
-            setting_txt,
-            100 * s$expected[2],
-            100 * s$expected[1],
-            100 * s$expected[3],
-            100 * s$future_event_rate,
-            draw(),
-            range_txt
-          ))
-        }
-        fmt <- world_number_format(w)
-        sprintf(
-          paste0(
-            '%s. At %s, median expected outcome ',
-            fmt,
-            ' %s; central 90 percent interval for a future outcome ',
-            fmt,
-            ' to ',
-            fmt,
-            '. Purple shared-draw curve and orange simulated outcomes show experiment %d. Bands are pointwise intervals. %s.'
-          ),
-          w$title,
-          setting_txt,
-          s$expected[2],
-          w$outcome_units,
-          s$future[1],
-          s$future[3],
-          draw(),
-          range_txt
-        )
+        world_plot_alt(world(), index(), draw(), current_summary())
       }
     )
     output$plot_description <- shiny::renderUI({

@@ -331,6 +331,68 @@ test_that("an interrupt with empty code collects the cell's last output", {
   expect_identical(journal_text(last[[1]]), "a\nb\n")
 })
 
+test_that("the journal knows which cell was running at a time", {
+  skip_if_not_installed("ellmer")
+  during <- list()
+  console <- fake_console(function(arguments) {
+    during <<- c(during, list(Sys.time()))
+    Sys.sleep(0.01)
+    if (length(during) == 2L) {
+      console_still_running()
+    } else {
+      console_says("[done]")
+    }
+  })
+  session <- console_session(tempdir(), console$client)
+  cell_at <- function(time) session$running_at(time)$execution_id
+  expect_null(cell_at(Sys.time()))
+  first <- journal_of(session$tool(r = "1"))[[1]]
+  between <- Sys.time()
+  expect_identical(
+    session$running_at(during[[1]]),
+    first[c("session_id", "execution_id")]
+  )
+  expect_false(session$is_running())
+  Sys.sleep(0.01)
+
+  # A cell runs until a later call has its end.
+  second <- journal_of(session$tool(python = "2", timeout_ms = 0L))[[1]]
+  expect_true(session$is_running())
+  waiting <- Sys.time()
+  expect_identical(cell_at(waiting), second$execution_id)
+  journal_of(session$tool())
+  expect_false(session$is_running())
+  for (time in list(during[[2]], waiting, during[[3]])) {
+    expect_identical(cell_at(time), second$execution_id)
+  }
+  expect_null(cell_at(between))
+  expect_null(cell_at(Sys.time() + 1))
+})
+
+test_that("a file made while one cell gave way to another belongs to neither", {
+  skip_if_not_installed("ellmer")
+  during <- list()
+  console <- fake_console(function(arguments) {
+    during <<- c(during, list(Sys.time()))
+    if (length(during) %in% c(1L, 3L)) {
+      console_still_running()
+    } else {
+      console_says("[done]")
+    }
+  })
+  session <- console_session(tempdir(), console$client)
+  session$tool(r = "slow()", timeout_ms = 0L)
+  # The first cell can write until Console has ended it.
+  session$tool(r = "2", control = "restart", timeout_ms = 0L)
+  expect_identical(session$running_at(during[[1]])$execution_id, "cell-1")
+  expect_null(session$running_at(during[[2]]))
+  # Without that, Console takes new code only when the last cell has ended.
+  session$tool(r = "3", timeout_ms = 0L)
+  session$tool(r = "4", timeout_ms = 0L)
+  expect_identical(session$running_at(during[[3]])$execution_id, "cell-3")
+  expect_identical(session$running_at(during[[4]])$execution_id, "cell-4")
+})
+
 test_that("chat shows the code of each cell with its output and plots in order", {
   skip_if_not_installed("ellmer")
   skip_if_not_installed("shiny")

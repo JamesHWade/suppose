@@ -325,6 +325,7 @@ console_results_text <- function(folder) {
     "\n\nCode can write files only in the folder `",
     folder,
     "`, under the working directory, and in the temporary folder. The person ",
-    "can open files there until this conversation closes, which removes them."
+    "can open files there until this conversation closes, which removes them. ",
+    "To offer one for their record, use stage_console_artifact."
   )
 }

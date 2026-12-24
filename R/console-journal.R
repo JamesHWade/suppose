@@ -14,9 +14,12 @@ console_lost_notice <- "[worker stopped: in-memory state lost]"
 
 # One conversation's cells. `record()` takes one call's arguments and the
 # replies to it, and returns the executions that it started, continued or
-# ended. `stopped` says that the person pressed Stop.
+# ended. `stopped` says that the person pressed Stop, and `started` is when the
+# call was made.
 console_journal <- function(session_id = basename(tempfile("console_"))) {
   cell <- NULL
+  # When each cell ran, by its execution.
+  times <- list()
   count <- 0L
   generation <- 1L
   used <- FALSE
@@ -30,7 +33,7 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
       lost <<- reason
     }
   }
-  open <- function(language, code, version) {
+  open <- function(language, code, version, started) {
     count <<- count + 1L
     cell <<- list(
       schema_version = 2L,
@@ -48,18 +51,25 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
       outcome = "running",
       segments = list()
     )
+    times[[cell$execution_id]] <<- list(started = started)
     used <<- TRUE
   }
   stopping <- FALSE
-  end <- function(outcome) {
+  end <- function(outcome, at = Sys.time()) {
     ended <- cell
     ended$outcome <- if (stopping) "interrupted" else outcome
+    times[[ended$execution_id]]$ended <<- at
     cell <<- NULL
     stopping <<- FALSE
     ended
   }
 
-  record <- function(arguments, replies, stopped = FALSE) {
+  record <- function(
+    arguments,
+    replies,
+    stopped = FALSE,
+    started = Sys.time()
+  ) {
     given <- names(arguments)
     language <- intersect(console_languages, given)
     control <- arguments$control
@@ -85,14 +95,17 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
     if (!is.null(cell)) {
       stopping <<- stopping || stopped || !is.null(control)
       if (length(language)) {
-        done <- list(end("finished"))
+        # Console takes new code only after the last cell, unless it is told to
+        # end that one.
+        at <- if (is.null(control)) started else Sys.time()
+        done <- list(end("finished", at))
       }
     }
     if (identical(control, "restart") && is.null(cell)) {
       start_again("restart")
     }
     if (length(language)) {
-      open(language, code, console_version(replies))
+      open(language, code, console_version(replies), started)
       stopping <<- stopped
     }
     if (is.null(cell)) {
@@ -125,7 +138,21 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
     }
     done
   }
-  list(record = record, is_open = function() !is.null(cell))
+  # The one cell that was running at a time, or NULL.
+  running_at <- function(time) {
+    running <- Filter(
+      function(t) time >= t$started && (is.null(t$ended) || time <= t$ended),
+      times
+    )
+    if (length(running) == 1L) {
+      list(session_id = session_id, execution_id = names(running))
+    }
+  }
+  list(
+    record = record,
+    is_open = function() !is.null(cell),
+    running_at = running_at
+  )
 }
 
 console_version <- function(replies) {

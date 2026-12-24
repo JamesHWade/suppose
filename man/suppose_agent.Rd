@@ -53,6 +53,8 @@ sandbox. It needs
 \item Code can write only to a temporary folder and to one that Suppose makes for
 it under \code{.suppose/console} in the working folder. Both are removed when the
 conversation closes. It has no network access.
+\item Code can also make a model snapshot or a comparison of submodels for your
+record. Chat offers it in the Record drawer, and only you can add it.
 \item Code can read the files that your account can read, and what it prints goes
 to your model provider. Suppose blocks the usual places for keys, such as
 \verb{~/.Renviron} and \verb{~/.ssh}, and passes on none of your environment

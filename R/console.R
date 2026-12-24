@@ -223,9 +223,9 @@ console_session <- function(
   }
   stopped <- function() isTRUE(controller$cancelled)
   # The result of a call, with what it ran for the record's journal.
-  answer <- function(arguments, replies, stopped = FALSE) {
+  answer <- function(arguments, replies, started, stopped = FALSE) {
     result <- console_result(replies)
-    executions <- journal$record(arguments, replies, stopped)
+    executions <- journal$record(arguments, replies, stopped, started)
     result@extra$suppose_executions <- executions
     result@extra$display <- console_display(result, executions)
     result
@@ -244,10 +244,11 @@ console_session <- function(
     asked <- arguments
     wait <- console_wait_ms(arguments$timeout_ms)
     arguments$timeout_ms <- as.integer(min(wait, console_first_wait_ms))
-    deadline <- Sys.time() + wait / 1000
+    started <- Sys.time()
+    deadline <- started + wait / 1000
     reply <- request(arguments)
     if (!reply$running || Sys.time() >= deadline) {
-      return(answer(asked, list(reply)))
+      return(answer(asked, list(reply), started))
     }
     busy <<- TRUE
     replies <- list(reply)
@@ -259,7 +260,7 @@ console_session <- function(
             finished <- force(expr)
             if (finished) {
               busy <<- FALSE
-              resolve(answer(asked, replies, stopping))
+              resolve(answer(asked, replies, started, stopping))
             }
           },
           error = function(e) {
@@ -302,6 +303,8 @@ console_session <- function(
     # The controller that Stop cancels, for the response that is starting.
     watch = function(value) controller <<- value,
     is_open = function() !is.null(connection),
+    is_running = function() busy || journal$is_open(),
+    running_at = journal$running_at,
     close = function() {
       if (!is.null(connection)) {
         connection <<- NULL

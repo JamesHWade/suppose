@@ -119,6 +119,7 @@ suppose_app <- function(
     judgment_ui("expectation"),
     expectation_check_ui("expectation_check"),
     model_reference_ui("model_reference"),
+    artifact_ui("artifact"),
     measurement_import_ui("import"),
     observations_ui("measurements"),
     updates_ui("learning"),
@@ -440,18 +441,20 @@ inquiry_server <- function(
     },
     publish_form = function(draft) {
       saved <- shiny::isolate(state$forms())
+      # The latest draft is the last one.
+      saved[[draft$form]] <- NULL
       saved[[draft$form]] <- draft
       state$forms(saved)
       shinychat::chat_drawer_show("inquiry", session = session)
-      step <- forecast_draft_step(draft$form)
       session$sendCustomMessage(
         "suppose-open-section",
-        if (is.null(step)) {
-          paste0(draft$form, "-panel")
-        } else {
-          paste0("forecast-", step, "_step")
-        }
+        workbench_form_section(draft$form)
       )
+    },
+    get_workspace = function() {
+      if (is.function(agent$client$inquiry_workspace)) {
+        agent$client$inquiry_workspace()
+      }
     }
   )
   assistant$messages <- initial$conversation %||%
