@@ -287,6 +287,30 @@ test_that("beliefs piled up at zero can still be compared", {
   expect_gte(out$relative_lift$lower, -1)
 })
 
+test_that("rates packed close to 100% are compared as precisely as those near 0%", {
+  compare <- function(first, second) {
+    offer <- function(name, shape) {
+      list(offer = name, alpha = shape[1], beta = shape[2])
+    }
+    compare_rates(offer("A", first), offer("B", second), c(20, 20), 0)
+  }
+  # Two offers with the same belief are equally likely to be the better one.
+  for (shape in list(c(1, 0.03), c(0.03, 1), c(0.04, 0.04))) {
+    same <- compare(shape, shape)
+    expect_equal(same$probability_second_higher, 0.5, tolerance = 1e-4)
+    expect_equal(same$difference$median, 0, tolerance = 1e-6)
+  }
+  # Counting refusals instead of purchases reverses the difference.
+  high <- compare(c(1, 0.03), c(2, 0.05))
+  low <- compare(c(0.03, 1), c(0.05, 2))
+  expect_equal(
+    high$probability_second_higher,
+    1 - low$probability_second_higher,
+    tolerance = 1e-4
+  )
+  expect_equal(high$difference$lower, -low$difference$upper, tolerance = 1e-4)
+})
+
 test_that("cohort sizes and comparisons that make no sense are refused", {
   p <- adoption_prior()
   for (size in list(0, 2.5, NA, 2e6, c(10, 20), "ten")) {

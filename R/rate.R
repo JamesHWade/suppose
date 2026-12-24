@@ -408,36 +408,31 @@ rate_contrast_cdf <- function(first, second) {
   sd <- function(r) rate_summary(r, 0.5)$sd
   over_first <- sd(first) <= sd(second)
   fixed <- if (over_first) first else second
+  other <- if (over_first) second else first
   n <- 4000
-  nodes <- stats::qbeta((seq_len(n) - 0.5) / n, fixed$alpha, fixed$beta)
+  u <- (seq_len(n) - 0.5) / n
+  # Each value is held as a rate and as its distance from 1. A rate very close to
+  # 1 is rounded to 1, but the distance is still exact.
+  p <- stats::qbeta(u, fixed$alpha, fixed$beta)
+  q <- stats::qbeta(u, fixed$beta, fixed$alpha, lower.tail = FALSE)
+  # P(other <= limit), or P(other >= limit), given both forms of the limit.
+  average <- function(limit, distance) {
+    mean(ifelse(
+      limit <= 0.5,
+      stats::pbeta(limit, other$alpha, other$beta, lower.tail = over_first),
+      stats::pbeta(distance, other$beta, other$alpha, lower.tail = !over_first)
+    ))
+  }
   list(
     difference = function(d) {
-      mean(
-        if (over_first) {
-          stats::pbeta(nodes + d, second$alpha, second$beta)
-        } else {
-          stats::pbeta(
-            nodes - d,
-            first$alpha,
-            first$beta,
-            lower.tail = FALSE
-          )
-        }
-      )
+      if (over_first) average(p + d, q - d) else average(p - d, q + d)
     },
     ratio = function(r) {
-      mean(
-        if (over_first) {
-          stats::pbeta(nodes * r, second$alpha, second$beta)
-        } else {
-          stats::pbeta(
-            nodes / r,
-            first$alpha,
-            first$beta,
-            lower.tail = FALSE
-          )
-        }
-      )
+      if (over_first) {
+        average(p * r, (1 - r) + q * r)
+      } else {
+        average(p / r, (r - 1 + q) / r)
+      }
     }
   )
 }
