@@ -533,7 +533,7 @@ rate_cohort_sizes <- function(
       any(cohort_size != floor(cohort_size))
   ) {
     abort_suppose(
-      "{.arg cohort_size} must be a whole number from 1 to {rate_max_cohort}, or one named number for each offer.",
+      "{.arg cohort_size} must be a whole number from 1 to {format_count(rate_max_cohort)}, or one named number for each offer.",
       call = call
     )
   }
@@ -746,6 +746,11 @@ format_chance <- function(x) {
   }
 }
 
+# 100,000, not 1e+05.
+format_count <- function(x) {
+  format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+}
+
 # Differences between rates are percentage points, not percent of a rate.
 format_points <- function(x) {
   sprintf("%.1f", 100 * x)
@@ -760,7 +765,7 @@ rate_print_cohort <- function(rate, cohort, threshold, assumed = FALSE) {
     )
   }
   cli::cli_text(
-    "In a cohort of {cohort$size}: {cohort$lower} to {cohort$upper} events, median {cohort$median}. Chance of at least {cohort$events_needed}, the fewest that reach {format_rate(threshold)}: {format_chance(cohort$probability_at_least)}."
+    "In a cohort of {format_count(cohort$size)}: {format_count(cohort$lower)} to {format_count(cohort$upper)} events, median {format_count(cohort$median)}. Chance of at least {format_count(cohort$events_needed)}, the fewest that reach {format_rate(threshold)}: {format_chance(cohort$probability_at_least)}."
   )
 }
 
@@ -783,7 +788,7 @@ print.suppose_rate_prior <- function(x, ...) {
   for (offer in x$offers) {
     s <- rate_summary(offer, x$claim$threshold)
     cli::cli_text(
-      "{offer$offer}: {format_rate(s$median)}, central 90% interval {format_rate(s$lower)} to {format_rate(s$upper)}. Beta({signif(offer$alpha, 3)}, {signif(offer$beta, 3)}), worth about {signif(offer$worth_outcomes, 2)} earlier outcomes."
+      "{offer$offer}: {format_rate(s$median)}, central 90% interval {format_rate(s$lower)} to {format_rate(s$upper)}. Beta({signif(offer$alpha, 3)}, {signif(offer$beta, 3)}), worth about {format_count(signif(offer$worth_outcomes, 2))} earlier outcomes."
     )
   }
   cli::cli_text(

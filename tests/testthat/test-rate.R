@@ -431,3 +431,17 @@ test_that("printed beliefs, predictions and scenarios say what they mean", {
     )
   })
 })
+
+test_that("large counts are printed in full", {
+  prior <- adoption_prior()
+  results <- list(
+    predict_rate(prior, 1e5),
+    rate_scenario(prior, "Every account", cohort_size = 1e5)
+  )
+  for (x in results) {
+    printed <- paste(cli::cli_fmt(print(x)), collapse = " ")
+    expect_match(printed, "In a cohort of 100,000:")
+    expect_match(printed, "at least 20,000,")
+  }
+  expect_error(predict_rate(prior, 1e7), "from 1 to 1,000,000")
+})
