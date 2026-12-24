@@ -168,11 +168,15 @@ console_results <- function(
   )
   remove <- function() {
     if (state$made) {
-      state$made <- FALSE
       # Code made these files, so nothing here may follow a link out of the
       # folder. unlink() removes a link and leaves what it points to, but with
       # `force` it would first change the permissions there.
       unlink(root, recursive = TRUE, expand = FALSE)
+      if (dir.exists(root)) {
+        unlock_folders(root)
+        unlink(root, recursive = TRUE, expand = FALSE)
+      }
+      state$made <- dir.exists(root)
     }
     parent$close()
   }
@@ -185,6 +189,16 @@ console_results <- function(
     path = if (state$made) root,
     remove = remove
   )
+}
+
+# Code can also leave a folder that nobody may change. Only real folders get
+# their permissions back, never what a link points to.
+unlock_folders <- function(path) {
+  Sys.chmod(path, "0700")
+  entries <- fs::dir_info(path, all = TRUE, fail = FALSE)
+  for (folder in entries$path[entries$type == "directory"]) {
+    unlock_folders(folder)
+  }
 }
 
 # One conversation's copies, in a folder of their own. `update()` runs before

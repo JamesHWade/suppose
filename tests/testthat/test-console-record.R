@@ -155,7 +155,15 @@ test_that("closing follows no link that code left behind", {
     file.path(outside, "mine.txt"),
     file.path(results$path, "file.txt")
   )
+  # Folders that code locked, with a link inside.
+  locked <- file.path(results$path, "locked")
+  dir.create(file.path(locked, "deeper"), recursive = TRUE)
+  file.symlink(outside, file.path(locked, "deeper", "folder"))
+  Sys.chmod(file.path(locked, "deeper"), "0500")
+  Sys.chmod(locked, "0000")
+  Sys.chmod(outside, "0750")
   results$remove()
+  expect_identical(as.character(file.mode(outside)), "750")
   expect_length(list.files(folder, all.files = TRUE, no.. = TRUE), 0)
   expect_identical(readLines(file.path(outside, "mine.txt")), "mine")
   expect_identical(
