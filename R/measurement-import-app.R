@@ -69,6 +69,25 @@ measurement_import_ui <- function(id) {
   )
 }
 
+comma_words <- function(text) {
+  out <- trimws(strsplit(text %||% "", "[,\n]")[[1]])
+  out[nzchar(out)]
+}
+
+predictor_rows_ui <- function(rows, fields) {
+  shiny::tags$div(
+    style = "overflow-x:auto;",
+    shiny::tags$table(
+      class = "table table-sm",
+      shiny::tags$caption("First 20 linked predictor rows"),
+      shiny::tags$thead(shiny::tags$tr(lapply(fields, shiny::tags$th))),
+      shiny::tags$tbody(lapply(utils::head(rows, 20), function(row) {
+        shiny::tags$tr(lapply(row, shiny::tags$td))
+      }))
+    )
+  )
+}
+
 measurement_import_server <- function(
   id,
   current,
@@ -88,44 +107,59 @@ measurement_import_server <- function(
         status(cli::ansi_strip(conditionMessage(e)))
       })
     }
-    words <- function(text) {
-      out <- trimws(strsplit(text %||% "", "[,\n]")[[1]])
-      out[nzchar(out)]
-    }
     values <- shiny::reactive({
       v <- measurement_form_defaults(current())
       for (name in names(v)) {
         value <- input[[name]]
         if (!is.null(value)) v[[name]] <- value
       }
-      v$predictor_columns <- words(input$predictor_columns)
-      v$predictor_units <- words(input$predictor_units)
+      v$predictor_columns <- comma_words(input$predictor_columns)
+      v$predictor_units <- comma_words(input$predictor_units)
       v
     })
     form_state <- function() {
       list(values = values(), version = object_id(values()))
+    }
+    # A table from the sandbox can outlive the file and the folder, so chat may
+    # not be able to offer it again after the record changes. A new preview shows
+    # it against the record as it is now, and only a click attaches it.
+    moved <- function(d) {
+      !is.null(d$artifact) &&
+        !identical(d$base_id, proposal_basis_id(current()))
     }
     preview <- function(v, original = source()) {
       guard()
       if (is.null(current())) {
         abort_suppose("Start an inquiry before importing a table.")
       }
+      again <- moved(original)
+      if (again) {
+        original <- rebase_draft(original, current())
+      }
       result <- measurement_form_preview(current(), v, original)
+      source(original)
       staged(list(
         result = result,
         values = v,
         base_id = proposal_basis_id(current())
       ))
-      status(
-        "Review the mapped measurements and provenance, then attach the table explicitly."
-      )
+      status(paste(
+        c(
+          if (again) {
+            "Your record changed after chat offered this table. Check that it still belongs."
+          },
+          "Review the mapped measurements and provenance, then attach the table explicitly."
+        ),
+        collapse = " "
+      ))
     }
     restore <- function(d, force = FALSE) {
       safely({
         check_seal(d, "suppose_form_draft")
         if (
           !identical(d$form, "import") ||
-            !identical(d$base_id, proposal_basis_id(current()))
+            (is.null(d$artifact) &&
+              !identical(d$base_id, proposal_basis_id(current())))
         ) {
           abort_suppose(
             "The record changed. Ask chat to prepare this table again.",
@@ -161,8 +195,13 @@ measurement_import_server <- function(
         preview(d$values, d)
       })
     }
+    # Another inquiry starts over. Anything else that enters the record, such as
+    # what code just ran, leaves the table and its origin.
+    inquiry <- distinct_reactive(function() {
+      current()$revisions[[1]]$claim$id
+    })
     shiny::observeEvent(
-      current()$revisions[[1]]$claim$id,
+      inquiry(),
       {
         staged(NULL)
         source(NULL)
@@ -186,6 +225,10 @@ measurement_import_server <- function(
         measurement_table(text)
         shiny::updateTextAreaInput(session, "csv_text", value = text)
         staged(NULL)
+        # The person's own file takes the place of one from the sandbox.
+        if (!is.null(source()$artifact)) {
+          source(NULL)
+        }
         status(
           "Table loaded. Review the column mapping and provenance, then preview."
         )
@@ -256,22 +299,15 @@ measurement_import_server <- function(
         ),
         observations_summary(p$result$data),
         if (!is.null(p$result$predictors)) {
-          shiny::tags$div(
-            style = "overflow-x:auto;",
-            shiny::tags$table(
-              class = "table table-sm",
-              shiny::tags$caption("First 20 linked predictor rows"),
-              shiny::tags$thead(shiny::tags$tr(lapply(
-                c("observation_id", v$predictor_columns),
-                shiny::tags$th
-              ))),
-              shiny::tags$tbody(lapply(
-                utils::head(p$result$predictors$rows, 20),
-                function(row) {
-                  shiny::tags$tr(lapply(row, shiny::tags$td))
-                }
-              ))
-            )
+          predictor_rows_ui(
+            p$result$predictors$rows,
+            c("observation_id", v$predictor_columns)
+          )
+        },
+        if (!is.null(source()$artifact)) {
+          shiny::tagList(
+            artifact_table_note(),
+            artifact_origin_ui(current(), source(), source()$artifact)
           )
         },
         shiny::tags$p(

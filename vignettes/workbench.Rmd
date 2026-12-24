@@ -193,6 +193,12 @@ plot, its limitations and the code behind it. Add it, ask for a change, or decli
 Only you can add it. The record keeps where it came from, and it stays when the
 folder goes.
 
+Tables work the same way. A cleaned table of measurements opens in **Import a
+table**, with its columns already mapped. Predictors for measurements that you
+already have appear under **Files from the sandbox**, where you can correct their
+units and source. Check that a table holds what was measured: Suppose can say which
+code was running when the file last changed, but not whether the numbers are real.
+
 What code prints goes to your model provider, like the rest of the conversation.
 Suppose blocks the usual places for keys, such as `~/.Renviron` and `~/.ssh`, but
 other private files stay readable. Console keeps its own recording of all code and

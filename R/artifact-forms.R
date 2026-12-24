@@ -1,10 +1,9 @@
 # Files from the sandbox that chat offers for the record. Suppose reads and
 # checks a file (R/console-file.R) and stages a copy of its text, so nothing
 # that code does to the file later matters. The person reviews the copy in the
-# drawer (R/artifact-app.R), and only the person can add it.
-
-# The kinds that the drawer can show.
-artifact_reviews <- c("model_world", "projection")
+# drawer (R/artifact-app.R), and only the person can add it. A table of
+# measurements goes to the form that imports tables, where its columns are
+# mapped (R/measurement-import-app.R).
 
 # Files that can wait at once. Each one is saved with the conversation.
 artifact_waiting_limit <- 5L
@@ -32,14 +31,26 @@ artifact_title <- function(kind, content) {
   switch(
     kind,
     model_world = content$title,
-    projection = projection_title(content)
+    projection = projection_title(content),
+    observations = content$data$source,
+    predictors = paste(names(content$units), collapse = ", ")
   )
 }
 
 # Why the record cannot take this content as it is now, or NULL.
 artifact_obstacle <- function(x, kind, content) {
   held <- function(name) vapply(x[[name]], `[[`, character(1), "id")
-  if (content$id %in% held(artifact_collections[[kind]])) {
+  # Predictors are sealed with the time, so the same table gets a new identifier.
+  again <- kind == "predictors" &&
+    any(vapply(
+      x$predictors,
+      function(p) {
+        identical(p$evidence_id, content$evidence_id) &&
+          isTRUE(all.equal(p$rows, content$rows))
+      },
+      logical(1)
+    ))
+  if (again || content$id %in% held(artifact_collections[[kind]])) {
     return(paste0(
       "The record already holds this ",
       tolower(artifact_kinds[[kind]]$label),
@@ -59,7 +70,50 @@ artifact_obstacle <- function(x, kind, content) {
   NULL
 }
 
-stage_artifact <- function(state, workspace, path, kind, source_quote, reason) {
+# What `table` can say about each kind of table.
+artifact_table_fields <- function(kind) {
+  switch(
+    kind,
+    observations = names(measurement_mapping_types()),
+    predictors = c("measurements_id", "predictor_units", "source"),
+    character()
+  )
+}
+
+# What a file becomes in the record. Only a table of predictors needs the
+# record and what is said about it.
+artifact_content <- function(kind, text, x, table, author) {
+  if (kind != "predictors") {
+    return(parse_artifact(text, kind))
+  }
+  data <- measurement_table(text)
+  fields <- setdiff(names(data), "observation_id")
+  data[fields] <- lapply(fields, function(name) table_numbers(data, name))
+  if (length(table$predictor_units) != length(fields)) {
+    abort_suppose(
+      "Give one unit for each predictor, in the order of the columns: {.val {fields}}.",
+      "units"
+    )
+  }
+  regression_predictors(
+    x,
+    table$measurements_id,
+    data,
+    stats::setNames(as.character(table$predictor_units), fields),
+    table$source,
+    author
+  )
+}
+
+stage_artifact <- function(
+  state,
+  workspace,
+  path,
+  kind,
+  source_quote,
+  reason,
+  table = NULL
+) {
   check_quote(source_quote, state$messages)
   check_text(reason, "reason")
   if (is.null(workspace)) {
@@ -68,9 +122,21 @@ stage_artifact <- function(state, workspace, path, kind, source_quote, reason) {
       "console"
     )
   }
-  if (!rlang::is_string(kind) || !kind %in% artifact_reviews) {
+  if (!rlang::is_string(kind) || !kind %in% names(artifact_kinds)) {
     abort_suppose(
-      "{.arg artifact_kind} must be one of {.val {artifact_reviews}}.",
+      "{.arg artifact_kind} must be one of {.val {names(artifact_kinds)}}.",
+      "artifact_format"
+    )
+  }
+  table <- Filter(Negate(is.null), as.list(table))
+  allowed <- artifact_table_fields(kind)
+  if (!all(names(table) %in% allowed)) {
+    abort_suppose(
+      if (length(allowed)) {
+        "For {.val {kind}}, {.arg table} can hold only {.field {allowed}}."
+      } else {
+        "Leave out {.arg table} for {.val {kind}}."
+      },
       "artifact_format"
     )
   }
@@ -90,7 +156,44 @@ stage_artifact <- function(state, workspace, path, kind, source_quote, reason) {
     )
   }
   file <- read_artifact_file(path, workspace$working_dir, kind)
-  content <- parse_artifact(file$text, kind)
+  origin <- c(
+    list(kind = kind),
+    file[c("path", "bytes", "sha256")],
+    workspace$running_at(file$changed_at)
+  )
+  if (kind == "observations") {
+    return(stage_measurement_file(
+      state,
+      origin,
+      file$text,
+      table,
+      source_quote,
+      reason
+    ))
+  }
+  if (kind == "predictors" && is.null(table$measurements_id)) {
+    ids <- vapply(state$request$base$observations, `[[`, character(1), "id")
+    if (!length(ids)) {
+      abort_suppose(
+        "The record holds no measurements that these predictors could describe.",
+        "reference"
+      )
+    }
+    if (length(ids) > 1L) {
+      abort_suppose(
+        "Say which measurements these predictors describe, with {.field measurements_id}: {.or {.val {ids}}}.",
+        "reference"
+      )
+    }
+    table$measurements_id <- ids
+  }
+  content <- artifact_content(
+    kind,
+    file$text,
+    state$request$base,
+    table,
+    author = "You"
+  )
 
   form <- artifact_form(file$path)
   waiting <- Filter(
@@ -122,14 +225,13 @@ stage_artifact <- function(state, workspace, path, kind, source_quote, reason) {
   }
 
   values <- c(
-    list(kind = kind),
-    file[c("path", "bytes", "sha256")],
-    workspace$running_at(file$changed_at),
+    origin,
     list(
       title = artifact_title(kind, content),
       content_id = content$id,
       text = file$text
-    )
+    ),
+    if (length(table)) list(table = table)
   )
   state$request$form_drafts[[form]] <- seal(
     list(
@@ -151,13 +253,37 @@ stage_artifact <- function(state, workspace, path, kind, source_quote, reason) {
   )
 }
 
+# A form in the browser keeps one kind of line end, so the text gets that one
+# first: what the person attaches can then be compared with it.
+stage_measurement_file <- function(
+  state,
+  origin,
+  text,
+  table,
+  source_quote,
+  reason
+) {
+  result <- stage_workbench_form(
+    state,
+    "import",
+    c(list(csv_text = gsub("\r\n?", "\n", text)), table),
+    source_quote,
+    reason
+  )
+  draft <- state$request$form_drafts$import
+  draft$id <- NULL
+  draft$artifact <- origin
+  state$request$form_drafts$import <- seal(draft, "suppose_form_draft")
+  c(list(file = origin), result)
+}
+
 artifact_form_tools <- function(id, guard, state, receipt, get_workspace) {
   workspace <- get_workspace()
   if (is.null(workspace)) {
     return(list())
   }
   list(ellmer::tool(
-    function(path, artifact_kind, source_quote, reason) {
+    function(path, artifact_kind, source_quote, reason, table = NULL) {
       guard(id)
       result <- stage_artifact(
         state,
@@ -165,7 +291,8 @@ artifact_form_tools <- function(id, guard, state, receipt, get_workspace) {
         path,
         artifact_kind,
         source_quote,
-        reason
+        reason,
+        table
       )
       receipt(
         "stage_console_artifact",
@@ -173,22 +300,25 @@ artifact_form_tools <- function(id, guard, state, receipt, get_workspace) {
           path = path,
           artifact_kind = artifact_kind,
           source_quote = source_quote,
-          reason = reason
+          reason = reason,
+          table = table
         ),
         result
       )
     },
     paste(
       "Offer the person one file that code in the sandbox wrote, for their record.",
-      "Use it when they want to keep a model or a comparison made there, not for scratch output.",
+      "Use it when they want to keep a model, a comparison or a table made there, not for scratch output.",
       paste0(
         "The file must be in `",
         workspace$folder,
         "`, hold data only, and be written by code that has finished."
       ),
-      "Write the object unchanged with",
-      paste0("`", artifact_write_code, "`."),
+      "Write a model or comparison unchanged with",
+      paste0("`", artifact_write_code, "`,"),
+      "and a table with `utils::write.csv(x, path, row.names = FALSE)`.",
       "Suppose never opens .rds files.",
+      "Tables are for real measurements: never offer simulated or filled-in numbers, and do not call outcomes unseen once code or you have looked at them.",
       "To offer a comparison, first offer the snapshot of its reference model, unless the record holds it.",
       "Offering the same path again replaces the earlier offer.",
       "The person sees the file in the Record panel after this response, and adds or declines it there. Do not say that it was added."
@@ -198,16 +328,34 @@ artifact_form_tools <- function(id, guard, state, receipt, get_workspace) {
         "The file, relative to the working folder."
       ),
       artifact_kind = ellmer::type_enum(
-        artifact_reviews,
+        names(artifact_kinds),
         paste(
-          "model_world: a snapshot made by suppose::inspect_model() or suppose::project_submodel().",
-          "projection: a comparison made by suppose::compare_submodels()."
+          "model_world: JSON, a snapshot made by suppose::inspect_model() or suppose::project_submodel().",
+          "projection: JSON, a comparison made by suppose::compare_submodels().",
+          "observations: CSV, one row for each measurement, with an ID, an outcome and up to five numeric predictors.",
+          "predictors: CSV, observation_id and one to five numeric columns for every row of measurements that the record already holds."
         )
       ),
       source_quote = ellmer::type_string(
         "Exact words of the person that ask for this."
       ),
-      reason = ellmer::type_string("Why this belongs in their record.")
+      reason = ellmer::type_string("Why this belongs in their record."),
+      table = do.call(
+        ellmer::type_object,
+        c(
+          list(
+            "Only for a table: what its columns mean and where the numbers come from, as the person stated it. For predictors, give only measurements_id, predictor_units and source."
+          ),
+          measurement_mapping_types(),
+          list(
+            measurements_id = ellmer::type_string(
+              "Which measurements in the record the predictors describe.",
+              required = FALSE
+            ),
+            .required = FALSE
+          )
+        )
+      )
     ),
     name = "stage_console_artifact",
     annotations = inquiry_draft_annotations()

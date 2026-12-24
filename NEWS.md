@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* Chat can also offer you a table that code prepared in the sandboxed Console. A cleaned table of measurements opens in **Import a table** with its columns mapped, and predictors for measurements you already have appear under **Files from the sandbox**. You can correct the units, the source and the mapping before you add a table. The record says whether you changed it, and which code was running when the file last changed.
+
+* A table waiting in **Import a table** is no longer cleared when something else enters the record, such as a saved analysis.
+
 * Chat can offer you a model snapshot, or a comparison of submodels, that code made in the sandboxed Console. It appears under **Files from the sandbox** in the Record drawer, with a plot, its limitations, and the code that was running when the file last changed. Nothing enters the record until you add it. The record then keeps where it came from: the file and its hash, the code, your words, and who added it. Suppose checks every file before it shows it, and never opens `.rds` files. Records that hold an added file use schema 19, which earlier versions of Suppose cannot read.
 
 * Code in the sandboxed Console can now make files for you, such as a cleaned table. It writes them to one new folder under `.suppose/console` in the working folder. Your other files stay read-only. Closing the conversation removes the folder.

@@ -1,7 +1,3 @@
-question_record <- function() {
-  elicitation_record(claim("Do we need every sensor?", author = "Ada"))
-}
-
 # The panel with what chat offered. `id_of(title)` is the draft that a click names.
 review_files <- function(record, drafts, code) {
   shiny::testServer(
@@ -238,6 +234,83 @@ test_that("adding one file settles only what it changes for the others", {
     expect_length(current()$artifacts, 1)
     choose(artifact_form(other))
     expect_match(text("decide"), "record changed after")
+  })
+})
+
+test_that("a person corrects a table of predictors before adding it", {
+  skip_if_no_app()
+  skip_if_not_installed("ellmer")
+  x <- measured_record()
+  workspace <- fixture_workspace()
+  csv <- c(
+    "observation_id,humidity,flow",
+    paste0("R", 1:6, ",", 41:46, ",", 6:1)
+  )
+  path <- workspace_file(workspace, csv, "more.csv")
+  about <- list(predictor_units = c("%", "L/min"), source = "Hygrometer log")
+  s <- offer_session(x, workspace)
+  s$offer(path, "predictors", table = about)
+  other <- workspace_file(
+    workspace,
+    c("observation_id,wind", paste0("R", 1:6, ",", 1:6)),
+    "wind.csv"
+  )
+  s$offer(
+    other,
+    "predictors",
+    table = list(predictor_units = "m/s", source = "Weather station")
+  )
+  s$session$finish(s$id, "Offered.")
+  review_files(x, s$published$drafts, {
+    type <- function(field, value) {
+      id <- paste0("a-", artifact_input(forms()[[shown()]], field))
+      do.call(session$setInputs, stats::setNames(list(value), id))
+    }
+    expect_match(text("about"), "Table of predictors: humidity, flow")
+    expect_match(text("about"), "nothing simulated or filled in")
+    expect_match(html("about"), "Hygrometer log", fixed = TRUE)
+    expect_match(text("about"), "R6 46 1", fixed = TRUE)
+    # A table of predictors has no plot.
+    expect_error(output[["a-plot"]], class = "shiny.silent.error")
+    # A correction that cannot work is no choice.
+    type("predictor_units", "%")
+    expect_match(text("decide"), "one unit for each predictor")
+    expect_no_match(text("decide"), "Add to my record")
+    click("add")
+    expect_identical(current(), x)
+    type("predictor_units", "%, mL/min")
+    # Another file has fields of its own, and what was typed here stays.
+    choose(artifact_form(other))
+    expect_match(html("about"), "m/s", fixed = TRUE)
+    expect_no_match(html("about"), "mL/min", fixed = TRUE)
+    choose(artifact_form(path))
+    expect_match(html("about"), "mL/min", fixed = TRUE)
+    click("add")
+    p <- current()$predictors[[1]]
+    expect_identical(unlist(p$units), c(humidity = "%", flow = "mL/min"))
+    expect_identical(p$source, "Hygrometer log")
+    expect_identical(p$author, "Ada")
+    expect_identical(p$evidence_id, x$observations[[1]]$id)
+    entry <- current()$artifacts[[1]]
+    expect_identical(entry$attached_id, p$id)
+    expect_true(entry$edited)
+    expect_match(text("kept"), "Changed by hand")
+    expect_no_match(html("kept"), "<button")
+
+    path <- withr::local_tempfile(fileext = ".json")
+    write_record(current(), path)
+    back <- read_record(path)
+    expect_identical(back$artifacts, current()$artifacts)
+    # The same table is not offered to the record twice.
+    again <- offer_session(back, workspace)
+    expect_error(
+      again$offer(
+        file.path(workspace$folder, "more.csv"),
+        "predictors",
+        table = about
+      ),
+      "already holds this table of predictors"
+    )
   })
 })
 

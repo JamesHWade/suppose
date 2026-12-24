@@ -20,8 +20,9 @@ deputy_version <- "0.0.0.9002"
 #' * Code can write only to a temporary folder and to one that Suppose makes for
 #'   it under `.suppose/console` in the working folder. Both are removed when the
 #'   conversation closes. It has no network access.
-#' * Code can also make a model snapshot or a comparison of submodels for your
-#'   record. Chat offers it in the Record drawer, and only you can add it.
+#' * Code can also make a model snapshot, a comparison of submodels, or a table of
+#'   measurements or predictors for your record. Chat offers it in the Record
+#'   drawer, and only you can add it.
 #' * Code can read the files that your account can read, and what it prints goes
 #'   to your model provider. Suppose blocks the usual places for keys, such as
 #'   `~/.Renviron` and `~/.ssh`, and passes on none of your environment
