@@ -438,7 +438,7 @@ record_regression_sensitivity <- function(
       "suppose_regression_sensitivity_entry"
     ))
   )
-  x$schema_version <- 13L
+  x$schema_version <- max(x$schema_version, 13L)
   validate_record(x)
   x
 }
