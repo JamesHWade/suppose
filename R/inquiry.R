@@ -177,6 +177,8 @@ inquiry_tools <- function(
               world_inventory
             ),
             model_implications = plain(state$request$base$model_implications),
+            cohorts = cohort_inventory(state$request$base),
+            rates = rate_inventory(state$request$base),
             workbench_forms = plain(state$request$form_state),
             summary = e$prediction$summary,
             assumptions = e$candidate$assumptions,

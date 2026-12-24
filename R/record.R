@@ -204,10 +204,10 @@ validate_record <- function(x) {
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
       !x$schema_version %in%
-        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 15.",
+      "Unsupported bundle schema; this version reads schemas 1 through 16.",
       "schema"
     )
   }
@@ -233,7 +233,9 @@ validate_record <- function(x) {
           "regression_assessments",
           "regression_sensitivities",
           "model_worlds",
-          "model_implications"
+          "model_implications",
+          "cohorts",
+          "rates"
         )
       ),
       c("schema_version", "record_id", "revisions")
@@ -296,6 +298,8 @@ validate_record <- function(x) {
   validate_regression_tests(x)
   validate_regression_sensitivities(x)
   validate_model_worlds(x)
+  validate_cohort_evidence(x)
+  validate_rates(x)
   invisible(x)
 }
 
@@ -434,7 +438,14 @@ restore_record_types <- function(z) {
           "suppose_regression_test_data",
           "suppose_regression_assessment",
           "suppose_regression_sensitivity",
-          "suppose_regression_sensitivity_entry"
+          "suppose_regression_sensitivity_entry",
+          "suppose_cohorts",
+          "suppose_cohort_evidence",
+          "suppose_rate_judgment",
+          "suppose_rate_prior",
+          "suppose_rate_update",
+          "suppose_rate_scenario",
+          "suppose_rate_entry"
         )
   ) {
     fields <- switch(
@@ -474,6 +485,10 @@ restore_record_types <- function(z) {
         "excluded_ids"
       ),
       suppose_observations = c("missing_ids", "repeated_ids"),
+      suppose_cohorts = "missing_ids",
+      suppose_rate_judgment = c("observed", "issues"),
+      suppose_rate_prior = "notes",
+      suppose_rate_update = "notes",
       character()
     )
     for (field in fields) {
@@ -508,6 +523,21 @@ print.suppose_record <- function(x, ...) {
       cli::cli_text(
         "Revision {a$revision}: {length(d$rows)} rows from {d$source}; {length(d$missing_ids)} missing; use {d$role}, exposure {d$exposure}."
       )
+    }
+  }
+  if (length(x$cohorts)) {
+    cli::cli_h3("Attached cohort results")
+    for (a in x$cohorts) {
+      d <- a$data
+      cli::cli_text(
+        "Revision {a$revision}: {length(d$rows[[1]])} rows from {d$source}; {length(d$missing_ids)} not known yet; {gsub('_', ' ', d$evidence_kind)}, use {d$role}, exposure {d$exposure}."
+      )
+    }
+  }
+  if (length(x$rates)) {
+    cli::cli_h3("Results about a rate")
+    for (entry in x$rates) {
+      cli::cli_text("Revision {entry$revision} ({entry$kind}): {entry$reason}")
     }
   }
   if (length(x$model_extensions)) {

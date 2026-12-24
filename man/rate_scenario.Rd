@@ -15,7 +15,7 @@ rate_scenario(
 )
 }
 \arguments{
-\item{x}{A result of \code{\link[=rate_prior]{rate_prior()}}.}
+\item{x}{A result of \code{\link[=rate_prior]{rate_prior()}} or \code{\link[=update_rate]{update_rate()}}.}
 
 \item{label}{Short name for the scenario.}
 

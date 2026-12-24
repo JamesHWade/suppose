@@ -12,7 +12,7 @@
       read_record(path)
     Condition
       Error in `validate_record()`:
-      ! Unsupported bundle schema; this version reads schemas 1 through 15.
+      ! Unsupported bundle schema; this version reads schemas 1 through 16.
 
 ---
 

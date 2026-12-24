@@ -44,6 +44,8 @@ record_summary <- function(x) {
     regression_test_data = plain(x$regression_test_data),
     regression_sensitivities = plain(x$regression_sensitivities),
     model_worlds = lapply(x$model_worlds, world_inventory),
-    model_implications = plain(x$model_implications)
+    model_implications = plain(x$model_implications),
+    cohorts = plain(x$cohorts),
+    rates = plain(x$rates)
   )
 }

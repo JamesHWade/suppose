@@ -16,7 +16,7 @@
       measurement_import(path, role = "exploration", exposure = "explored")
     Condition
       Error in `import_observations()`:
-      ! CSV outcomes must be numeric or blank for missing values.
+      ! CSV column outcome must hold numbers, or be blank for missing values.
 
 # previous exposure blocks independent assessment and double updating
 

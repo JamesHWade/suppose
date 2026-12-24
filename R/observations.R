@@ -49,18 +49,7 @@ import_observations <- function(
     exposure,
     c("unknown", "unseen", "explored", "prior")
   )
-  if (role == "assessment" && exposure != "unseen") {
-    abort_suppose(
-      "Assessment requires an explicit declaration of unseen outcomes. Use exploration for previously examined or uncertain evidence.",
-      "exposure"
-    )
-  }
-  if (role == "update" && exposure %in% c("prior", "unknown")) {
-    abort_suppose(
-      "Updating requires known evidence exposure and cannot reuse observations already incorporated into the prior.",
-      "exposure"
-    )
-  }
+  check_evidence_use(role, exposure)
   check_number(scale, "scale")
   check_number(offset, "offset")
   if (scale == 0) {
@@ -68,32 +57,8 @@ import_observations <- function(
   }
   file_hash <- NULL
   if (is.character(data) && length(data) == 1L && !is.na(data)) {
-    path <- data
-    if (!fs::file_exists(path)) {
-      abort_suppose("Observation CSV not found: {.path {path}}.", "io")
-    }
-    file_hash <- digest::digest(file = path, algo = "sha256")
-    data <- tryCatch(
-      utils::read.csv(
-        path,
-        colClasses = "character",
-        check.names = FALSE,
-        na.strings = "",
-        strip.white = FALSE
-      ),
-      error = function(e) {
-        abort_suppose("Could not read observation CSV.", "io", parent = e)
-      }
-    )
-    if ("outcome" %in% names(data)) {
-      raw_outcome <- data$outcome
-      data$outcome <- suppressWarnings(as.numeric(raw_outcome))
-      if (any(is.na(data$outcome) & !is.na(raw_outcome))) {
-        abort_suppose(
-          "CSV outcomes must be numeric or blank for missing values."
-        )
-      }
-    }
+    file_hash <- digest_file(data)
+    data <- read_evidence_csv(data, "outcome")
   }
   columns <- c(
     "observation_id",
@@ -132,25 +97,7 @@ import_observations <- function(
       "duplicate"
     )
   }
-  valid_time <- grepl(
-    "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
-    data$observed_at
-  )
-  parsed <- as.POSIXct(
-    data$observed_at,
-    format = "%Y-%m-%dT%H:%M:%OSZ",
-    tz = "UTC"
-  )
-  unknown_time <- data$observed_at == "unknown"
-  invalid_time <- !valid_time |
-    is.na(parsed) |
-    format(parsed, "%Y-%m-%dT%H:%M:%S", tz = "UTC") !=
-      substr(data$observed_at, 1, 19)
-  if (any(!unknown_time & invalid_time)) {
-    abort_suppose(
-      "Observation times must be valid UTC timestamps such as 2026-09-08T12:00:00Z, or unknown when not documented."
-    )
-  }
+  check_observed_at(data$observed_at)
   converted <- data$outcome * scale + offset
   if (any(!is.finite(converted) & !is.na(data$outcome))) {
     abort_suppose("Conversion produced a non-finite outcome.")
@@ -188,6 +135,84 @@ import_observations <- function(
     ),
     "suppose_observations"
   )
+}
+
+check_evidence_use <- function(role, exposure, call = rlang::caller_env()) {
+  if (role == "assessment" && exposure != "unseen") {
+    abort_suppose(
+      "Assessment requires an explicit declaration of unseen outcomes. Use exploration for previously examined or uncertain evidence.",
+      "exposure",
+      call = call
+    )
+  }
+  if (role == "update" && exposure %in% c("prior", "unknown")) {
+    abort_suppose(
+      "Updating requires known evidence exposure and cannot reuse observations already incorporated into the prior.",
+      "exposure",
+      call = call
+    )
+  }
+}
+
+digest_file <- function(path, call = rlang::caller_env()) {
+  if (!fs::file_exists(path)) {
+    abort_suppose(
+      "Observation CSV not found: {.path {path}}.",
+      "io",
+      call = call
+    )
+  }
+  digest::digest(file = path, algo = "sha256")
+}
+
+# Reads every column as text, so an ID such as 001 keeps its zeros, then converts
+# only the columns that hold numbers.
+read_evidence_csv <- function(path, numbers, call = rlang::caller_env()) {
+  data <- tryCatch(
+    utils::read.csv(
+      path,
+      colClasses = "character",
+      check.names = FALSE,
+      na.strings = "",
+      strip.white = FALSE
+    ),
+    error = function(e) {
+      abort_suppose(
+        "Could not read observation CSV.",
+        "io",
+        parent = e,
+        call = call
+      )
+    }
+  )
+  for (column in intersect(numbers, names(data))) {
+    raw <- data[[column]]
+    data[[column]] <- suppressWarnings(as.numeric(raw))
+    if (any(is.na(data[[column]]) & !is.na(raw))) {
+      abort_suppose(
+        "CSV column {.field {column}} must hold numbers, or be blank for missing values.",
+        call = call
+      )
+    }
+  }
+  data
+}
+
+check_observed_at <- function(x, call = rlang::caller_env()) {
+  valid_time <- grepl(
+    "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+    x
+  )
+  parsed <- as.POSIXct(x, format = "%Y-%m-%dT%H:%M:%OSZ", tz = "UTC")
+  invalid_time <- !valid_time |
+    is.na(parsed) |
+    format(parsed, "%Y-%m-%dT%H:%M:%S", tz = "UTC") != substr(x, 1, 19)
+  if (any(x != "unknown" & invalid_time)) {
+    abort_suppose(
+      "Observation times must be valid UTC timestamps such as 2026-09-08T12:00:00Z, or unknown when not documented.",
+      call = call
+    )
+  }
 }
 
 #' Attach measured observations to the current claim revision

@@ -44,6 +44,7 @@ of a claim.
 | Check a future cohort | Frozen normal interval for the fixed-noise model, or joint Student-t region / sample-mean contrast for regression | Complete designated cohort; exact IDs, settings, timing and protocol |
 | Elicit a rate | Beta quantiles fitted by least squares | One rate per offer; two offers are independent |
 | Predict a cohort | Exact Beta-Binomial distribution | One cohort size per offer; people decide independently |
+| Update a rate | Exact Beta update from observed events | Behavior only, never interviews; one shared rate per offer |
 | Inspect sensitivity | Exact one-at-a-time prior or likelihood power scaling | Fixed-noise normal update or proper normal/inverse-gamma regression; utility changes separate |
 | Explore model growth | Add one shared independent normal coefficient | Prior implications, not fitting that extension |
 | Fit regression | Proper normal/inverse-gamma model | One to five numeric predictors, with reviewed derived features; unknown common variance |
@@ -110,6 +111,44 @@ A scenario from `rate_scenario()` changes the question, not the belief. It
 carries no probability of happening. The model does not know how a new price or
 region would change a rate, so a scenario either uses the offer's rate unchanged
 or a rate you assume, and says which.
+
+### Learning from results
+
+With $k$ events in $n$ trials, the updated belief is exactly
+$\mathrm{Beta}(\alpha+k,\beta+n-k)$. `import_cohorts()` takes totals for each
+cohort or one row for each person or account.
+
+```{r rate-update}
+orders <- import_cohorts(
+  data.frame(
+    cohort_id = c("march", "april"),
+    events = c(14, 9),
+    trials = c(60, 55),
+    eligible_population = "Accounts on the legacy plan",
+    offer = "Migration service at $5,000",
+    observed_at = c("2026-04-30T00:00:00Z", "2026-05-31T00:00:00Z")
+  ),
+  source = "Synthetic orders export",
+  protocol = "Paid orders within 60 days of the offer",
+  author = "Analyst",
+  evidence_kind = "behavioral_observation",
+  role = "update",
+  exposure = "unseen"
+)
+update_rate(prior, orders, independent = TRUE)
+```
+
+What people say they would do is not what they did. Interviews and surveys are
+kept as `"interview_or_survey"`, where they can shape a belief but never update
+one. Results already used to form the belief are refused too, because they would
+count twice.
+
+Outcomes that are not known yet are left out and reported, never counted as 0.
+Leaving them out is safe only if those people would turn out like the rest.
+
+The update assumes one shared rate for each offer. If the cohorts differ by more
+than chance, the updated belief is more certain than it should be. A chi-squared
+test flags this when the expected counts are large enough for it.
 
 ## Updating and sensitivity
 

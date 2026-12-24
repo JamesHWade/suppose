@@ -7,7 +7,7 @@
 predict_rate(x, cohort_size, threshold = NULL, minimum_difference = 0)
 }
 \arguments{
-\item{x}{A result of \code{\link[=rate_prior]{rate_prior()}}.}
+\item{x}{A result of \code{\link[=rate_prior]{rate_prior()}} or \code{\link[=update_rate]{update_rate()}}.}
 
 \item{cohort_size}{How many people are offered it. With two offers, one number
 for both or one named number for each.}

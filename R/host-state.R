@@ -279,7 +279,9 @@ host_last_decision <- function(x, state_revision, revised_at = NULL) {
     regression_sensitivities = "retained a regression sensitivity check",
     model_worlds = "added a model world",
     model_implications = "retained a model implication",
-    model_references = "related a claim to a model"
+    model_references = "related a claim to a model",
+    cohorts = "attached cohort results",
+    rates = "retained a rate result"
   )
   for (name in names(kinds)) {
     for (entry in x[[name]]) {
@@ -410,7 +412,9 @@ host_state <- function(
       designs = length(x$research_designs),
       sensitivity_checks = length(x$sensitivities) +
         length(x$regression_sensitivities),
-      model_worlds = length(x$model_worlds)
+      model_worlds = length(x$model_worlds),
+      cohorts = length(x$cohorts),
+      rates = length(x$rates)
     )
     doc$last_decision <- host_last_decision(
       x,
@@ -537,7 +541,9 @@ host_read_sections <- c(
   "regression_sensitivities",
   "model_worlds",
   "model_implications",
-  "model_references"
+  "model_references",
+  "cohorts",
+  "rates"
 )
 
 # The smallest page a section is read in: a line of JSON, and more than the six
@@ -643,7 +649,9 @@ host_read_inquiry <- function(
         regression_sensitivities = plain(x$regression_sensitivities),
         model_worlds = lapply(x$model_worlds, world_inventory),
         model_implications = plain(x$model_implications),
-        model_references = plain(x$model_references)
+        model_references = plain(x$model_references),
+        cohorts = cohort_inventory(x),
+        rates = rate_inventory(x)
       )
     }
   }
