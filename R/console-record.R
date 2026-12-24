@@ -94,6 +94,11 @@ rows_table <- function(rows) {
   as.data.frame(columns, check.names = FALSE)
 }
 
+console_ignore <- c(
+  "# Suppose wrote this file, and removes it with the last copy of your data.",
+  "*"
+)
+
 # One conversation's copies, in a folder of their own: two conversations can
 # share a working folder. `update()` runs before each cell, so a cell sees the
 # record as it is, and no file changes while a cell runs.
@@ -115,7 +120,7 @@ console_record_copy <- function(working_dir) {
       # A project under version control should not pick up copies of its data.
       ignore <- file.path(working_dir, parent, ".gitignore")
       if (!file.exists(ignore)) {
-        writeLines("*", ignore)
+        writeLines(console_ignore, ignore)
       }
     }
     paths <- file.path(root, names(files))
@@ -134,13 +139,14 @@ console_record_copy <- function(working_dir) {
       unlink(root, recursive = TRUE)
       state$files <- state$record <- NULL
       shared <- file.path(working_dir, parent)
+      ignore <- file.path(shared, ".gitignore")
+      left <- list.files(shared, all.files = TRUE, no.. = TRUE)
+      # Someone else's rules stay, even when nothing else does.
       if (
-        identical(
-          list.files(shared, all.files = TRUE, no.. = TRUE),
-          ".gitignore"
-        )
+        identical(left, ".gitignore") &&
+          identical(readLines(ignore, warn = FALSE), console_ignore)
       ) {
-        unlink(file.path(shared, ".gitignore"))
+        unlink(ignore)
       }
       # Only folders made here, and only once nothing is left in them.
       suppressWarnings(file.remove(rev(state$added)))

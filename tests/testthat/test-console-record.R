@@ -101,7 +101,7 @@ test_that("closing removes only what Suppose wrote", {
   two$update(suppose_example())
   expect_identical(
     readLines(file.path(folder, ".suppose/console/.gitignore")),
-    "*"
+    console_ignore
   )
   one$remove()
   expect_false(dir.exists(file.path(folder, one$folder)))
@@ -118,6 +118,20 @@ test_that("closing removes only what Suppose wrote", {
     list.files(file.path(kept, ".suppose"), all.files = TRUE, no.. = TRUE),
     "conversations"
   )
+})
+
+test_that("closing keeps an ignore file that someone else wrote", {
+  folder <- withr::local_tempdir()
+  ignore <- file.path(folder, ".suppose", "console", ".gitignore")
+  dir.create(dirname(ignore), recursive = TRUE)
+  for (rules in list("private.csv", c(console_ignore, "!keep.csv"))) {
+    writeLines(rules, ignore)
+    copy <- console_record_copy(folder)
+    copy$update(suppose_example())
+    expect_identical(readLines(ignore), rules)
+    copy$remove()
+    expect_identical(readLines(ignore), rules)
+  }
 })
 
 test_that("a folder that cannot be written to stops the cell with a reason", {
