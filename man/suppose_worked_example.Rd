@@ -5,12 +5,13 @@
 \title{Open a worked learning record}
 \usage{
 suppose_worked_example(
-  example = c("meetings", "strength", "plants", "regression"),
+  example = c("meetings", "strength", "plants", "regression", "migration"),
   seed = 47L
 )
 }
 \arguments{
-\item{example}{One of \code{"meetings"}, \code{"strength"}, \code{"plants"}, or \code{"regression"}.}
+\item{example}{One of \code{"meetings"}, \code{"strength"}, \code{"plants"}, \code{"regression"},
+or \code{"migration"}.}
 
 \item{seed}{Nonnegative integer simulation seed.}
 }
@@ -23,6 +24,8 @@ They can be explored without a model provider using \code{\link[=suppose_app]{su
 Meetings and strength are fictional; plants uses public \code{datasets::PlantGrowth}
 outcomes retrospectively with an illustrative prior and fixed measurement SD.
 Regression uses synthetic data with a deliberately omitted predictor.
+Migration follows an invented service from a belief to three tested forecasts;
+its accounts, orders and dates are all made up.
 Tutorial reviews are not the user's acceptance. Save changes with \code{\link[=write_record]{write_record()}}.
 }
 \examples{

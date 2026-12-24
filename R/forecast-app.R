@@ -792,6 +792,17 @@ forecast_server <- function(
             "Frozen",
             paste(f$created_at, "by", f$author)
           ),
+          if (!is.null(latest)) {
+            inquiry_field(
+              "Assessed",
+              sprintf(
+                "%s by %s: %s",
+                latest$assessed_at,
+                latest$author,
+                latest$reason
+              )
+            )
+          },
           inquiry_field(
             "Earlier assessments",
             vapply(

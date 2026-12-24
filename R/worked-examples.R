@@ -43,6 +43,17 @@ worked_examples <- function() {
         "This regression uses an explicit normal/inverse-gamma prior and estimates a common noise variance. It does not silently convert the two-condition elicitation into regression coefficients.",
         "Try it: inspect Adjust regression priors, preview the prior consequences, then fit and check before recording your own review. Explain which residual pattern matters, rather than choosing a model from its score alone. These synthetic data provide no evidence about a real coating."
       )
+    ),
+    migration = list(
+      title = "5. Forecast a rate and test it",
+      description = "Turn a belief about how many accounts will buy into forecasts, then see what complete, missing and changed results can say about them.",
+      provenance = "Invented accounts, orders and dates. No company's data, and no evidence about any real service.",
+      steps = c(
+        "Open Record > Rates and forecasts and look under Kept in the record. Expand the Belief, then the Update. The analyst expected 10% to 30% of accounts to buy a migration service at $5,000. In a pilot, 14 of 60 did. The results from interviews stay apart: 9 of 12 accounts said they would buy, but what people say never updates the rate.",
+        "Expand the Scenario, not a forecast. At $6,500 the analyst assumed that 12% would buy. The model does not know what a price does, so this is a what-if with no deadline. It cannot be tested.",
+        "Expand the three forecasts, frozen before anyone had an offer. In May, 13 of 80 accounts bought. That is inside the prediction interval, yet below the 20% the analyst hoped for: a forecast can hold while a hope does not. In June, 10 outcomes are not known. The 20% is reached whatever they turn out to be, but the interval is not settled. In July, 31 of 80 bought, but they were offered $4,000. That is another cohort, so it counts neither for nor against the forecast.",
+        "Try it: open Freeze a forecast and freeze one of your own, with a deadline in the future. Check your understanding: why can the 31 sales in July not confirm the forecast, however good they look? What would you need to forecast the rate at $4,000?"
+      )
     )
   )
 }
@@ -54,8 +65,11 @@ worked_examples <- function() {
 #' Meetings and strength are fictional; plants uses public `datasets::PlantGrowth`
 #' outcomes retrospectively with an illustrative prior and fixed measurement SD.
 #' Regression uses synthetic data with a deliberately omitted predictor.
+#' Migration follows an invented service from a belief to three tested forecasts;
+#' its accounts, orders and dates are all made up.
 #' Tutorial reviews are not the user's acceptance. Save changes with [write_record()].
-#' @param example One of `"meetings"`, `"strength"`, `"plants"`, or `"regression"`.
+#' @param example One of `"meetings"`, `"strength"`, `"plants"`, `"regression"`,
+#'   or `"migration"`.
 #' @param seed Nonnegative integer simulation seed.
 #' @return A validated `suppose_record` with a guided conversation.
 #' @export
@@ -63,7 +77,7 @@ worked_examples <- function() {
 #' record <- suppose_worked_example("meetings")
 #' if (interactive()) suppose_app(record)
 suppose_worked_example <- function(
-  example = c("meetings", "strength", "plants", "regression"),
+  example = c("meetings", "strength", "plants", "regression", "migration"),
   seed = 47L
 ) {
   example <- match.arg(example)
@@ -73,7 +87,8 @@ suppose_worked_example <- function(
     meetings = worked_meetings(),
     strength = suppose_example(seed),
     plants = worked_plants(seed),
-    regression = worked_regression(seed)
+    regression = worked_regression(seed),
+    migration = worked_migration()
   )
   lesson <- worked_examples()[[example]]
   text <- paste0(
@@ -283,6 +298,165 @@ worked_regression <- function(seed) {
       },
       reviewed = TRUE
     )
+  }
+  out
+}
+
+# An invented story, told on invented dates.
+worked_migration <- function() {
+  analyst <- "Tutorial analyst"
+  service <- "Migration service at $5,000"
+  eligible <- "Accounts on the legacy plan"
+  within <- "Paid orders within 60 days"
+  orders <- function(cohort, events, trials, at, offer = service) {
+    data.frame(
+      cohort_id = cohort,
+      events = events,
+      trials = trials,
+      eligible_population = eligible,
+      offer = offer,
+      observed_at = at
+    )
+  }
+
+  at_story_time("2025-01-07T09:00:00Z", {
+    adoption <- claim(
+      "At least 20% of eligible accounts will buy the migration service.",
+      analyst,
+      target = "Share of eligible accounts that buy within 60 days",
+      scope = "Accounts on the legacy plan, offered the service at $5,000",
+      threshold = 0.2,
+      assumptions = "Accounts decide independently of each other",
+      unresolved = "What would another price do to the rate?"
+    )
+    prior <- rate_prior(
+      adoption,
+      rate_judgment(
+        service,
+        values = c(0.1, 0.3),
+        probabilities = c(0.05, 0.95),
+        author = analyst,
+        answer = "Between 10% and 30% will buy, and I am 90% sure.",
+        observed = "Sales of an earlier service to similar accounts"
+      )
+    )
+    out <- elicitation_record(adoption, "Migration service") |>
+      record_rate(prior, analyst, "What we expect before any sale", TRUE)
+  })
+
+  at_story_time("2025-01-20T09:00:00Z", {
+    said <- import_cohorts(
+      data.frame(
+        unit_id = sprintf("account-%02d", 1:12),
+        outcome = rep(c(1, 0), c(9, 3)),
+        eligible_population = eligible,
+        offer = service,
+        observed_at = "2025-01-17T12:00:00Z"
+      ),
+      source = "Interviews in January",
+      protocol = "Asked in a call whether they would buy",
+      author = analyst,
+      evidence_kind = "interview_or_survey",
+      role = "exploration",
+      exposure = "explored"
+    )
+    out <- record_cohorts(out, said, "Learn what accounts worry about")
+  })
+
+  at_story_time("2025-04-01T09:00:00Z", {
+    pilot <- import_cohorts(
+      orders("pilot", 14, 60, "2025-03-28T12:00:00Z"),
+      source = "Pilot orders",
+      protocol = within,
+      author = analyst,
+      evidence_kind = "behavioral_observation",
+      role = "update",
+      exposure = "unseen"
+    )
+    updated <- update_rate(prior, pilot, independent = TRUE)
+    higher <- rate_scenario(
+      updated,
+      "Higher price",
+      80,
+      conditions = c(price = "$6,500"),
+      assumed_rate = 0.12
+    )
+    out <- out |>
+      record_cohorts(pilot, "A first look at what accounts do") |>
+      record_rate(updated, analyst, "Learn from the pilot", TRUE) |>
+      record_rate(higher, analyst, "Finance asked about $6,500", TRUE)
+  })
+
+  months <- list(
+    list(
+      source = "May orders",
+      deadline = "2025-07-31T23:59:59Z",
+      reason = "The first full cohort",
+      results = orders("may", 13, 80, "2025-07-30T12:00:00Z"),
+      assessed = "2025-08-04T09:00:00Z",
+      outcome = "Every outcome is known"
+    ),
+    list(
+      source = "June orders",
+      deadline = "2025-08-31T23:59:59Z",
+      reason = "Does it hold a month later?",
+      results = orders(
+        c("june-settled", "june-waiting"),
+        c(17, NA),
+        c(70, 10),
+        "2025-08-29T12:00:00Z"
+      ),
+      assessed = "2025-09-03T09:00:00Z",
+      outcome = "Ten invoices are still open"
+    ),
+    list(
+      source = "July orders",
+      deadline = "2025-09-30T23:59:59Z",
+      reason = "Does it hold in summer?",
+      results = orders(
+        "july",
+        31,
+        80,
+        "2025-09-26T12:00:00Z",
+        offer = "Migration service at $4,000"
+      ),
+      assessed = "2025-10-02T09:00:00Z",
+      outcome = "The price was cut before the offers went out"
+    )
+  )
+  # Every forecast is frozen before the first offer goes out.
+  at_story_time("2025-04-02T09:00:00Z", {
+    for (month in months) {
+      out <- commit_forecast(
+        out,
+        updated$id,
+        eligible_population = eligible,
+        cohort_size = 80,
+        source = month$source,
+        protocol = within,
+        horizon = month$deadline,
+        author = analyst,
+        reason = month$reason,
+        independent = TRUE,
+        outcomes_unseen = TRUE
+      )
+    }
+  })
+  for (i in seq_along(months)) {
+    month <- months[[i]]
+    at_story_time(month$assessed, {
+      results <- import_cohorts(
+        month$results,
+        source = month$source,
+        protocol = within,
+        author = analyst,
+        evidence_kind = "behavioral_observation",
+        role = "assessment",
+        exposure = "unseen"
+      )
+      out <- record_cohorts(out, results, month$outcome) |>
+        assess_forecast(out$forecasts[[i]]$id, analyst, month$outcome)
+    })
   }
   out
 }
