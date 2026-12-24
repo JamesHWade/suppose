@@ -281,6 +281,7 @@ host_last_decision <- function(x, state_revision, revised_at = NULL) {
     projection_choices = "decided between a model and its submodels",
     model_worlds = "added a model world",
     projections = "added a comparison of submodels",
+    artifacts = "accepted a file from code",
     model_implications = "retained a model implication",
     model_references = "related a claim to a model",
     cohorts = "attached cohort results",
@@ -434,6 +435,7 @@ host_state <- function(
       ))),
       cohorts = length(x$cohorts),
       rates = length(x$rates),
+      artifacts = length(x$artifacts),
       analyses = length(x$analyses),
       forecasts = length(x$forecasts),
       forecasts_assessed = length(unique(vapply(
@@ -573,6 +575,7 @@ host_read_sections <- c(
   "cohorts",
   "rates",
   "forecasts",
+  "artifacts",
   "analyses"
 )
 
@@ -684,6 +687,7 @@ host_read_inquiry <- function(
         cohorts = cohort_inventory(x),
         rates = rate_inventory(x),
         forecasts = forecast_inventory(x),
+        artifacts = artifact_inventory(x),
         analyses = analysis_inventory(x)
       )
     }

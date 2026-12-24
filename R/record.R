@@ -203,11 +203,10 @@ validate_record <- function(x) {
       !is.numeric(x$schema_version) ||
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
-      !x$schema_version %in%
-        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)
+      !x$schema_version %in% 1:19
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 18.",
+      "Unsupported bundle schema; this version reads schemas 1 through 19.",
       "schema"
     )
   }
@@ -239,7 +238,8 @@ validate_record <- function(x) {
           "forecasts",
           "forecast_assessments",
           "projections",
-          "projection_choices"
+          "projection_choices",
+          "artifacts"
         )
       ),
       c("schema_version", "record_id", "revisions")
@@ -307,6 +307,7 @@ validate_record <- function(x) {
   validate_forecasts(x)
   validate_projections(x)
   validate_projection_choices(x)
+  validate_artifacts(x)
   invisible(x)
 }
 
@@ -456,7 +457,8 @@ restore_record_types <- function(z) {
           "suppose_forecast",
           "suppose_forecast_assessment",
           "suppose_projection",
-          "suppose_projection_choice"
+          "suppose_projection_choice",
+          "suppose_artifact"
         )
   ) {
     fields <- switch(
@@ -586,6 +588,15 @@ print.suppose_record <- function(x, ...) {
       if (!length(choices)) {
         cli::cli_text("Nobody has recorded a decision about it.")
       }
+    }
+  }
+  if (length(x$artifacts)) {
+    cli::cli_h3("Accepted files from code")
+    for (a in x$artifacts) {
+      about <- tolower(artifact_kinds[[a$kind]]$label)
+      cli::cli_text(
+        "{a$created_at}: {a$author} accepted {.file {a$file$path}}, a {about}. {a$reason}"
+      )
     }
   }
   if (length(x$model_extensions)) {
