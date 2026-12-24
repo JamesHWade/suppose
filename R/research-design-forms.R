@@ -91,11 +91,11 @@ research_design_tool <- function(id, guard, state, receipt) {
       source_quote = ellmer::type_string("Exact user request."),
       reason = ellmer::type_string(),
       candidates_csv = ellmer::type_string(
-        "CSV header candidate_id, selected model predictor columns, repeats,cost,feasible. Each row an alternative, repeats integer 1..100, total cost >=0, feasible TRUE or FALSE. Use original predictor units. No observed outcomes.",
+        "CSV header candidate_id, selected model source predictor columns (1-5 in original units; derived features are computed automatically from frozen transforms), repeats,cost,feasible. Each row an alternative, repeats integer 1..100, total cost >=0, feasible TRUE or FALSE. No observed outcomes.",
         required = FALSE
       ),
       contrast_csv = ellmer::type_string(
-        "Two-row CSV containing exactly the chosen model predictors, original units. First row protocol A, second B. Other predictors held fixed for a one-predictor contrast.",
+        "Two-row CSV containing exactly the chosen model's source predictors in original units. First row protocol A, second B.",
         required = FALSE
       ),
       regression_id = ellmer::type_string(required = FALSE),

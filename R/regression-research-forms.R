@@ -122,7 +122,7 @@ regression_research_tools <- function(id, guard, state, receipt) {
         source_quote = ellmer::type_string("Exact user request."),
         reason = ellmer::type_string(),
         planned_csv = ellmer::type_string(
-          "CSV: observation_id,condition,selected model predictors; future settings only, no outcomes.",
+          "CSV: observation_id,condition,selected model source predictors (1-5 in original units; derived features are computed automatically from frozen transforms); future settings only, no outcomes.",
           required = FALSE
         ),
         source = ellmer::type_string(required = FALSE),
@@ -213,7 +213,7 @@ regression_research_tools <- function(id, guard, state, receipt) {
         reason = ellmer::type_string(),
         regression_id = ellmer::type_string(required = FALSE),
         contrast_csv = ellmer::type_string(
-          "Two rows containing the chosen predictors in original units; B minus A.",
+          "Two rows containing the chosen model's source predictors (1-5 in original units; derived features are computed automatically from frozen transforms); B minus A.",
           required = FALSE
         ),
         powers = ellmer::type_array(ellmer::type_number(), required = FALSE),

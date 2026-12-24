@@ -332,6 +332,9 @@ sensitivity_regression <- function(
       regression_id = regression_id,
       fit_id = entry$result$id,
       model = entry$choice,
+      source_predictors = regression_fit_source_predictors(f),
+      model_terms = f$model_terms %||% f$terms[-1],
+      derived = f$derived %||% list(),
       observation_ids = entry$result$spec$observation_ids,
       contrast = lapply(seq_len(2), function(i) {
         as.list(contrast[i, , drop = FALSE])
