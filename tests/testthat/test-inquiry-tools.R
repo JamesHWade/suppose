@@ -101,6 +101,70 @@ test_that("tool forms preserve typed arguments and exact source words", {
   }
 })
 
+test_that("the request form reads arguments described by a JSON schema", {
+  skip_if_no_deputy()
+  skip_if_not_installed("shiny")
+  # As Console describes its own. An argument that may be null has two types.
+  field <- function(description, ...) {
+    schema <- list(description = description, ...)
+    type <- ellmer::type_from_schema(
+      text = jsonlite::toJSON(schema, auto_unbox = TRUE)
+    )
+    type@required <- FALSE
+    type
+  }
+  tool <- ellmer::tool(
+    function(r = NULL, timeout_ms = NULL, control = NULL, requirements = NULL) {
+      NULL
+    },
+    paste("Run one cell.", strrep("Keep objects for the next call. ", 12)),
+    arguments = list(
+      r = field("One R cell.", type = c("string", "null")),
+      timeout_ms = field("Longest wait.", type = "integer"),
+      control = field(
+        "What to do first.",
+        type = "string",
+        enum = c("interrupt", "restart")
+      ),
+      requirements = field("Packages.", type = c("object", "null"))
+    ),
+    name = "send"
+  )
+  form <- as.character(inquiry_tool_arguments_ui(tool))
+  expect_match(form, "One R cell.", fixed = TRUE)
+  expect_match(form, "type=\"number\"", fixed = TRUE)
+  expect_match(form, "<option value=\"restart\">", fixed = TRUE)
+  expect_match(form, "JSON object", fixed = TRUE)
+  args <- function(...) {
+    given <- list(...)
+    names(given) <- paste0("tool_arg_", names(given))
+    inquiry_tool_arguments(tool, given)
+  }
+  expect_identical(
+    args(
+      r = "1 + 1",
+      timeout_ms = 5000,
+      control = "",
+      requirements = "{\"r\": [\"sf\"]}"
+    ),
+    list(r = "1 + 1", timeout_ms = 5000, requirements = list(r = list("sf")))
+  )
+  expect_error(args(timeout_ms = 1.5), class = "suppose_tools")
+  expect_error(args(requirements = "[1]"), class = "suppose_tools")
+})
+
+test_that("a long description opens from its first sentence", {
+  skip_if_not_installed("shiny")
+  short <- as.character(inquiry_tool_text("Read a file. Any size."))
+  expect_match(short, "Read a file. Any size.", fixed = TRUE)
+  rest <- strrep("More detail for the model. ", 20)
+  long <- as.character(inquiry_tool_text(paste("Read a file.", rest)))
+  expect_match(long, "^<p>Read a file.</p>\\s*<details")
+  expect_match(long, trimws(rest), fixed = TRUE)
+  whole <- strrep("a", 400)
+  expect_no_match(as.character(inquiry_tool_text(whole)), "<details")
+})
+
 test_that("Tools reconfiguration retains the model, record and pending proposal", {
   skip_if_no_deputy()
   skip_if_not_installed("shinychat")

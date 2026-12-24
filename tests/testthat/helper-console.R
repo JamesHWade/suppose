@@ -99,8 +99,32 @@ local_fake_console <- function(console, env = parent.frame()) {
   local_mocked_bindings(
     console_installed = function() TRUE,
     console_client = function() console$client,
+    console_program = function() "/opt/mcp-console",
+    console_run = fake_console_program(),
     .env = env
   )
+}
+
+# The mcp-console program: `sandbox` is how its sandbox answers.
+fake_console_program <- function(
+  sandbox = list(status = 0L, output = "R version 4.6.2")
+) {
+  function(program, arguments) {
+    if (identical(arguments, "--version")) {
+      list(status = 0L, output = "mcp-console 0.4.0")
+    } else {
+      sandbox
+    }
+  }
+}
+
+# What a person reads, one line for each paragraph.
+status_text <- function(...) {
+  html <- as.character(console_status_ui(...))
+  html <- gsub("\\s+", " ", gsub("</(p|li|summary)>", "\001", html))
+  text <- trimws(strsplit(gsub("<[^>]*>", "", html), "\001")[[1]])
+  text <- gsub("&quot;", "\"", gsub("\\s+", " ", text), fixed = FALSE)
+  writeLines(text[nzchar(text)])
 }
 
 fixture_console_agent <- function(
