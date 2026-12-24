@@ -93,6 +93,45 @@ test_that("latent families are scored on the outcomes themselves", {
   }
 })
 
+test_that("every submodel keeps the offset", {
+  skip_without_projpred()
+  d <- yield_data(60)
+  d$days <- withr::with_seed(2, exp(stats::rnorm(60, 2, 1.2)))
+  d$log_lines <- rep(log(1:3), 20)
+  d$count <- withr::with_seed(
+    2,
+    stats::rpois(60, d$days * exp(d$log_lines + 0.5 + 0.4 * d$heat))
+  )
+  formula <- count ~ heat + flow + offset(log(days)) + offset(log_lines)
+  fit <- brms_fit_with_draws(
+    formula,
+    d,
+    posterior_like(stats::glm(formula, stats::poisson(), d), list(shape = 50)),
+    family = brms::negbinomial()
+  )
+  world <- inspect_defaults(
+    fit,
+    data.frame(heat = c(-1, 1), flow = 0, days = 7, log_lines = 0),
+    "heat",
+    c(heat = "units", flow = "units", days = "days", log_lines = "log lines"),
+    threshold = 1
+  )
+  p <- suppressWarnings(compare_submodels(fit, world, "loo"))
+  # If the predictors had to stand in for the days, heat alone would look useless.
+  expect_identical(p$path$term, c("(Intercept)", "heat", "flow"))
+  expect_equal(p$suggested_size, 1)
+
+  spec <- projection_spec(brms_introspect_model(fit))
+  refmodel <- projection_refmodel(fit, spec, 1)
+  fixed <- log(d$days) + d$log_lines
+  expect_equal(refmodel$offset, fixed)
+  expect_equal(
+    refmodel$eta,
+    t(brms::posterior_linpred(fit)) - fixed,
+    ignore_attr = TRUE
+  )
+})
+
 test_that("each fold is scored by the model that did not see it", {
   skip_without_projpred()
   d <- yield_data()

@@ -118,6 +118,14 @@ latent_log_density <- function(spec, draws) {
   }
 }
 
+# What the formula adds to the linear predictor without estimating it.
+offset_values <- function(offset, data) {
+  if (is.null(offset)) {
+    return(rep(0, nrow(data)))
+  }
+  as.vector(stats::model.offset(stats::model.frame(offset, data)))
+}
+
 projection_refmodel <- function(model, spec, seed, refit = FALSE) {
   refit_folds <- function(folds, ...) {
     brms::kfold(
@@ -140,10 +148,21 @@ projection_refmodel <- function(model, spec, seed, refit = FALSE) {
   # (brms 2.24.1). Building it here treats them all alike.
   draws <- brms_posterior_draws(model)
   link <- stats::make.link(spec$link)
+  formula <- stats::formula(model)$formula
+  offset <- brms::brmsterms(stats::formula(model))$dpars$mu$offset
   suppressMessages(projpred_fun("init_refmodel")(
     model,
     data = as.data.frame(model$data),
-    formula = stats::formula(model)$formula,
+    formula = formula,
+    # Every submodel keeps the offset. projpred takes it to be zero unless told, and
+    # would then ask the predictors to make up for it.
+    extract_model_data = function(object, newdata, extract_y = TRUE, ...) {
+      list(
+        y = if (extract_y) newdata[[as.character(formula[[2]])]],
+        weights = rep(1, nrow(newdata)),
+        offset = offset_values(offset, newdata)
+      )
+    },
     family = structure(
       list(
         family = stats::family(model)$family,
