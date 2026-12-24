@@ -220,6 +220,7 @@ conversation stays in place. The examples work without a model provider.
 | Explore beliefs through possible outcomes | Correlation, linked draws, and mean versus measurement uncertainty | Invented strength judgments |
 | Learn from measurements | Prior-to-posterior updating and sensitivity | Retrospective PlantGrowth analysis with illustrative assumptions |
 | Find what a model misses | Residual checks and a regression comparison | Synthetic data with a constructed duration effect |
+| Forecast a rate and test it | Beliefs, pilot results and scenarios, and forecasts with complete, missing or changed results | Invented accounts, orders and dates |
 
 The first message explains what to inspect, what to try, and what the result
 cannot establish. Tutorial reviews are attributed to the tutorial analyst.

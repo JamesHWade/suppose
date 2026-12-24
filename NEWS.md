@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `suppose_worked_example("migration")` follows an invented migration service from a belief to three tested forecasts: one with every outcome known, one with outcomes missing, and one where the offer changed. It is also under Examples in the workbench.
+
 * Chat can fill in the forms for a belief about a rate, a scenario, and a forecast to freeze. It uses only numbers you stated, in your own words, and asks how sure you are instead of assuming it. It cannot keep, freeze or assess anything, or confirm for you that nobody has seen the outcomes. What you keep also holds the original suggestion, through the new `form_draft` argument of `record_rate()` and `commit_forecast()`.
 
 * When chat prepares one form, the workbench no longer offers earlier suggestions for other forms again, or reports edits you did not make while chat was working.

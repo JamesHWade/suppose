@@ -46,7 +46,22 @@ check_count <- function(x, arg, lower = 1, upper = 1e6) {
     abort_suppose("{.arg {arg}} must be a whole number.", arg = arg)
   }
 }
-now_utc <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%OS6Z", tz = "UTC")
+now_utc <- function() {
+  story_clock$now %||%
+    format(Sys.time(), "%Y-%m-%dT%H:%M:%OS6Z", tz = "UTC")
+}
+
+# A worked example can tell a story that takes months. Its dates are invented,
+# like the rest of it. Nothing else may set this clock.
+story_clock <- new.env(parent = emptyenv())
+at_story_time <- function(time, code) {
+  story_clock$now <- time
+  on.exit({
+    story_clock$now <- NULL
+  })
+  force(code)
+}
+
 plain <- function(x) {
   if (is.list(x)) {
     return(lapply(unclass(x), plain))

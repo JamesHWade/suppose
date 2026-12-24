@@ -70,8 +70,8 @@ test_that("example navigation starts a separate unsaved copy and never mutates t
   expect_length(lesson$record$revisions, 3)
   expect_identical(json_data(original), before)
   html <- as.character(worked_examples_ui())
-  expect_equal(length(gregexpr('target="_blank"', html, fixed = TRUE)[[1]]), 5)
-  expect_equal(length(gregexpr('rel="noopener"', html, fixed = TRUE)[[1]]), 5)
+  expect_equal(length(gregexpr('target="_blank"', html, fixed = TRUE)[[1]]), 6)
+  expect_equal(length(gregexpr('rel="noopener"', html, fixed = TRUE)[[1]]), 6)
 })
 
 test_that("browsing the gallery preserves the active record and walkthrough", {
@@ -89,5 +89,95 @@ test_that("browsing the gallery preserves the active record and walkthrough", {
       saved <- read_record(output$save)
       expect_identical(saved$conversation, x$conversation)
     }
+  )
+})
+
+test_that("the migration example shows what its walkthrough says", {
+  x <- suppose_worked_example("migration")
+  text <- x$conversation[[1]]$text
+  expect_match(text, "Invented accounts, orders and dates", fixed = TRUE)
+
+  expect_identical(
+    vapply(x$rates, `[[`, character(1), "kind"),
+    c("belief", "update", "scenario")
+  )
+  said <- x$cohorts[[1]]$data
+  expect_identical(said$evidence_kind, "interview_or_survey")
+  expect_equal(
+    unlist(said$totals[[1]][c("events", "trials")]),
+    c(events = 9, trials = 12)
+  )
+  learned <- x$rates[[2]]$result$offers[[1]]
+  expect_equal(c(learned$events, learned$trials), c(14, 60))
+  expect_equal(x$rates[[3]]$result$assumed_rate, 0.12)
+
+  a <- x$forecast_assessments
+  expect_identical(
+    vapply(a, `[[`, character(1), "status"),
+    c("completed", "incomplete_coverage", "population_shifted")
+  )
+  expect_identical(
+    vapply(a, forecast_status_text, character(1)),
+    c(
+      "Complete: 13 of 80",
+      "Incomplete: 17 of 70 known outcomes, 10 not known",
+      "Not the cohort that was forecast: 31 of 80"
+    )
+  )
+  # What the walkthrough concludes from them.
+  expect_match(
+    forecast_verdict_text(a[[1]]),
+    "Inside the prediction interval. The threshold was not reached.",
+    fixed = TRUE
+  )
+  expect_match(forecast_verdict_text(a[[2]]), "unknown outcomes decide")
+  expect_match(forecast_verdict_text(a[[2]]), "The threshold was reached.")
+  expect_match(forecast_change_text(a[[3]]), "$4,000", fixed = TRUE)
+})
+
+test_that("the migration example keeps to its own invented dates", {
+  x <- suppose_worked_example("migration")
+  y <- suppose_worked_example("migration")
+  x$conversation <- y$conversation <- NULL
+  # So it is the same every time it is opened.
+  expect_identical(json_data(x), json_data(y))
+  strings <- unlist(rapply(
+    unclass(x),
+    identity,
+    classes = "character",
+    how = "unlist"
+  ))
+  times <- strings[grepl("_at[0-9]*$", names(strings))]
+  expect_gt(length(times), 20)
+  expect_match(times, "^2025-")
+
+  # The clock is only set inside the story, even when a step fails.
+  expect_error(at_story_time("2025-01-01T00:00:00Z", stop("no")), "no")
+  expect_null(story_clock$now)
+})
+
+test_that("a new forecast can be frozen in the migration example", {
+  skip_if_no_app()
+  x <- suppose_worked_example("migration")
+  drawer(
+    x,
+    {
+      do.call(
+        type,
+        c(
+          "freeze",
+          basis_id = names(utils::tail(forecast_basis_choices(current()), 1)),
+          freeze_form(source = "Next year", deadline = as.Date("2099-01-31"))
+        )
+      )
+      type("freeze", independent = TRUE, unseen = TRUE)
+      press("freeze", "preview")
+      press("freeze", "keep")
+      expect_length(current()$forecasts, 4)
+      kept <- output$`rate-kept`$html
+      expect_match(kept, "Not the cohort that was forecast")
+      expect_match(kept, "The price was cut before the offers went out")
+    },
+    now = "2026-06-01T00:00:00Z"
   )
 })
