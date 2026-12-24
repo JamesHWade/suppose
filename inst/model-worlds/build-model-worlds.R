@@ -431,6 +431,97 @@ writeLines(
   file.path(output_dir, 'ordinal.json')
 )
 
+# 9. Submodels of a pilot process with two predictors that move together.
+# This also needs projpred 3.1 or later. It refits the model once for each site.
+set.seed(12)
+pilot_data <- data.frame(
+  site = factor(rep(paste('Site', LETTERS[1:12]), each = 8)),
+  oven = 180 + 5 * rnorm(96),
+  flow = 12 + 2 * rnorm(96)
+)
+pilot_data$probe <- pilot_data$oven + rnorm(96)
+pilot_data$yield <- 50 +
+  0.6 * (pilot_data$oven - 180) +
+  0.15 * (pilot_data$flow - 12) +
+  rnorm(12, sd = 2)[pilot_data$site] +
+  rnorm(96, sd = 1.5)
+pilot_path <- file.path(output_dir, 'world-pilot-fit.rds')
+if (!file.exists(pilot_path)) {
+  pilot_fit <- brm(
+    yield ~ oven + flow + probe + (1 | site),
+    data = pilot_data,
+    family = gaussian(),
+    prior = c(
+      prior(normal(50, 20), class = Intercept),
+      prior(normal(0, 1), class = b),
+      prior(exponential(0.5), class = sd),
+      prior(exponential(0.5), class = sigma)
+    ),
+    chains = 4,
+    iter = 2000,
+    warmup = 1000,
+    seed = 12,
+    control = list(adapt_delta = 0.99),
+    refresh = 0
+  )
+  saveRDS(pilot_fit, pilot_path)
+}
+pilot_fit <- readRDS(pilot_path)
+pilot_world <- inspect_model(
+  pilot_fit,
+  scenarios = data.frame(
+    oven = seq(168, 192, by = 3),
+    flow = 12,
+    probe = 180,
+    site = 'New site'
+  ),
+  varying = 'oven',
+  units = c(oven = 'degC', flow = 'L/min', probe = 'degC', site = 'site'),
+  outcome_units = 'grams',
+  title = 'Pilot yield',
+  scope = 'Fictional pilot runs at exchangeable sites under a fixed recipe. Predictions target an unseen site.',
+  source = 'Synthetic teaching data: 96 runs at 12 sites generated with seed 12. Only the oven temperature, the flow and the site affect the yield. The probe follows the oven temperature within about 1 degC. Not measurements of a real process.',
+  assumptions = 'Analyst interpretation: each predictor has a straight-line effect, and sites differ only in their average yield. No causal interpretation has been established.',
+  threshold = 50,
+  lower_bound = 0,
+  group_scope = 'new_group',
+  draws = 200,
+  seed = 47
+)
+pilot_comparison <- compare_submodels(
+  pilot_fit,
+  pilot_world,
+  validation_scheme = 'kfold',
+  group = 'site',
+  k = 12,
+  predictor_costs = c(oven = 40, flow = 5, probe = 2, site = 0),
+  cost_units = 'USD for each run',
+  seed = 47
+)
+pilot_submodel <- project_submodel(
+  pilot_fit,
+  pilot_world,
+  pilot_comparison,
+  size = 2,
+  seed = 47
+)
+pilot <- list(
+  pilot = pilot_world,
+  'pilot-comparison' = pilot_comparison,
+  'pilot-submodel' = pilot_submodel
+)
+for (name in names(pilot)) {
+  writeLines(
+    jsonlite::toJSON(
+      unclass(pilot[[name]]),
+      auto_unbox = FALSE,
+      null = 'null',
+      digits = NA
+    ),
+    file.path(output_dir, paste0(name, '.json'))
+  )
+}
+
 # Reopen a fitted starting model with readRDS().
 # Example: fit <- readRDS(file.path(output_dir, 'world-linear-fit.rds'))
 # All generated worlds are ready for suppose_app(model = ...).

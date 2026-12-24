@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `suppose_projection_example()` opens a comparison of submodels made with brms and projpred from synthetic pilot runs, together with the model and one of its submodels. You can plot it, compare the two models and record a decision without installing brms, projpred or Stan.
+
 * `record_projection()` also records what you decided after a comparison of submodels: a smaller model or the reference model, why, and who decided. It can keep the smaller model's snapshot with the decision. The size that projpred suggests is never recorded for you, earlier decisions stay, and the record says when the comparison did not score the terms you chose. Chat and `record_summary()` show comparisons with the decisions about them.
 
 * `plot_projection()` draws a comparison of submodels in three ways: how much each size loses, whether the folds agree on the order of the predictors, and what the predictors cost to measure. Each plot has a text description of everything it shows.

@@ -74,6 +74,7 @@ reference:
   - plot_projection
   - project_submodel
   - record_projection
+  - suppose_projection_example
 - title: Express and revise
   desc: Preserve a belief, its wording, and the judgments that give it meaning.
   contents:
