@@ -110,10 +110,13 @@ console_record_copy <- function(working_dir) {
   state$record <- NULL
   state$files <- NULL
   state$added <- character()
+  state$started <- FALSE
 
   stamp <- function(paths) unname(as.list(file.info(paths)[c("size", "mtime")]))
   write_files <- function(files) {
     if (!dir.exists(root)) {
+      # Set first, so that closing also removes what a failed write leaves.
+      state$started <- TRUE
       folders <- file.path(working_dir, c(".suppose", parent))
       state$added <- folders[!dir.exists(folders)]
       dir.create(root, recursive = TRUE, mode = "0700")
@@ -134,8 +137,15 @@ console_record_copy <- function(working_dir) {
     state$files <- list(paths = paths, stamp = stamp(paths))
   }
   remove <- function() {
-    if (length(state$files)) {
-      Sys.chmod(state$files$paths, "0600")
+    if (state$started) {
+      state$started <- FALSE
+      copies <- list.files(
+        root,
+        full.names = TRUE,
+        all.files = TRUE,
+        no.. = TRUE
+      )
+      Sys.chmod(copies, "0600")
       unlink(root, recursive = TRUE)
       state$files <- state$record <- NULL
       shared <- file.path(working_dir, parent)

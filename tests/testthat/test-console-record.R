@@ -153,6 +153,32 @@ test_that("a folder that cannot be written to stops the cell with a reason", {
   expect_no_error(session$tool())
 })
 
+test_that("closing removes the copies that a failed write left behind", {
+  folder <- withr::local_tempdir()
+  copy <- console_record_copy(folder)
+  write <- write_read_only
+  local_mocked_bindings(
+    write_read_only = function(content, path) {
+      if (basename(path) == "record-summary.json") {
+        stop("No space left on device")
+      }
+      write(content, path)
+    }
+  )
+  expect_error(
+    copy$update(regression_fixture()$record),
+    class = "suppose_console"
+  )
+  # The data was written before the summary failed.
+  expect_true(
+    file.exists(file.path(folder, copy$folder, "observations-1.csv"))
+  )
+  copy$remove()
+  expect_false(dir.exists(file.path(folder, ".suppose")))
+  # Closing twice does nothing more.
+  expect_no_error(copy$remove())
+})
+
 test_that("code in the workbench reads the record as it is now", {
   skip_if_no_app()
   skip_if_no_deputy()
