@@ -42,6 +42,8 @@ of a claim.
 | Predict a contrast | Joint normal means plus independent normal batch variation | Correlation and batch SDs are supplied |
 | Update from observations | Analytic normal update | Positive known measurement SDs; independent units |
 | Check a future cohort | Frozen normal interval for the fixed-noise model, or joint Student-t region / sample-mean contrast for regression | Complete designated cohort; exact IDs, settings, timing and protocol |
+| Elicit a rate | Beta quantiles fitted by least squares | One rate per offer; two offers are independent |
+| Predict a cohort | Exact Beta-Binomial distribution | One cohort size per offer; people decide independently |
 | Inspect sensitivity | Exact one-at-a-time prior or likelihood power scaling | Fixed-noise normal update or proper normal/inverse-gamma regression; utility changes separate |
 | Explore model growth | Add one shared independent normal coefficient | Prior implications, not fitting that extension |
 | Fit regression | Proper normal/inverse-gamma model | One to five numeric predictors, with reviewed derived features; unknown common variance |
@@ -59,6 +61,55 @@ conditions. A straight-line projection is an explicit additional assumption.
 Ranges without probabilities, qualitative comparisons, and shape judgments
 remain meaningful records. Unsupported judgments do not acquire numerical
 probabilities merely because a model is available.
+
+## Rates and cohorts
+
+A rate is the share of an eligible group that does something, such as buying
+within 60 days. The belief about it is a Beta distribution. For a cohort of $N$
+people, the number of events is then Beta-Binomial:
+
+$$
+p \sim \mathrm{Beta}(\alpha,\beta), \qquad K \mid p \sim \mathrm{Binomial}(N,p).
+$$
+
+The variance of the cohort's own rate has two parts:
+
+$$
+\mathrm{Var}(K/N)=\mathrm{Var}(p)+\frac{E[p(1-p)]}{N}.
+$$
+
+The first is doubt about the rate, and a larger cohort does not reduce it. The
+second is chance, which does shrink. `predict_rate()` reports both.
+
+```{r rate}
+adoption <- claim(
+  "At least 20% of eligible accounts will buy the migration service.",
+  author = "Product lead",
+  target = "Share of eligible accounts that buy within 60 days",
+  scope = "Accounts on the legacy plan, offered the service at $5,000",
+  threshold = 0.2
+)
+expected <- rate_judgment(
+  "Migration service at $5,000",
+  values = c(0.10, 0.30),
+  probabilities = c(0.05, 0.95),
+  author = "Product lead",
+  answer = "Between 10% and 30%, with 90% probability."
+)
+prior <- rate_prior(adoption, expected)
+predict_rate(prior, cohort_size = 120)
+```
+
+Two stated rates can be matched exactly. With three or more, no Beta
+distribution may match them all, and the largest mismatch is reported. Cohort
+probabilities are sums over whole numbers of events. The difference and the
+relative lift of two offers are one-dimensional integrals, computed on a fixed
+grid. A cohort's interval holds at least 90%, because events are whole numbers.
+
+A scenario from `rate_scenario()` changes the question, not the belief. It
+carries no probability of happening. The model does not know how a new price or
+region would change a rate, so a scenario either uses the offer's rate unchanged
+or a rate you assume, and says which.
 
 ## Updating and sensitivity
 

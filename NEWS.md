@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `rate_judgment()` and `rate_prior()` turn what someone expects of a rate, such as the share of accounts that buy, into a Beta distribution, and report how well it matches the answer. `predict_rate()` shows what the belief implies for a cohort of any size. It separates doubt about the rate from chance variation in the cohort, and compares two offers by difference and by relative lift. `rate_scenario()` answers a what-if question, which is kept apart from a forecast. Nothing is sampled, so results do not vary between runs.
+
 * `inspect_model()` accepts models of several outcome categories: `cumulative()` for ordered ones and `categorical()` for unordered ones. The workbench plots each category's probability and summarizes the chance of reaching a category, or of a chosen one. `suppose_model_example("ordinal")` is an example.
 
 * `inspect_model()` accepts `cens()` and `trunc()`. Predictions for censored data describe the outcome itself, and the plot marks which fitting observations were censored. Predictions for truncated data stay inside the bounds.
