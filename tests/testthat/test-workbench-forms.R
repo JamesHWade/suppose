@@ -126,3 +126,44 @@ test_that("sensitivity can be drafted without a questionnaire and retained with 
   expect_identical(saved$sensitivities[[1]]$form_draft, d)
   expect_length(saved$updates, 1)
 })
+
+test_that("a draft for one form does not offer another form's draft again", {
+  skip_if_no_app()
+  shiny::testServer(
+    function(input, output, session) {
+      state <- inquiry_server(
+        input,
+        output,
+        session,
+        sensitivity_fixture()$record
+      )
+    },
+    {
+      session$setInputs(author = "Reviewer")
+      # Drafts the form after a request, as chat does when it finishes.
+      draft <- function(name, request, ...) {
+        id <- state$assistant$begin(request)
+        tools <- state$assistant$tools(id)
+        names(tools) <- vapply(tools, function(t) t@name, character(1))
+        tools[[name]](
+          ...,
+          source_quote = request,
+          reason = "Look at the assumption"
+        )
+        state$assistant$finish(id, "Prepared.")
+        session$flushReact()
+      }
+      draft("draft_model_extension", "Add duration.", predictor = "Duration")
+      expect_match(output$`extension-status`, "Chat filled the form")
+      # The browser reports the filled form, and the person then edits it.
+      session$setInputs(
+        `extension-predictor` = "Duration",
+        `extension-effect_mean` = 3
+      )
+      draft("draft_sensitivity", "Check my prior.")
+      expect_named(state$forms(), c("extension", "sensitivity"))
+      expect_null(output$`extension-incoming`)
+      expect_no_match(output$`extension-status`, "You edited this form")
+    }
+  )
+})

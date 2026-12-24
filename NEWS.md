@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* When chat prepares one form, the workbench no longer offers earlier suggestions for other forms again, or reports edits you did not make while chat was working.
+
 * The workbench has a drawer for rates, opened with `/forecast`. It turns a stated range into a belief, explores scenarios, attaches cohort results from a CSV file, and learns from them. It also freezes a forecast, once you confirm that people decide independently and that nobody has seen the outcomes, and assesses it after the deadline. A CSV to fill in already holds the wording of the forecast. Each step shows a preview, and nothing enters the record until you keep it.
 
 * `plot_rate()` shows what a belief, an update or a scenario implies: how well the underlying rate is known, and how far one cohort could fall from it by chance. `plot_forecast()` shows a frozen forecast with what happened. Unknown outcomes appear as the range from the worst to the best case, and a different cohort is marked as not compared. Every kind of result differs in shape or line as well as in color.
