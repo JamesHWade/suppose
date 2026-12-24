@@ -270,10 +270,13 @@ rate_forecast_basis <- function(entry, claim_id, offer, scenario, call) {
   )
 }
 
+# A yes-or-no model describes a rate, unless its outcome was truncated.
+world_has_rate <- function(w) {
+  w$family %in% c("binomial", "bernoulli") && is.null(w$truncation_bounds)
+}
+
 world_forecast_basis <- function(w, offer, scenario, call) {
-  if (
-    !w$family %in% c("binomial", "bernoulli") || !is.null(w$truncation_bounds)
-  ) {
+  if (!world_has_rate(w)) {
     abort_suppose(
       "This model world does not predict yes-or-no outcomes, so it has no rate to forecast from.",
       "unsupported",

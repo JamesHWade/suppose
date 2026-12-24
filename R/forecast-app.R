@@ -170,6 +170,79 @@ forecast_ui <- function(id) {
         width = "100%"
       ),
       text("learn_reason", "Why learn from these results?")
+    ),
+    forecast_step_ui(
+      ns,
+      "freeze",
+      "Freeze a forecast",
+      "Preview this forecast",
+      shiny::tags$p(
+        "Do this before anyone knows the outcomes. Later changes to the claim or the belief leave it as it was."
+      ),
+      choose("freeze_basis_id", "Forecast from"),
+      choose("freeze_world_scenario", "Scenario, if it is a model"),
+      shiny::tags$p(
+        "Write the offer and the eligible group as they will appear in the results. Different wording counts as a different cohort."
+      ),
+      text("freeze_offer", "What will they be offered?"),
+      text("freeze_eligible_population", "Who is eligible?"),
+      number(
+        "freeze_cohort_size",
+        "How many people or accounts?",
+        100,
+        min = 1
+      ),
+      text("freeze_source", "Where will the results come from?"),
+      text("freeze_protocol", "How will they be collected?"),
+      shiny::dateInput(
+        ns("freeze_deadline"),
+        "Results settle by the end of this day (UTC)",
+        value = Sys.Date() + 30,
+        width = "100%"
+      ),
+      number(
+        "freeze_threshold_percent",
+        "Which rate matters to you? (%)",
+        min = 0,
+        max = 100
+      ),
+      number(
+        "freeze_coverage_percent",
+        "How sure should the interval be? (%)",
+        90,
+        min = 0,
+        max = 100
+      ),
+      shiny::tags$details(
+        shiny::tags$summary("Name who is in the cohort"),
+        shiny::tags$p(
+          "Do this if the source will also hold other people or cohorts."
+        ),
+        area("freeze_planned_ids", "IDs, one per line", 4),
+        choose(
+          "freeze_planned_ids_are",
+          "These are",
+          c("People or accounts" = "unit", "Whole cohorts" = "cohort")
+        )
+      ),
+      choose("freeze_replaces", "Does it correct an earlier forecast?"),
+      text("freeze_reason", "Why is this forecast worth testing?")
+    ),
+    forecast_step_ui(
+      ns,
+      "assess",
+      "Assess a forecast",
+      "Preview this assessment",
+      shiny::tags$p(
+        "Once the deadline has passed, attach the results with the use \u201cTesting a forecast\u201d. Unknown outcomes are never filled in."
+      ),
+      choose("assess_commitment_id", "Forecast"),
+      shiny::tags$div(
+        class = "record-step-actions",
+        shiny::downloadButton(ns("template"), "Download a CSV to fill in"),
+        shiny::actionButton(ns("prepare_results"), "Prepare the results form")
+      ),
+      text("assess_reason", "Why record this assessment?")
     )
   )
 }
@@ -195,7 +268,8 @@ forecast_server <- function(
   id,
   current,
   guard,
-  author = function() "You"
+  author = function() "You",
+  open_results = function() NULL
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     # What a form holds now. A blank number or text is a field left alone.
@@ -224,7 +298,8 @@ forecast_server <- function(
         alt = shiny::reactive(ggplot2::get_alt_text(plot()))
       )
     }
-    add_step <- function(step, values, keep, done) {
+    # `confirm` holds statements the person must tick beside the button.
+    add_step <- function(step, values, keep, done, confirm = NULL) {
       name <- function(part) paste0(step, "_", part)
       staged <- shiny::reactiveVal(NULL)
       status <- shiny::reactiveVal("")
@@ -268,6 +343,17 @@ forecast_server <- function(
               "stale"
             )
           }
+          ticked <- vapply(
+            names(confirm),
+            function(box) isTRUE(input[[name(box)]]),
+            logical(1)
+          )
+          if (!all(ticked)) {
+            abort_suppose(
+              "Tick each statement you can confirm first.",
+              "review"
+            )
+          }
           # Built again, so that it carries the time at which it was kept.
           current(build()$record)
           staged(NULL)
@@ -286,6 +372,14 @@ forecast_server <- function(
             shiny::plotOutput(session$ns(name("plot")), height = "auto")
           },
           lapply(p$built$lines, shiny::tags$p),
+          lapply(names(confirm), function(box) {
+            shiny::checkboxInput(
+              session$ns(name(box)),
+              confirm[[box]],
+              FALSE,
+              width = "100%"
+            )
+          }),
           shiny::actionButton(session$ns(name("keep")), keep)
         )
       })
@@ -335,6 +429,22 @@ forecast_server <- function(
         form("learn"),
         "Keep this update",
         "Update kept beside the original belief."
+      ),
+      freeze = add_step(
+        "freeze",
+        form("freeze"),
+        "Freeze this forecast",
+        "Forecast frozen. Nothing that happens later changes it.",
+        confirm = c(
+          independent = "People will decide independently of each other",
+          unseen = "Nobody has seen any of these outcomes"
+        )
+      ),
+      assess = add_step(
+        "assess",
+        form("assess"),
+        "Keep this assessment",
+        "Assessment kept. The forecast is unchanged."
       )
     )
 
@@ -356,6 +466,13 @@ forecast_server <- function(
       x <- current()
       choices("scenario_basis_id", rate_basis_choices(x))
       choices("learn_basis_id", rate_basis_choices(x, "belief"))
+      choices("freeze_basis_id", forecast_basis_choices(x))
+      choices("assess_commitment_id", forecast_choices(x))
+      choices(
+        "freeze_replaces",
+        c(stats::setNames("No", ""), forecast_choices(x, open = TRUE)),
+        FALSE
+      )
       usable <- rate_update_cohorts(x)
       shiny::updateCheckboxGroupInput(
         session,
@@ -381,6 +498,88 @@ forecast_server <- function(
       )
       choices("scenario_offer", stats::setNames(offers, offers), FALSE)
     })
+    shiny::observeEvent(input$freeze_basis_id, {
+      by_id <- function(x) {
+        Filter(function(e) identical(e$id, input$freeze_basis_id), x)
+      }
+      world <- by_id(current()$model_worlds)
+      scenarios <- if (length(world)) world[[1]]$scenarios
+      choices(
+        "freeze_world_scenario",
+        if (length(scenarios)) {
+          stats::setNames(
+            vapply(scenarios, condition_text, character(1)),
+            seq_along(scenarios)
+          )
+        } else {
+          stats::setNames("Not needed", "")
+        },
+        FALSE
+      )
+      # A belief already says what is offered. A model does not, so what the
+      # last belief said must not stay behind.
+      results <- lapply(current()$rates, `[[`, "result")
+      wording <- function(x) unlist(lapply(x$offers, `[[`, "offer"))
+      belief <- by_id(results)
+      offers <- if (length(belief)) wording(belief[[1]])
+      if (length(offers) == 1L) {
+        shiny::updateTextInput(session, "freeze_offer", value = offers)
+      } else if (
+        !isTRUE(input$freeze_offer %in% offers) &&
+          isTRUE(input$freeze_offer %in% unlist(lapply(results, wording)))
+      ) {
+        shiny::updateTextInput(session, "freeze_offer", value = "")
+      }
+    })
+    chosen_forecast <- shiny::reactive({
+      if (rlang::is_string(input$assess_commitment_id)) {
+        found <- Filter(
+          function(f) identical(f$id, input$assess_commitment_id),
+          current()$forecasts
+        )
+        if (length(found)) found[[1]]
+      }
+    })
+    output$template <- shiny::downloadHandler(
+      filename = function() {
+        paste0("suppose-forecast-", substr(chosen_forecast()$id, 1, 12), ".csv")
+      },
+      content = function(path) {
+        shiny::req(chosen_forecast())
+        utils::write.csv(
+          forecast_template(chosen_forecast()),
+          path,
+          row.names = FALSE
+        )
+      },
+      contentType = "text/csv"
+    )
+    shiny::observeEvent(input$prepare_results, {
+      forecast <- chosen_forecast()
+      if (is.null(forecast)) {
+        steps$assess$status("Freeze a forecast first.")
+        return()
+      }
+      for (field in c("source", "protocol")) {
+        shiny::updateTextInput(
+          session,
+          paste0("results_", field),
+          value = forecast[[field]]
+        )
+      }
+      shiny::updateSelectInput(session, "results_role", selected = "assessment")
+      # Whether the results were seen before is the person's to say.
+      shiny::updateSelectInput(
+        session,
+        "results_exposure",
+        selected = "unknown"
+      )
+      open_results()
+      steps$results$status(
+        "Choose the CSV file, and say whether you had seen these results before."
+      )
+    })
+
     # A record change invalidates everything read from it, even what stays the
     # same. This passes on only a new value.
     distinct <- function(read) {
@@ -395,11 +594,13 @@ forecast_server <- function(
     shiny::observeEvent(claim_id(), {
       threshold <- forecast_form_defaults(current(), "belief")$threshold_percent
       if (!is.null(threshold)) {
-        shiny::updateNumericInput(
-          session,
-          "belief_threshold_percent",
-          value = threshold
-        )
+        for (step in c("belief", "freeze")) {
+          shiny::updateNumericInput(
+            session,
+            paste0(step, "_threshold_percent"),
+            value = threshold
+          )
+        }
       }
     })
     # Another conversation or record starts with empty previews.
@@ -448,11 +649,55 @@ forecast_server <- function(
           inquiry_field("Kept by", e$author)
         )
       })
-      if (length(rates) || length(results)) {
+      forecasts <- lapply(x$forecasts, function(f) {
+        assessments <- Filter(
+          function(a) identical(a$commitment_id, f$id),
+          x$forecast_assessments
+        )
+        latest <- if (length(assessments)) utils::tail(assessments, 1)[[1]]
+        key <- paste0("forecast_", substr(f$id, 1, 16))
+        plot <- plot_forecast(f, latest)
+        show_plot(key, function() plot)
+        shiny::tags$details(
+          shiny::tags$summary(paste0(
+            "Forecast: ",
+            forecast_title(f),
+            if (f$id %in% replaced_forecasts(x)) {
+              " (replaced)"
+            } else if (!is.null(latest)) {
+              paste0(" (", forecast_status_text(latest), ")")
+            }
+          )),
+          shiny::plotOutput(session$ns(key), height = "auto"),
+          lapply(
+            if (is.null(latest)) {
+              forecast_lines(f)
+            } else {
+              forecast_assessment_lines(latest)
+            },
+            shiny::tags$p
+          ),
+          inquiry_field("Reason", f$reason),
+          inquiry_field(
+            "Frozen",
+            paste(f$created_at, "by", f$author)
+          ),
+          inquiry_field(
+            "Earlier assessments",
+            vapply(
+              utils::head(assessments, -1),
+              function(a) paste0(a$assessed_at, ": ", forecast_status_text(a)),
+              character(1)
+            )
+          )
+        )
+      })
+      if (length(rates) || length(results) || length(forecasts)) {
         shiny::tagList(
           shiny::tags$h4(class = "record-step-heading", "Kept in the record"),
           rates,
-          results
+          results,
+          forecasts
         )
       }
     })
