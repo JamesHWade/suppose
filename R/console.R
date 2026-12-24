@@ -29,16 +29,19 @@ check_console_installed <- function(call = rlang::caller_env()) {
 }
 
 # What Suppose decides about every Console, whatever a settings file says.
-# Code reads files but changes none outside its own temporary folder, it has no
-# network, and one conversation has one set of objects. Code is written by a
-# model that sends what it reads to a provider, so it does not start with the
-# keys that Suppose itself was started with.
-console_settings <- function(working_dir) {
+# Code reads files but changes none outside its own temporary folder and the
+# folder for its `results`, it has no network, and one conversation has one set
+# of objects. Code is written by a model that sends what it reads to a provider,
+# so it does not start with the keys that Suppose itself was started with.
+console_settings <- function(working_dir, results = NULL) {
   list(
     sandbox = list(
       profile = "read_only",
       network = FALSE,
-      filesystem = list(deny = console_private_paths(working_dir))
+      filesystem = c(
+        list(deny = console_private_paths(working_dir)),
+        if (!is.null(results)) list(read_write = list(results))
+      )
     ),
     inherit_environment = FALSE,
     environment = console_environment(),
@@ -114,14 +117,21 @@ console_private_paths <- function(working_dir, home = path.expand("~")) {
 }
 
 # The settings as Console itself resolved them.
-check_console_sandbox <- function(config, call = rlang::caller_env()) {
+check_console_sandbox <- function(
+  config,
+  results = NULL,
+  call = rlang::caller_env()
+) {
   config <- as.list(config)
   sandbox <- config$sandbox
+  paths <- function(x) {
+    normalizePath(as.character(unlist(x)), winslash = "/", mustWork = FALSE)
+  }
   if (
     !is.list(sandbox) ||
       !identical(sandbox$profile, "read_only") ||
       !identical(sandbox$network, "restricted") ||
-      length(sandbox$filesystem$read_write) ||
+      !identical(paths(sandbox$filesystem$read_write), paths(results)) ||
       !isFALSE(config$inherit_environment)
   ) {
     abort_suppose(
@@ -136,15 +146,19 @@ check_console_sandbox <- function(config, call = rlang::caller_env()) {
 # A project's own Console settings can choose programs to run and widen what
 # they may do, so opening a folder never applies them. The person's own global
 # settings still choose languages, packages and caches.
-console_connect <- function(working_dir, client = console_client()) {
+console_connect <- function(
+  working_dir,
+  client = console_client(),
+  results = NULL
+) {
   tools <- tryCatch(
     {
       config <- client$load_config(
         project = working_dir,
         project_file = NULL,
-        overrides = console_settings(working_dir)
+        overrides = console_settings(working_dir, results)
       )
-      check_console_sandbox(config)
+      check_console_sandbox(config, results)
       client$tools(config, project = working_dir)
     },
     suppose_error = function(e) stop(e),
@@ -185,13 +199,14 @@ console_running_notice <- paste0(
 # One conversation's Console. The tool holds this object and not the
 # connection: Console stops when its last tool is garbage collected, and a
 # conversation's history keeps every tool it has called. `prepare()` runs
-# before each cell.
+# before each cell. `results` is the one folder where code can write.
 console_session <- function(
   working_dir,
   client = console_client(),
-  prepare = function() NULL
+  prepare = function() NULL,
+  results = NULL
 ) {
-  connection <- console_connect(working_dir, client)
+  connection <- console_connect(working_dir, client, results)
   tool <- console_tool(connection, send = function(arguments) send(arguments))
   journal <- console_journal()
   controller <- NULL

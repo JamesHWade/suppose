@@ -10,7 +10,7 @@
       Needs one download. Turning this on gets the mcp-console program with uv, which can take a minute.
       What the sandbox allows
       Reading: the files your account can read, except the usual places for keys. What code prints goes to your model provider.
-      Writing: only a temporary folder, removed when the conversation closes.
+      Writing: only new files, in a temporary folder and in one under .suppose/console in the working folder. Both are removed when the conversation closes.
       Network: none. A missing package is downloaded in a separate step.
       Your record: read-only copies of its data. Code cannot change the record.
     Code
@@ -19,7 +19,7 @@
       On. uv supplies the mcp-console program, so the sandbox was not tested here. If it cannot start, no code runs.
       What the sandbox allows
       Reading: the files your account can read, except the usual places for keys. What code prints goes to your model provider.
-      Writing: only a temporary folder, removed when the conversation closes.
+      Writing: only new files, in a temporary folder and in one under .suppose/console in the working folder. Both are removed when the conversation closes.
       Network: none. A missing package is downloaded in a separate step.
       Your record: read-only copies of its data. Code cannot change the record.
     Code
@@ -28,7 +28,7 @@
       Ready. mcp-console 0.4.0 is installed, and its sandbox starts on this computer. This is the safer way to run code.
       What the sandbox allows
       Reading: the files your account can read, except the usual places for keys. What code prints goes to your model provider.
-      Writing: only a temporary folder, removed when the conversation closes.
+      Writing: only new files, in a temporary folder and in one under .suppose/console in the working folder. Both are removed when the conversation closes.
       Network: none. A missing package is downloaded in a separate step.
       Your record: read-only copies of its data. Code cannot change the record.
     Code
@@ -46,7 +46,7 @@
       This folder has its own Console settings. Suppose ignores them, because they can choose which programs to run.
       What the sandbox allows
       Reading: the files your account can read, except the usual places for keys. What code prints goes to your model provider.
-      Writing: only a temporary folder, removed when the conversation closes.
+      Writing: only new files, in a temporary folder and in one under .suppose/console in the working folder. Both are removed when the conversation closes.
       Network: none. A missing package is downloaded in a separate step.
       Your record: read-only copies of its data. Code cannot change the record.
 

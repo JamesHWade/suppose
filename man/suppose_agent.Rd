@@ -50,7 +50,8 @@ sandbox. It needs
 \href{https://posit-dev.github.io/mcp-console/r/}{mcp.console}, which starts the
 \code{mcp-console} program from the \code{PATH}, or gets it with uv.
 \itemize{
-\item Code can write only to a temporary folder, which is removed when the
+\item Code can write only to a temporary folder and to one that Suppose makes for
+it under \code{.suppose/console} in the working folder. Both are removed when the
 conversation closes. It has no network access.
 \item Code can read the files that your account can read, and what it prints goes
 to your model provider. Suppose blocks the usual places for keys, such as

@@ -6,16 +6,19 @@ fake_console <- function(answer = function(arguments) console_says("[done]")) {
   log$calls <- list()
   log$open <- 0L
   log$started <- 0L
-  resolved <- list(
-    sandbox = list(profile = "read_only", network = "restricted"),
-    inherit_environment = FALSE
-  )
   client <- list(
     load_config = function(project, project_file = "default", overrides) {
       log$project <- project
       log$project_file <- project_file
       log$overrides <- overrides
-      resolved
+      list(
+        sandbox = list(
+          profile = "read_only",
+          network = "restricted",
+          filesystem = overrides$sandbox$filesystem
+        ),
+        inherit_environment = FALSE
+      )
     },
     tools = function(config, project) {
       log$started <- log$started + 1L

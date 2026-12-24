@@ -159,7 +159,7 @@ console_status_ui <- function(
           ),
           tags$li(
             tags$strong("Writing:"),
-            "only a temporary folder, removed when the conversation closes."
+            "only new files, in a temporary folder and in one under .suppose/console in the working folder. Both are removed when the conversation closes."
           ),
           tags$li(
             tags$strong("Network:"),
