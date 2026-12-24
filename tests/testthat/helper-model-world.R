@@ -71,6 +71,9 @@ with_mock_brms_preds <- function(
     .package = "brms"
   )
   testthat::local_mocked_bindings(
+    brms_posterior_draws = function(model) {
+      matrix(1:4, 2, dimnames = list(NULL, c("b_Intercept", "sigma")))
+    },
     brms_extract_diagnostics = function(model) {
       list(max_rhat = 1.002, min_bulk_ess = 850, divergences = 0L)
     },

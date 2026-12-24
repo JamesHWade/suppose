@@ -472,3 +472,100 @@ test_that("the examples on offer are the ones that ship", {
   expect_setequal(paste0(world_example_names(), ".json"), shipped)
   expect_named(world_examples(), world_example_names())
 })
+
+test_that("a fit keeps its fingerprint until the model itself changes", {
+  skip_if_not_installed("brms")
+  d <- data.frame(x = 1:8, site = gl(2, 4), y = 1:8 / 10)
+  draws <- cbind(
+    b_Intercept = rep(c(0, 1), 30),
+    b_x = 0.02,
+    sigma = 0.1,
+    Intercept = 0
+  )
+  fingerprint <- function(fit) {
+    inspect_defaults(
+      fit,
+      data.frame(x = 1:3),
+      "x",
+      c(x = "mm"),
+      threshold = 0.5
+    )$provenance$model_hash
+  }
+  fit <- brms_fit_with_draws(y ~ x, d, draws)
+  first <- fingerprint(fit)
+
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(fit, path)
+  expect_identical(fingerprint(readRDS(path)), first)
+  # brms::add_criterion() stores its result here.
+  scored <- fit
+  scored$criteria$loo <- list(estimates = 1)
+  expect_identical(fingerprint(scored), first)
+
+  moved <- draws
+  moved[1, "b_x"] <- 0.03
+  expect_false(fingerprint(brms_fit_with_draws(y ~ x, d, moved)) == first)
+  edited <- d
+  edited$y[1] <- 0.9
+  expect_false(fingerprint(brms_fit_with_draws(y ~ x, edited, draws)) == first)
+  other_prior <- brms_fit_with_draws(
+    y ~ x,
+    d,
+    draws,
+    prior = brms::set_prior("normal(0, 1)", class = "b")
+  )
+  expect_false(fingerprint(other_prior) == first)
+
+  # Which level is the event depends on their order, and nothing else shows it.
+  sold <- function(levels) {
+    d$sold <- factor(rep(c("no", "yes"), 4), levels = levels)
+    chance <- draws[, c("b_Intercept", "b_x", "Intercept")]
+    brms_fit_with_draws(sold ~ x, d, chance, family = brms::bernoulli())
+  }
+  expect_false(
+    fingerprint(sold(c("no", "yes"))) == fingerprint(sold(c("yes", "no")))
+  )
+
+  # Contrasts change what a coefficient means, and only the data show them.
+  by_site <- function(site) {
+    d$site <- site
+    draws <- cbind(b_Intercept = rep(c(0, 1), 30), b_site1 = 1, sigma = 0.1)
+    brms_model_hash(brms_fit_with_draws(
+      y ~ site,
+      d,
+      cbind(draws, Intercept = 0)
+    ))
+  }
+  whole <- half <- d$site
+  stats::contrasts(whole) <- stats::contr.sum(2)
+  stats::contrasts(half) <- stats::contr.sum(2) / 2
+  expect_identical(by_site(whole), by_site(whole))
+  expect_false(by_site(whole) == by_site(half))
+
+  # These reach Stan as data, so the draws and the program can be the same.
+  d$block <- rep(1:2, each = 4)
+  hash_of <- function(formula, ...) {
+    brms_model_hash(brms_fit_with_draws(formula, d, draws, ...))
+  }
+  pairs <- list(
+    `size of an offset` = list(
+      hash_of(brms::bf(y ~ 1, sigma ~ offset(x / 10))),
+      hash_of(brms::bf(y ~ 1, sigma ~ offset(x / 5)))
+    ),
+    `where a series starts` = suppressWarnings(list(
+      hash_of(brms::bf(y ~ x + block, autocor = ~ ar(x, p = 1))),
+      hash_of(brms::bf(y ~ x + block, autocor = ~ ar(x, block, p = 1)))
+    )),
+    `knots of a smooth` = list(
+      hash_of(y ~ s(x, k = 3), knots = list(x = c(1, 4, 8))),
+      hash_of(y ~ s(x, k = 3), knots = list(x = c(1, 6, 8)))
+    )
+  )
+  for (what in names(pairs)) {
+    expect_false(pairs[[what]][[1]] == pairs[[what]][[2]], label = what)
+  }
+  expect_identical(
+    hash_of(brms::bf(y ~ x, sigma ~ x)),
+    local(hash_of(brms::bf(y ~ x, sigma ~ x)))
+  )
+})

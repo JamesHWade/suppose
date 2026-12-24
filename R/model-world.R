@@ -862,7 +862,7 @@ inspect_model <- function(
     provenance = list(
       engine = 'brms',
       version = as.character(utils::packageVersion('brms')),
-      model_hash = digest::digest(model),
+      model_hash = brms_model_hash(model),
       data_hash = digest::digest(lapply(
         model$data[c(info$response, sort(required_predictors))],
         unname
