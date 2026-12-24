@@ -964,17 +964,16 @@ brms_model_hash <- function(model) {
   draws <- brms_posterior_draws(model)
   parameters <- sort(colnames(draws), method = "radix")
   fam <- stats::family(model)
-  formula <- stats::formula(model)
+  formula <- unclass(stats::formula(model))
   digest::digest(list(
     parameters = parameters,
     draws = as.vector(draws[, parameters, drop = FALSE]),
     program = as.character(model$model),
-    # Formulas for other parameters, such as sigma, are kept apart from the main one.
-    formula = vapply(
-      c(list(formula$formula), formula$pforms, formula$pfix),
-      function(part) paste(deparse(part, width.cutoff = 500L), collapse = " "),
-      character(1)
-    ),
+    # Stan gets offsets, time order and knots as data, so the program does not show
+    # them. The family holds functions, which change when a fit is reloaded.
+    formula = plain_formula(formula[setdiff(names(formula), "family")]),
+    autocor = plain_formula(model$autocor),
+    knots = attr(model$data, "knots"),
     family = c(fam$family, fam$link),
     data = lapply(as.list(model$data), function(v) {
       if (!is.factor(v)) {
@@ -986,6 +985,26 @@ brms_model_hash <- function(model) {
       list(levels(v), as.integer(v), is.ordered(v), attr(v, "contrasts"))
     })
   ))
+}
+
+# A formula as text, with what brms keeps in its attributes, such as `autocor`.
+# Environments differ between sessions, so they are left out.
+plain_formula <- function(x) {
+  in_order <- function(parts) {
+    lapply(parts[sort(names(parts), method = "radix")], plain_formula)
+  }
+  if (is.list(x)) {
+    return(if (is.null(names(x))) lapply(x, plain_formula) else in_order(x))
+  }
+  if (!is.language(x)) {
+    return(x)
+  }
+  extra <- attributes(x)
+  extra[c("class", ".Environment", "allvars")] <- NULL
+  c(
+    list(paste(deparse(x, width.cutoff = 500L), collapse = " ")),
+    if (length(extra)) in_order(extra)
+  )
 }
 
 brms_extract_diagnostics <- function(model) {

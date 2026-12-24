@@ -542,17 +542,30 @@ test_that("a fit keeps its fingerprint until the model itself changes", {
   expect_identical(by_site(whole), by_site(whole))
   expect_false(by_site(whole) == by_site(half))
 
-  # An offset's size is data to Stan, so only the formula for sigma shows it.
-  spread <- function(formula) {
-    draws <- cbind(
-      b_Intercept = rep(c(0, 1), 30),
-      b_sigma_Intercept = -2,
-      Intercept = 0,
-      Intercept_sigma = -2
-    )
-    fingerprint(brms_fit_with_draws(brms::bf(y ~ 1, formula), d, draws))
+  # These reach Stan as data, so the draws and the program can be the same.
+  d$later <- 8:1
+  hash_of <- function(formula, ...) {
+    brms_model_hash(brms_fit_with_draws(formula, d, draws, ...))
   }
-  expect_false(
-    spread(sigma ~ offset(x / 10)) == spread(sigma ~ offset(x / 5))
+  pairs <- list(
+    `size of an offset` = list(
+      hash_of(brms::bf(y ~ 1, sigma ~ offset(x / 10))),
+      hash_of(brms::bf(y ~ 1, sigma ~ offset(x / 5)))
+    ),
+    `order in time` = suppressWarnings(list(
+      hash_of(brms::bf(y ~ x + later, autocor = ~ ar(x, p = 1))),
+      hash_of(brms::bf(y ~ x + later, autocor = ~ ar(later, p = 1)))
+    )),
+    `knots of a smooth` = list(
+      hash_of(y ~ s(x, k = 3), knots = list(x = c(1, 4, 8))),
+      hash_of(y ~ s(x, k = 3), knots = list(x = c(1, 6, 8)))
+    )
+  )
+  for (what in names(pairs)) {
+    expect_false(pairs[[what]][[1]] == pairs[[what]][[2]], label = what)
+  }
+  expect_identical(
+    hash_of(brms::bf(y ~ x, sigma ~ x)),
+    local(hash_of(brms::bf(y ~ x, sigma ~ x)))
   )
 })
