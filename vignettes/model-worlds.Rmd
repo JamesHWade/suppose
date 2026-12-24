@@ -279,7 +279,7 @@ world <- inspect_model(
   source = 'Synthetic data',
   assumptions = 'Sites differ only in their average yield.'
 )
-compare_submodels(
+comparison <- compare_submodels(
   fit,
   world,
   validation_scheme = 'kfold',
@@ -288,6 +288,7 @@ compare_submodels(
   predictor_costs = c(oven = 40, flow = 5, probe = 2, site = 0),
   cost_units = 'USD for each run'
 )
+comparison
 ```
 
 ```
@@ -326,6 +327,29 @@ asks you to give a reason before it answers it.
 Use `record_projection()` to keep the result in a record beside the model's
 snapshot. The record then uses schema 18. Keeping a comparison does not choose a
 submodel.
+
+To see what a smaller model predicts, choose one with `size` or `terms`. It gets a
+snapshot of its own, for the same scenarios:
+
+```{r export, eval=FALSE}
+reduced <- project_submodel(
+  fit,
+  world,
+  comparison,
+  terms = c('oven', '(1 | site)')
+)
+plot_model_world(world, comparison = reduced)
+```
+
+Here the smaller model expects each step in oven temperature to add 3.3 grams,
+and the whole model 1.8. Neither is wrong. The whole model holds the probe still
+while the oven changes. The smaller model has no probe, so the oven also stands in
+for the probe that moves with it. The snapshot's `limitations` say what each
+submodel leaves out in this way.
+
+Compare simulated outcomes before expected ones. A submodel without the site term
+treats differences between sites as chance variation, so its expected outcomes
+look more certain than those of the whole model.
 
 ## Rebuild the examples
 

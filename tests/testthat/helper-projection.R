@@ -74,6 +74,71 @@ yield_world <- function(fit, ..., scenarios = NULL) {
   )
 }
 
+# Every family, with draws that differ in each parameter.
+family_cases <- function() {
+  b <- list(b_Intercept = 0.2, b_heat = (1:100) / 500, Intercept = 0)
+  steps <- list(
+    `b_Intercept[1]` = -1,
+    `b_Intercept[2]` = 1,
+    b_heat = (1:100) / 200,
+    disc = 1
+  )
+  shape <- list(shape = 2:101)
+  sigma <- list(sigma = 1 + (1:100) / 100)
+  latent <- "latent_response_scale"
+  list(
+    gaussian = list("yield", stats::gaussian(), c(b, sigma), "traditional"),
+    lognormal = list("size", brms::lognormal(), c(b, sigma), latent),
+    student = list("yield", brms::student(), c(b, sigma, nu = 5), latent),
+    gamma = list("size", stats::Gamma("log"), c(b, shape), latent),
+    beta = list("share", brms::Beta(), c(b, list(phi = 2:101)), latent),
+    poisson = list("count", stats::poisson(), b, "traditional"),
+    negbinomial = list("count", brms::negbinomial(), c(b, shape), latent),
+    bernoulli = list("sold", brms::bernoulli(), b, "traditional"),
+    binomial = list("count", stats::binomial(), b, "traditional"),
+    cumulative = list("grade", brms::cumulative(), steps, latent),
+    categorical = list(
+      "kind",
+      brms::categorical(),
+      list(
+        b_mulow_Intercept = 0.3,
+        b_mumid_Intercept = -0.2,
+        b_mulow_heat = 0.5,
+        b_mumid_heat = (1:100) / 100,
+        Intercept_mulow = 0,
+        Intercept_mumid = 0
+      ),
+      "augmented_data"
+    )
+  )
+}
+
+family_data <- function() {
+  d <- yield_data()
+  d$count <- rep(c(0, 1, 3, 7), 10)
+  d$share <- stats::plogis(d$yield / 3)
+  d$size <- exp(d$yield / 3)
+  d$sold <- rep(0:1, 20)
+  d$trials <- 8
+  d$kind <- factor(rep(c("low", "mid", "high", "mid"), 10))
+  d$grade <- factor(d$kind, c("low", "mid", "high"), ordered = TRUE)
+  d
+}
+
+family_fit <- function(case, data = family_data(), left = case[[1]]) {
+  if (identical(case[[2]]$family, "binomial")) {
+    left <- paste(left, "| trials(trials)")
+  }
+  # Shuffled, so that the draws look like a chain and not like a trend.
+  mixed <- withr::with_seed(2, sample.int(100))
+  brms_fit_with_draws(
+    stats::as.formula(paste(left, "~ heat")),
+    data,
+    as.data.frame(case[[3]], optional = TRUE)[mixed, ],
+    family = case[[2]]
+  )
+}
+
 # A model world for a fit of any family with `heat` among its predictors.
 family_world <- function(fit) {
   shown <- intersect(c("heat", "flow", "trials", "tries"), names(fit$data))
@@ -108,6 +173,7 @@ mock_projpred <- function(
   shares = diag(length(terms)),
   complete = TRUE,
   high_k = 0L,
+  predict = NULL,
   diagnostics = list(max_rhat = 1.002, min_bulk_ess = 850, divergences = 0L),
   fold_diagnostics = diagnostics,
   during_search = function() NULL,
@@ -157,6 +223,20 @@ mock_projpred <- function(
     ranking = function(object) NULL,
     cv_proportions = function(object) shares,
     suggest_size = function(object, warnings) suggested,
+    project = function(object, ...) {
+      asked$projection <- list(...)
+      # Every other posterior draw, up to the number asked for.
+      list(cl_ref = c(rbind(seq_len(asked$projection$ndraws), NA)))
+    },
+    proj_epred = function(object, newdata, .seed) {
+      asked$newdata <- newdata
+      asked$expected_seed <- .seed
+      predict$expected
+    },
+    proj_predict = function(object, newdata, .seed) {
+      asked$future_seed <- .seed
+      predict$future
+    },
     cl_agg = function(draws, cl, wdraws) draws
   )
   testthat::local_mocked_bindings(

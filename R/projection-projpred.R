@@ -8,6 +8,8 @@
 # - "latent_response_scale" projects the linear predictor, then scores submodels
 #   on the outcome. For that projpred needs the outcome's likelihood. It has one
 #   for `cumulative`; `latent` supplies the others, and those of censored data.
+#   `random` simulates outcomes, and `average` is their mean where the inverse link
+#   does not give it.
 projection_families <- function() {
   binary <- c("logit", "probit", "cloglog")
   list(
@@ -21,7 +23,8 @@ projection_families <- function() {
         },
         cdf = function(y, mean, scale, p, ...) {
           stats::pnorm(y, mean, scale, ...)
-        }
+        },
+        random = function(n, mean, scale, p) stats::rnorm(n, mean, scale)
       )
     ),
     lognormal = list(
@@ -34,7 +37,9 @@ projection_families <- function() {
         },
         cdf = function(y, mean, scale, p, ...) {
           stats::plnorm(y, mean, scale, ...)
-        }
+        },
+        random = function(n, mean, scale, p) stats::rlnorm(n, mean, scale),
+        average = function(mean, scale) exp(mean + scale^2 / 2)
       )
     ),
     student = list(
@@ -48,6 +53,9 @@ projection_families <- function() {
         },
         cdf = function(y, mean, scale, p, ...) {
           stats::pt((y - mean) / scale, df = p$nu, ...)
+        },
+        random = function(n, mean, scale, p) {
+          mean + scale * stats::rt(n, df = p$nu)
         }
       )
     ),
@@ -61,6 +69,9 @@ projection_families <- function() {
         },
         cdf = function(y, mean, scale, p, ...) {
           stats::pgamma(y, p$shape, rate = p$shape / mean, ...)
+        },
+        random = function(n, mean, scale, p) {
+          stats::rgamma(n, p$shape, rate = p$shape / mean)
         }
       )
     ),
@@ -74,6 +85,9 @@ projection_families <- function() {
         },
         cdf = function(y, mean, scale, p, ...) {
           stats::pbeta(y, mean * p$phi, (1 - mean) * p$phi, ...)
+        },
+        random = function(n, mean, scale, p) {
+          stats::rbeta(n, mean * p$phi, (1 - mean) * p$phi)
         }
       )
     ),
@@ -84,7 +98,8 @@ projection_families <- function() {
         density = function(y, mean, scale, p) {
           stats::dpois(y, mean, log = TRUE)
         },
-        cdf = function(y, mean, scale, p, ...) stats::ppois(y, mean, ...)
+        cdf = function(y, mean, scale, p, ...) stats::ppois(y, mean, ...),
+        random = function(n, mean, scale, p) stats::rpois(n, mean)
       )
     ),
     negbinomial = list(
@@ -97,6 +112,9 @@ projection_families <- function() {
         },
         cdf = function(y, mean, scale, p, ...) {
           stats::pnbinom(y, size = p$shape, mu = mean, ...)
+        },
+        random = function(n, mean, scale, p) {
+          stats::rnbinom(n, size = p$shape, mu = mean)
         }
       )
     ),
@@ -180,8 +198,21 @@ log_interval <- function(cdf, from, to) {
   )
 }
 
-# projpred passes one row per projected draw, or per cluster of draws, and expects
-# the family's other parameters averaged over the same clusters.
+# projpred may project clusters of draws. Then each of the family's other parameters
+# is averaged over the same clusters.
+cluster_parameters <- function(latent, draws, cl_ref, wdraws_ref) {
+  if (!length(latent$parameters)) {
+    return(list())
+  }
+  averaged <- projpred_fun("cl_agg")(draws, cl = cl_ref, wdraws = wdraws_ref)
+  p <- lapply(seq_along(latent$parameters), function(j) {
+    as.vector(averaged[, j])
+  })
+  stats::setNames(p, latent$parameters)
+}
+
+# In these functions, `ilpreds` has one row per projected draw and one column per
+# observation.
 latent_log_density <- function(latent, draws, censored = FALSE) {
   log_density <- function(
     ilpreds,
@@ -192,18 +223,7 @@ latent_log_density <- function(latent, draws, censored = FALSE) {
     cl_ref,
     wdraws_ref = rep(1, length(cl_ref))
   ) {
-    p <- list()
-    if (length(latent$parameters)) {
-      averaged <- projpred_fun("cl_agg")(
-        draws,
-        cl = cl_ref,
-        wdraws = wdraws_ref
-      )
-      p <- lapply(seq_along(latent$parameters), function(j) {
-        as.vector(averaged[, j])
-      })
-      names(p) <- latent$parameters
-    }
+    p <- cluster_parameters(latent, draws, cl_ref, wdraws_ref)
     side <- if (censored) cens[, 1] else rep(0, length(y_oscale))
     out <- matrix(nrow = nrow(ilpreds), ncol = ncol(ilpreds))
     for (kind in unique(side)) {
@@ -230,6 +250,34 @@ latent_log_density <- function(latent, draws, censored = FALSE) {
     attr(log_density, "cens_var") <- ~ cbind(.censored, .censored_to)
   }
   log_density
+}
+
+latent_sampler <- function(latent, draws) {
+  function(
+    ilpreds_resamp,
+    dis_resamp,
+    wobs,
+    cl_ref,
+    wdraws_ref = rep(1, length(cl_ref)),
+    idxs_prjdraws
+  ) {
+    p <- cluster_parameters(latent, draws, cl_ref, wdraws_ref)
+    p <- lapply(p, `[`, idxs_prjdraws)
+    n <- length(ilpreds_resamp)
+    matrix(
+      latent$random(n, ilpreds_resamp, dis_resamp, p),
+      nrow(ilpreds_resamp)
+    )
+  }
+}
+
+latent_average <- function(latent) {
+  if (is.null(latent$average)) {
+    return(NULL)
+  }
+  function(ilpreds, dis, cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+    latent$average(ilpreds, dis)
+  }
 }
 
 # projpred reads these beside the outcome: how each one was censored, coded as in
@@ -281,6 +329,7 @@ projection_refmodel <- function(model, spec, seed, refit = FALSE) {
   fam <- stats::family(model)
   link <- stats::make.link(fam$link)
   latent <- spec$latent
+  parameters <- draws[, latent$parameters, drop = FALSE]
   formula <- stats::formula(model)$formula
   # The left side may hold cens(); only the outcome's name belongs here.
   formula[[2]] <- brms_response(formula)
@@ -333,11 +382,9 @@ projection_refmodel <- function(model, spec, seed, refit = FALSE) {
     },
     called_from_cvrefbuilder = refit,
     latent = TRUE,
-    latent_ll_oscale = latent_log_density(
-      latent,
-      draws[, latent$parameters, drop = FALSE],
-      spec$censored
-    )
+    latent_ll_oscale = latent_log_density(latent, parameters, spec$censored),
+    latent_ppd_oscale = latent_sampler(latent, parameters),
+    latent_epred = latent_average(latent)
   ))
 }
 
@@ -364,6 +411,31 @@ within_one_se <- function(path, size) {
   isTRUE(path$elpd_diff[at] + path$elpd_diff_se[at] >= -1e-8)
 }
 
+# Runs projpred without touching the caller's random numbers. Its warnings are
+# returned, so that they can be kept with the result.
+run_projpred <- function(code, task, call) {
+  warned <- character()
+  value <- tryCatch(
+    withCallingHandlers(
+      withr::with_preserve_seed(code),
+      warning = function(w) {
+        warned <<- c(warned, trimws(cli::ansi_strip(conditionMessage(w))))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = function(e) {
+      abort_suppose(
+        "{.pkg projpred} could not {task}; nothing was retained.",
+        "projection_failed",
+        parent = e,
+        call = call,
+        .envir = rlang::env(task = task)
+      )
+    }
+  )
+  list(value = value, warnings = unique(warned))
+}
+
 # Everything kept from projpred, as plain numbers and text.
 projpred_compare <- function(
   model,
@@ -373,69 +445,57 @@ projpred_compare <- function(
   seed,
   call = rlang::caller_env()
 ) {
-  warned <- character()
-  result <- tryCatch(
-    withCallingHandlers(
-      withr::with_preserve_seed({
-        refmodel <- projection_refmodel(model, spec, seed)
-        fold_fits <- NULL
-        cv <- if (identical(plan$scheme, "loo")) {
-          list(cv_method = "LOO", loo_perturb_alpha = plan$loo_perturb_alpha)
-        } else {
-          fold_fits <- projpred_fun("run_cvfun")(
-            refmodel,
-            folds = plan$folds,
-            seed = seed
-          )
-          list(cv_method = "kfold", cvfits = fold_fits)
-        }
-        selection <- do.call(
-          projpred_fun("cv_varsel"),
-          c(
-            list(
-              refmodel,
-              method = "forward",
-              validate_search = TRUE,
-              nterms_max = max_terms,
-              seed = seed,
-              verbose = 0
-            ),
-            cv
-          )
+  ran <- run_projpred(
+    {
+      refmodel <- projection_refmodel(model, spec, seed)
+      fold_fits <- NULL
+      cv <- if (identical(plan$scheme, "loo")) {
+        list(cv_method = "LOO", loo_perturb_alpha = plan$loo_perturb_alpha)
+      } else {
+        fold_fits <- projpred_fun("run_cvfun")(
+          refmodel,
+          folds = plan$folds,
+          seed = seed
         )
-        scores <- summary(
-          selection,
-          stats = "elpd",
-          type = c("mean", "se", "diff", "diff.se")
-        )
-        ranking <- projpred_fun("ranking")(selection)
-        list(
-          selection = selection,
-          scores = scores,
-          shares = projpred_fun("cv_proportions")(ranking),
-          suggested = projpred_fun("suggest_size")(selection, warnings = FALSE),
-          fold_diagnostics = if (!is.null(fold_fits)) {
-            worst_diagnostics(lapply(
-              fold_fits,
-              function(fit) suppressWarnings(brms_extract_diagnostics(fit))
-            ))
-          }
-        )
-      }),
-      warning = function(w) {
-        warned <<- c(warned, trimws(cli::ansi_strip(conditionMessage(w))))
-        invokeRestart("muffleWarning")
+        list(cv_method = "kfold", cvfits = fold_fits)
       }
-    ),
-    error = function(e) {
-      abort_suppose(
-        "{.pkg projpred} could not compare submodels of this model; nothing was retained.",
-        "projection_failed",
-        parent = e,
-        call = call
+      selection <- do.call(
+        projpred_fun("cv_varsel"),
+        c(
+          list(
+            refmodel,
+            method = "forward",
+            validate_search = TRUE,
+            nterms_max = max_terms,
+            seed = seed,
+            verbose = 0
+          ),
+          cv
+        )
       )
-    }
+      scores <- summary(
+        selection,
+        stats = "elpd",
+        type = c("mean", "se", "diff", "diff.se")
+      )
+      ranking <- projpred_fun("ranking")(selection)
+      list(
+        selection = selection,
+        scores = scores,
+        shares = projpred_fun("cv_proportions")(ranking),
+        suggested = projpred_fun("suggest_size")(selection, warnings = FALSE),
+        fold_diagnostics = if (!is.null(fold_fits)) {
+          worst_diagnostics(lapply(
+            fold_fits,
+            function(fit) suppressWarnings(brms_extract_diagnostics(fit))
+          ))
+        }
+      )
+    },
+    "compare submodels of this model",
+    call
   )
+  result <- ran$value
   scores <- result$scores$perf_sub
   path <- list(
     size = as.integer(scores$size),
@@ -484,6 +544,60 @@ projpred_compare <- function(
     search_draws = as.integer(selection$nprjdraws_search),
     scoring_draws = as.integer(selection$nprjdraws_eval),
     version = as.character(selection$projpred_version),
-    warnings = unique(warned)
+    warnings = ran$warnings
+  )
+}
+
+# Projects the reference model onto `terms`, and predicts at `newdata`.
+projpred_predict <- function(
+  model,
+  spec,
+  terms,
+  newdata,
+  draws,
+  seed,
+  call = rlang::caller_env()
+) {
+  ran <- run_projpred(
+    {
+      submodel <- projpred_fun("project")(
+        projection_refmodel(model, spec, seed),
+        predictor_terms = terms,
+        ndraws = draws,
+        seed = seed,
+        verbose = 0
+      )
+      # The effect of a new group is drawn at random. One seed for both gives it the
+      # same effect in the expected and the simulated outcomes of a draw.
+      list(
+        # projpred spreads the draws it uses evenly over the posterior.
+        draw_ids = which(!is.na(submodel$cl_ref)),
+        expected = projpred_fun("proj_epred")(submodel, newdata, .seed = seed),
+        future = projpred_fun("proj_predict")(submodel, newdata, .seed = seed)
+      )
+    },
+    "predict from this submodel",
+    call
+  )
+  out <- ran$value
+  shape <- c(length(out$draw_ids), nrow(newdata))
+  if (
+    !identical(dim(out$expected)[1:2], shape) ||
+      !identical(dim(out$future), shape) ||
+      !all(is.finite(out$expected)) ||
+      !all(is.finite(out$future))
+  ) {
+    abort_suppose(
+      "{.pkg projpred} did not predict every outcome; nothing was retained.",
+      "projection_failed",
+      call = call
+    )
+  }
+  c(
+    out,
+    list(
+      version = as.character(utils::packageVersion("projpred")),
+      warnings = ran$warnings
+    )
   )
 }

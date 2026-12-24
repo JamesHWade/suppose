@@ -71,6 +71,7 @@ reference:
   - record_model_implication
   - record_model_world
   - compare_submodels
+  - project_submodel
   - record_projection
 - title: Express and revise
   desc: Preserve a belief, its wording, and the judgments that give it meaning.

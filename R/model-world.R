@@ -29,6 +29,17 @@ world_uses_schema15 <- function(x) {
   any(fields %in% names(x))
 }
 
+# The earliest record schema that can hold this snapshot.
+world_schema <- function(x) {
+  if (!is.null(x$reference_model_id)) {
+    18L
+  } else if (world_uses_schema15(x)) {
+    15L
+  } else {
+    14L
+  }
+}
+
 #' Inspect the world implied by a fitted brms model
 #'
 #' Compute a portable, data-only snapshot of a univariate `brms` model at explicit
@@ -1091,6 +1102,7 @@ validate_model_world <- function(x) {
     check_text(x$provenance[[field]], field)
   }
   check_count(x$provenance$seed, 'seed', 0, .Machine$integer.max)
+  validate_submodel_world(x)
   draw_ids <- x$provenance$draw_ids
   if (
     !is.numeric(draw_ids) ||
@@ -1271,6 +1283,32 @@ validate_model_world <- function(x) {
   invisible(x)
 }
 
+# A projected submodel says what it was projected from, and only it does.
+validate_submodel_world <- function(x) {
+  links <- c('reference_model_id', 'projection_id')
+  projected <- identical(x$provenance$engine, 'projpred')
+  if (!projected && !any(c(links, 'selected_terms') %in% names(x))) {
+    return(invisible(x))
+  }
+  if (!projected) {
+    abort_suppose('Only a projected submodel has selected_terms.', 'record')
+  }
+  for (link in links) {
+    check_text(x[[link]], link)
+  }
+  terms <- unlist(x$selected_terms) %||% character()
+  if (
+    !'selected_terms' %in% names(x) ||
+      !is.character(terms) ||
+      anyNA(terms) ||
+      !all(nzchar(terms)) ||
+      anyDuplicated(terms)
+  ) {
+    abort_suppose('Invalid submodel selected_terms.', 'record')
+  }
+  invisible(x)
+}
+
 # brms can round a probability just past its limit, hence the tolerance.
 world_draws_possible <- function(outcome_type, expected, future) {
   within <- function(x, lower, upper) {
@@ -1362,8 +1400,7 @@ record_model_world <- function(x, world) {
     x$model_worlds <- c(x$model_worlds, list(world))
   }
   x$model_implications <- x$model_implications %||% list()
-  min_schema <- if (world_uses_schema15(world)) 15L else 14L
-  x$schema_version <- max(x$schema_version, min_schema)
+  x$schema_version <- max(x$schema_version, world_schema(world))
   validate_record(x)
   x
 }
@@ -1530,9 +1567,11 @@ record_model_implication <- function(
   }
   review <- seal(review_payload, 'suppose_model_implication')
   x$model_implications <- c(x$model_implications, list(review))
-  uses_15 <- world_uses_schema15(world) ||
-    (!is.null(comparison) && world_uses_schema15(comparison))
-  x$schema_version <- max(x$schema_version, if (uses_15) 15L else 14L)
+  x$schema_version <- max(
+    x$schema_version,
+    world_schema(world),
+    if (!is.null(comparison)) world_schema(comparison)
+  )
   validate_record(x)
   x
 }
@@ -1547,12 +1586,10 @@ validate_model_worlds <- function(x) {
     abort_suppose('Invalid model-world collections.', 'record')
   }
   lapply(worlds, validate_model_world)
-  if (
-    x$schema_version < 15L &&
-      any(vapply(worlds, world_uses_schema15, logical(1)))
-  ) {
+  needed <- max(14L, vapply(worlds, world_schema, integer(1)))
+  if (x$schema_version < needed) {
     abort_suppose(
-      'Schema 15 model-world fields require schema_version >= 15.',
+      'Schema {needed} model-world fields require schema_version >= {needed}.',
       'schema'
     )
   }

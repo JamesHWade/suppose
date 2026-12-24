@@ -252,6 +252,13 @@ check_projection_reference <- function(
   call = rlang::caller_env()
 ) {
   validate_model_world(world)
+  if (!is.null(world$reference_model_id)) {
+    abort_suppose(
+      "{.arg world} describes a submodel. Use the snapshot of its reference model.",
+      "model_mismatch",
+      call = call
+    )
+  }
   # Snapshots from before brms_model_hash() hold a hash of the R object.
   known <- world$provenance$model_hash %in%
     c(brms_model_hash(model), digest::digest(model))
@@ -643,12 +650,17 @@ correlated_predictors <- function(data, threshold) {
   found[order(-vapply(found, function(p) abs(p$value), numeric(1)))]
 }
 
-projection_limitations <- function(info, spec) {
-  kept <- if (identical(info$family_key, "cumulative")) {
+# What a projection takes over from the reference model as it is.
+kept_parameters <- function(info, spec) {
+  if (identical(info$family_key, "cumulative")) {
     "category thresholds"
   } else if (spec$ours) {
     spec$latent$parameters
   }
+}
+
+projection_limitations <- function(info, spec) {
+  kept <- kept_parameters(info, spec)
   c(
     if (identical(spec$mode, "latent_response_scale")) {
       "The search worked on the scale of the linear predictor, which approximates a search on the outcome's own scale. The scores are on the outcome's own scale."

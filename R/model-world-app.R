@@ -1569,7 +1569,7 @@ model_world_server <- function(
         shiny::tags$pre(w$formula),
         shiny::tags$pre(w$priors),
         shiny::p(paste(
-          'brms',
+          w$provenance$engine,
           w$provenance$version,
           '\u00b7 seed',
           w$provenance$seed,
@@ -1677,7 +1677,11 @@ plot_model_world_caption <- function(x, comparison = NULL, extra = NULL) {
   if (!is.null(extra) && length(extra)) {
     notes <- c(notes, extra)
   }
-  if (!length(notes)) NULL else paste(notes, collapse = ' ')
+  if (!length(notes)) {
+    return(NULL)
+  }
+  # A plot cuts off a line that is wider than itself.
+  paste(strwrap(paste(notes, collapse = ' '), 90), collapse = '\n')
 }
 
 world_plot_fitting_points <- function(p, x, x_levels = NULL) {
