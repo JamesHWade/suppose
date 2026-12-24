@@ -439,6 +439,54 @@ test_that("a plan can be corrected only before its deadline", {
   )
 })
 
+test_that("a forecast cannot be replaced once its results are coming in", {
+  attach <- function(f, results) {
+    f$clock$now <- "2026-06-15T00:00:00Z"
+    x <- record_cohorts(f$record, results(), "First results")
+    function(...) {
+      freeze_forecast(x, f$prior$id, replaces = x$forecasts[[1]]$id, ...)
+    }
+  }
+  refused <- function(replace, ...) {
+    expect_error(replace(...), "already holds", class = "suppose_exposure")
+  }
+  units <- function(outcome, ...) {
+    june_orders(
+      transform(unit_rows(outcome), observed_at = "2026-06-10T00:00:00Z"),
+      ...
+    )
+  }
+  ids <- c("001", "002")
+
+  # Account 001 is known, and the new forecast leaves it out.
+  named <- forecast_fixture(cohort_size = NULL, unit_ids = ids)
+  replace <- attach(named, function() units(c(1, NA)))
+  refused(replace, cohort_size = NULL, unit_ids = c("002", "003"))
+  # Totals from the source may include the named accounts.
+  replace <- attach(named, function() {
+    june_orders(june_totals(3, 10, at = "2026-06-10T00:00:00Z"))
+  })
+  refused(replace)
+
+  # The same without names, whatever the results were imported for.
+  f <- forecast_fixture()
+  for (role in c("assessment", "exploration")) {
+    refused(attach(f, function() units(c(0, NA), role = role)))
+  }
+
+  # Nothing is known about the cohort yet.
+  expect_length(
+    attach(named, function() units(c(NA, NA, 1)))()$forecasts,
+    2
+  )
+  expect_length(attach(f, function() units(c(NA, NA)))()$forecasts, 2)
+  # These were settled before the forecast, or come from somewhere else.
+  old <- function() june_orders(june_totals(at = "2026-05-20T00:00:00Z"))
+  expect_length(attach(f, old)()$forecasts, 2)
+  elsewhere <- function() units(c(1, 0), source = "Pilot orders")
+  expect_length(attach(f, elsewhere)()$forecasts, 2)
+})
+
 test_that("forecasts and assessments survive a round trip", {
   f <- forecast_fixture()
   x <- assess_june(f, june_orders(june_totals(c(6, NA), c(30, 10))))
@@ -512,6 +560,12 @@ test_that("altered forecasts and assessments are refused", {
     a
   })
   expect_error(validate_record(early), class = "suppose_revision")
+  # A forecast that was assessed cannot be made to look replaced.
+  f$clock$now <- "2026-06-15T00:00:00Z"
+  retired <- freeze_forecast(x, f$prior$id, cohort_size = 50)
+  retired$forecasts[[2]]$replaces <- x$forecasts[[1]]$id
+  retired$forecasts[[2]] <- reseal(retired$forecasts[[2]])
+  expect_error(validate_record(retired), class = "suppose_revision")
   old <- x
   old$schema_version <- 16
   expect_error(validate_record(old), class = "suppose_record")

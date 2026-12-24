@@ -74,7 +74,8 @@ A schema-17 record with a sealed \code{suppose_forecast} in \code{forecasts}.
 Fixes what is predicted, for whom, by when, and how it will be judged. Nothing
 that happens later changes it: a revised claim, a new belief or another
 deadline needs a new forecast. To correct a plan before its deadline, while its
-outcomes are still unseen, freeze another one with \code{replaces}.
+outcomes are still unseen, freeze another one with \code{replaces}. Once the record
+holds results for a forecast, it can only be assessed.
 }
 \details{
 The forecast can rest on a belief or an update kept with \code{\link[=record_rate]{record_rate()}}. It

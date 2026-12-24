@@ -8,7 +8,8 @@ forecast_method <- "cohort-forecast-v1"
 #' Fixes what is predicted, for whom, by when, and how it will be judged. Nothing
 #' that happens later changes it: a revised claim, a new belief or another
 #' deadline needs a new forecast. To correct a plan before its deadline, while its
-#' outcomes are still unseen, freeze another one with `replaces`.
+#' outcomes are still unseen, freeze another one with `replaces`. Once the record
+#' holds results for a forecast, it can only be assessed.
 #'
 #' The forecast can rest on a belief or an update kept with [record_rate()]. It
 #' can also rest on a model world of a yes-or-no outcome, kept with
@@ -437,6 +438,40 @@ check_forecast_replaced <- function(x, id, call = rlang::caller_env()) {
       call = call
     )
   }
+  if (any(vapply(x$cohorts, forecast_outcome_seen, logical(1), old))) {
+    abort_suppose(
+      c(
+        "This record already holds results for the forecast you want to replace.",
+        "i" = "Assess it after its deadline, {old$horizon}. You can still freeze another forecast without {.arg replaces}."
+      ),
+      "exposure",
+      call = call
+    )
+  }
+}
+
+# Whether attached results tell something about the outcomes of a forecast.
+forecast_outcome_seen <- function(entry, forecast) {
+  d <- entry$data
+  if (
+    !identical(d$source, forecast$source) ||
+      d$evidence_kind != "behavioral_observation"
+  ) {
+    return(FALSE)
+  }
+  known <- cohort_known(d)
+  cohort <- forecast$cohort
+  if (identical(d$layout, cohort$named_by)) {
+    return(any(known & d$rows[[1]] %in% cohort$ids))
+  }
+  # Nothing says which rows are the cohort's. Those settled after the freeze may
+  # be.
+  frozen <- utc_seconds(forecast$created_at)
+  at <- d$rows$observed_at
+  undated <- at == "unknown"
+  later <- rep(utc_seconds(d$created_at) > frozen, length(at))
+  later[!undated] <- utc_seconds(at[!undated]) > frozen
+  any(known & later)
 }
 
 replaced_forecasts <- function(x) {
@@ -797,6 +832,19 @@ validate_forecasts <- function(x) {
   for (f in x$forecasts) {
     check_forecast(x, f, seen)
     seen <- c(seen, f$id)
+  }
+  replaced <- replaced_forecasts(x)
+  assessed <- vapply(
+    x$forecast_assessments,
+    `[[`,
+    character(1),
+    "commitment_id"
+  )
+  if (anyDuplicated(replaced) || any(assessed %in% replaced)) {
+    abort_suppose(
+      "A forecast was replaced twice, or both replaced and assessed.",
+      "revision"
+    )
   }
   latest <- list()
   for (a in x$forecast_assessments) {
