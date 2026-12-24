@@ -18,7 +18,7 @@ check_console_installed <- function(call = rlang::caller_env()) {
     abort_suppose(
       c(
         "The sandboxed Console needs the {.pkg mcp.console} package, which is not installed.",
-        i = "Install it with {.code pak::pak(\"posit-dev/mcp-console/r@v0.4.0\")}.",
+        i = "Install it with {.code {console_install_code}}.",
         i = "Or use the {.val r} bundle, which runs R without a sandbox."
       ),
       "console",

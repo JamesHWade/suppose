@@ -273,8 +273,28 @@ button[aria-label="Edit message"],
   margin: 0;
   max-width: 56ch;
 }
+.tool-capability code {
+  overflow-wrap: anywhere;
+}
+.tool-capability .shiny-html-output > * {
+  margin-top: 0.5rem;
+}
+.tool-capability ul {
+  margin: 0.3rem 0 0;
+  padding-left: 1.2rem;
+}
 .tool-capabilities {
   margin-bottom: 1rem;
+}
+.tool-argument {
+  margin-bottom: 1rem;
+}
+.tool-argument .shiny-input-container,
+.tool-argument p {
+  margin-bottom: 0.25rem;
+}
+.tool-text {
+  white-space: pre-line;
 }
 .record-step {
   margin-left: 4px;

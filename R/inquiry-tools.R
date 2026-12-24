@@ -1,3 +1,9 @@
+# Tools from an MCP server, such as Console, describe each argument with a JSON
+# schema. An argument that may be null has several types.
+inquiry_tool_schema <- function(type) {
+  if (inherits(type, "ellmer::TypeJsonSchema")) type@json
+}
+
 inquiry_tool_type <- function(type) {
   if (inherits(type, "ellmer::TypeBasic")) {
     return(type@type)
@@ -8,7 +14,36 @@ inquiry_tool_type <- function(type) {
   if (inherits(type, "ellmer::TypeObject")) {
     return("object")
   }
-  "string"
+  types <- setdiff(unlist(inquiry_tool_schema(type)$type), "null")
+  if (length(types) == 1L) types else "string"
+}
+
+inquiry_tool_values <- function(type) {
+  if (inherits(type, "ellmer::TypeEnum")) {
+    return(type@values)
+  }
+  unlist(inquiry_tool_schema(type)$enum)
+}
+
+# Descriptions are written for the model, and some run to a page. A person sees
+# the first sentence, and can open the rest.
+inquiry_tool_text <- function(text, class = NULL) {
+  text <- trimws(text %||% "")
+  first <- sub("(?s)^(.*?[.!?])\\s.*$", "\\1", text, perl = TRUE)
+  if (nchar(text) <= 300L || identical(first, text)) {
+    return(shiny::tags$p(class = class, text))
+  }
+  shiny::tagList(
+    shiny::tags$p(class = class, first),
+    shiny::tags$details(
+      class = "hint",
+      shiny::tags$summary("Full description"),
+      shiny::tags$p(
+        class = "tool-text",
+        trimws(substring(text, nchar(first) + 1L))
+      )
+    )
+  )
 }
 
 inquiry_tool_choices <- function(tools) {
@@ -47,6 +82,16 @@ inquiry_tool_choices <- function(tools) {
   stats::setNames(choices, display)
 }
 
+inquiry_long_arguments <- c(
+  "code",
+  "command",
+  "content",
+  "source_quote",
+  "r",
+  "python",
+  "sql"
+)
+
 inquiry_tool_arguments_ui <- function(tool) {
   properties <- tool@arguments@properties
   defaults <- formals(tool)
@@ -58,7 +103,15 @@ inquiry_tool_arguments_ui <- function(tool) {
       if (isTRUE(type@required)) "*" else "(optional)"
     )
     default <- if (is.atomic(defaults[[name]])) defaults[[name]] else NULL
-    input <- if (inquiry_tool_type(type) %in% c("number", "integer")) {
+    values <- inquiry_tool_values(type)
+    input <- if (length(values)) {
+      shiny::selectInput(
+        id,
+        label,
+        c("Choose..." = "", stats::setNames(values, values)),
+        selected = default %||% ""
+      )
+    } else if (inquiry_tool_type(type) %in% c("number", "integer")) {
       shiny::numericInput(
         id,
         label,
@@ -78,14 +131,10 @@ inquiry_tool_arguments_ui <- function(tool) {
         label,
         value = default %||% "",
         width = "100%",
-        rows = if (name %in% c("code", "command", "content", "source_quote")) {
-          4
-        } else {
-          2
-        },
-        placeholder = if (inherits(type, "ellmer::TypeArray")) {
+        rows = if (name %in% inquiry_long_arguments) 4 else 2,
+        placeholder = if (inquiry_tool_type(type) == "array") {
           "One value per line"
-        } else if (inherits(type, "ellmer::TypeObject")) {
+        } else if (inquiry_tool_type(type) == "object") {
           "JSON object"
         } else {
           NULL
@@ -95,7 +144,10 @@ inquiry_tool_arguments_ui <- function(tool) {
     shiny::tags$div(
       class = "tool-argument",
       input,
-      shiny::tags$p(class = "hint", type@description %||% "")
+      inquiry_tool_text(
+        type@description %||% inquiry_tool_schema(type)$description,
+        class = "hint"
+      )
     )
   })
   required <- vapply(
@@ -107,6 +159,7 @@ inquiry_tool_arguments_ui <- function(tool) {
     fields[required],
     if (!all(required)) {
       shiny::tags$details(
+        open = if (!any(required)) NA,
         shiny::tags$summary("Optional inputs"),
         fields[!required]
       )
@@ -138,9 +191,9 @@ inquiry_tool_arguments <- function(tool, values) {
         abort_suppose("Choose Yes or No for {.field {name}}.", "tools")
       }
       value <- identical(value, "true")
-    } else if (inherits(type, "ellmer::TypeArray")) {
+    } else if (inquiry_tool_type(type) == "array") {
       value <- as.list(strsplit(value, "\n", fixed = TRUE)[[1]])
-    } else if (inherits(type, "ellmer::TypeObject")) {
+    } else if (inquiry_tool_type(type) == "object") {
       value <- jsonlite::fromJSON(value, simplifyVector = FALSE)
       if (!is.list(value) || is.null(names(value))) {
         abort_suppose("Supply a JSON object for {.field {name}}.", "tools")
@@ -235,15 +288,22 @@ inquiry_tools_server <- function(
       )
     })
   }
+  # Whether Console can run may have changed since the window was last open.
+  opened <- shiny::reactiveVal(0L)
   open_tools <- function() {
+    opened(shiny::isolate(opened()) + 1L)
     agent <- shiny::isolate(current_agent())
     config <- inquiry_agent_config(agent)
     tools <- shiny::isolate(available_tools())
-    limits <- S7::props(config$usage_limits) %||%
-      if (!is.null(agent)) agent$usage_limits
+    limits <- if (!is.null(config$usage_limits)) {
+      S7::props(config$usage_limits)
+    } else if (!is.null(agent)) {
+      agent$usage_limits
+    }
     policy <- config$context_policy %||%
       if (!is.null(agent)) agent$context_policy
     bundles <- inquiry_tool_bundles()
+    console_missing <- !console_installed()
     shiny::showModal(shiny::modalDialog(
       title = "Tools",
       size = "l",
@@ -259,14 +319,24 @@ inquiry_tools_server <- function(
             class = "tool-capabilities",
             lapply(names(bundles), function(name) {
               bundle <- bundles[[name]]
+              console <- name == "console"
               shiny::tags$div(
                 class = "tool-capability",
-                bslib::input_switch(
-                  paste0("tools_enable_", name),
-                  bundle$label,
-                  value = name %in% (config$bundles %||% character())
+                shiny::tags$fieldset(
+                  disabled = if (console && console_missing) NA,
+                  bslib::input_switch(
+                    paste0("tools_enable_", name),
+                    bundle$label,
+                    value = name %in% (config$bundles %||% character())
+                  )
                 ),
-                shiny::tags$p(class = "hint", bundle$detail)
+                shiny::tags$p(class = "hint", bundle$detail),
+                if (console) {
+                  shiny::uiOutput(
+                    "tools_console_status",
+                    `aria-live` = "polite"
+                  )
+                }
               )
             })
           ),
@@ -324,7 +394,7 @@ inquiry_tools_server <- function(
           ),
           shiny::tags$p(
             class = "hint",
-            "File writes are restricted to this folder. File reads use the local account's access. R and shell execution are not sandboxed: they can also write files and use the network. Enable them only for trusted work."
+            "File writes are restricted to this folder. File reads use the local account's access. Run R code and Run shell commands have no sandbox: they can also write files and use the network. Turn them on only for work you trust."
           ),
           shiny::tags$h3("Execution limits"),
           bslib::layout_columns(
@@ -425,6 +495,11 @@ inquiry_tools_server <- function(
       )
     }
   })
+  output$tools_console_status <- shiny::renderUI({
+    opened()
+    config <- inquiry_agent_config(current_agent())
+    console_status_ui(console_status(), config$bundles, config$working_dir)
+  })
   lapply(names(inquiry_tool_bundles()), function(name) {
     id <- paste0("tools_enable_", name)
     shiny::observeEvent(
@@ -449,7 +524,26 @@ inquiry_tools_server <- function(
             } else {
               setdiff(config$bundles, name)
             }
+            # With both on, the model could still run code outside the sandbox.
+            # Turning Run R code on again is the person's choice.
+            replaces_r <- name == "console" &&
+              isTRUE(input[[id]]) &&
+              "r" %in% config$bundles
+            if (replaces_r) {
+              config$bundles <- setdiff(config$bundles, "r")
+            }
             configure(config)
+            if (replaces_r) {
+              bslib::update_switch(
+                "tools_enable_r",
+                value = FALSE,
+                session = session
+              )
+              shiny::showNotification(
+                "Run R code is now off, so that code runs in the sandbox. You can turn it on again.",
+                type = "message"
+              )
+            }
             shiny::updateSelectInput(
               session,
               "tool_choice",
@@ -477,7 +571,7 @@ inquiry_tools_server <- function(
     }
     metadata <- deputy::tool_metadata(tool)
     shiny::tagList(
-      shiny::tags$p(tool@description),
+      inquiry_tool_text(tool@description),
       shiny::tags$p(
         class = "hint",
         paste(

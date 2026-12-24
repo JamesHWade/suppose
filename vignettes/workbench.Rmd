@@ -168,6 +168,13 @@ for every session:
 suppose_app(agent_factory = function() suppose_agent(bundles = "console"))
 ```
 
+**Tools** also says whether Console can run on your computer. It tries an empty
+sandbox each time you open the window, because some Linux systems and containers
+do not allow one. If the sandbox cannot start, no code runs.
+
+Turning Console on turns **Run R code** off, so that the model does not run code
+outside the sandbox. You can turn it on again and have both.
+
 Once your record has data, you can ask questions about it straight away, such as
 "plot strength against temperature, by batch". Suppose gives the code read-only
 copies of the attached measurements, predictors and cohort results, and brings them
