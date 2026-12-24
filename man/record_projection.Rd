@@ -2,25 +2,77 @@
 % Please edit documentation in R/projection.R
 \name{record_projection}
 \alias{record_projection}
-\title{Keep a comparison of submodels}
+\title{Keep a comparison of submodels, and what you decided}
 \usage{
-record_projection(x, projection)
+record_projection(
+  x,
+  projection,
+  selected_size = NULL,
+  reason = NULL,
+  author = NULL,
+  reviewed = FALSE,
+  submodel = NULL
+)
 }
 \arguments{
 \item{x}{An elicitation record that holds the reference model's snapshot. Add
 it with \code{\link[=record_model_world]{record_model_world()}}.}
 
 \item{projection}{A result of \code{\link[=compare_submodels]{compare_submodels()}}.}
+
+\item{selected_size}{Your decision: the number of terms to keep, or
+\code{"keep_reference"}. Leave it out to keep the comparison without deciding.}
+
+\item{reason}{Why you decided this.}
+
+\item{author}{Who decided.}
+
+\item{reviewed}{Must be \code{TRUE} once you have reviewed the scores, the predictors
+that move together, the concerns and the limitations.}
+
+\item{submodel}{Optional snapshot from \code{\link[=project_submodel]{project_submodel()}} to keep with the
+decision: the submodel you chose, or the one you compared before keeping the
+reference model.}
 }
 \value{
 The updated record.
 }
 \description{
-Adds the result of \code{\link[=compare_submodels]{compare_submodels()}} to a record. It does not choose a
-submodel, and the claim stays as it is. Adding the same result twice has no
-effect.
+Adds the result of \code{\link[=compare_submodels]{compare_submodels()}} to a record. With \code{selected_size}, it
+also adds your decision: use a submodel, or keep the reference model. The size
+that projpred suggests is never recorded as a decision for you.
 }
 \details{
-Records that hold one use schema 18, which earlier versions of Suppose cannot
-read.
+Nothing already in the record changes. The claim, the snapshots and any earlier
+decisions stay as they are, and a new decision is added after them. Adding the
+same comparison twice has no effect.
+
+Records that hold a comparison use schema 18, which earlier versions of Suppose
+cannot read.
+}
+\section{Choosing other terms}{
+
+\code{selected_size} stands for the terms the search had found by that size. To choose
+different ones, such as a cheaper predictor that moves with a selected one, make
+the snapshot with \code{project_submodel(terms = )} and give it as \code{submodel}. The
+decision then records its terms. The record says that the comparison did not
+score them.
+}
+
+\examples{
+\dontrun{
+comparison <- compare_submodels(fit, world, validation_scheme = "loo")
+record <- record_projection(
+  record,
+  comparison,
+  selected_size = 1,
+  reason = "The probe costs $2 and moves with the oven reading.",
+  author = "Process engineer",
+  reviewed = TRUE,
+  submodel = project_submodel(fit, world, comparison, terms = "probe")
+)
+}
+}
+\seealso{
+\code{\link[=plot_projection]{plot_projection()}} to see the comparison before you decide.
 }

@@ -332,7 +332,7 @@ beside the cost. `ggplot2::get_alt_text()` gives any of these plots in words.
 
 Use `record_projection()` to keep the result in a record beside the model's
 snapshot. The record then uses schema 18. Keeping a comparison does not choose a
-submodel.
+submodel. That is up to you, as shown below.
 
 To see what a smaller model predicts, choose one with `size` or `terms`. It gets a
 snapshot of its own, for the same scenarios:
@@ -356,6 +356,26 @@ submodel leaves out in this way.
 Compare simulated outcomes before expected ones. A submodel without the site term
 treats differences between sites as chance variation, so its expected outcomes
 look more certain than those of the whole model.
+
+Then record what you decided, and why:
+
+```{r decide, eval=FALSE}
+record <- record_projection(
+  record,
+  comparison,
+  selected_size = 2,
+  reason = 'We predict for new sites, and $5 a run for flow gains little.',
+  author = 'Process engineer',
+  reviewed = TRUE,
+  submodel = reduced
+)
+```
+
+Use `selected_size = 'keep_reference'` to stay with the whole model. A later
+decision is added after this one and does not replace it. You can also choose
+terms that the comparison did not score, such as the probe instead of the oven
+reading, by giving their snapshot as `submodel`. The record then says that they
+were not scored.
 
 ## Rebuild the examples
 

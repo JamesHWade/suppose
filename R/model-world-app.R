@@ -31,6 +31,9 @@ world_inventory <- function(x) {
     capabilities = x$capabilities,
     limitations = x$limitations,
     provenance = x$provenance,
+    reference_model_id = x$reference_model_id,
+    projection_id = x$projection_id,
+    selected_terms = x$selected_terms,
     summary_definition = list(
       quantiles = c(0.05, 0.5, 0.95),
       central_probability = 0.9,

@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `record_projection()` also records what you decided after a comparison of submodels: a smaller model or the reference model, why, and who decided. It can keep the smaller model's snapshot with the decision. The size that projpred suggests is never recorded for you, earlier decisions stay, and the record says when the comparison did not score the terms you chose. Chat and `record_summary()` show comparisons with the decisions about them.
+
 * `plot_projection()` draws a comparison of submodels in three ways: how much each size loses, whether the folds agree on the order of the predictors, and what the predictors cost to measure. Each plot has a text description of everything it shows.
 
 * `project_submodel()` shows what a smaller version of a brms model predicts. You choose its terms from a comparison made by `compare_submodels()`. The result is a snapshot of the same scenarios, so `plot_model_world()` can draw it beside the reference model and `record_model_implication()` can review it. It lists what the submodel leaves out and what that does to its predictions.

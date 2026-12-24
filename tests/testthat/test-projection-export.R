@@ -1,21 +1,3 @@
-# A comparison made with a stand-in for projpred, which is gone on return.
-quick_comparison <- function(fit, world, terms = "heat", ...) {
-  smaller <- length(terms) - 1
-  mock_projpred(
-    terms,
-    c(-5, rep(-0.5, smaller), 0),
-    c(1, rep(1, smaller), 0),
-    suggested = 1
-  )
-  compare_submodels(fit, world, "loo", ...)
-}
-
-# Predictions that rise with the draw, so that their order can be followed.
-some_predictions <- function(draws = 60, scenarios = 3) {
-  expected <- matrix(seq_len(draws * scenarios) / 100, draws)
-  list(expected = expected, future = expected + 1)
-}
-
 test_that("a submodel is a snapshot that stands beside its reference", {
   skip_if_not_installed("brms")
   fit <- yield_fit()
