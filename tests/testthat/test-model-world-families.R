@@ -469,7 +469,9 @@ test_that("the examples on offer are the ones that ship", {
     system.file("model-worlds", package = "suppose"),
     "[.]json$"
   )
-  expect_setequal(paste0(world_example_names(), ".json"), shipped)
+  # suppose_projection_example() opens the pilot files.
+  pilot <- c("pilot", "pilot-comparison", "pilot-submodel")
+  expect_setequal(paste0(c(world_example_names(), pilot), ".json"), shipped)
   expect_named(world_examples(), world_example_names())
 })
 

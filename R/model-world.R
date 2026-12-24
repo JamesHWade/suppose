@@ -1362,26 +1362,30 @@ suppose_model_example <- function(
     'ordinal'
   )
 ) {
-  example <- match.arg(example)
+  bundled_model_world(match.arg(example))
+}
+
+bundled_model_world <- function(name) {
+  x <- read_bundled(name)
+  validate_model_world(x)
+  restore_record_types(x)
+}
+
+read_bundled <- function(name) {
   path <- system.file(
     'model-worlds',
-    paste0(example, '.json'),
+    paste0(name, '.json'),
     package = 'suppose'
   )
   if (!nzchar(path) || !fs::file_exists(path)) {
-    abort_suppose(
-      'Bundled model-world example {.val {example}} not found.',
-      'io'
-    )
+    abort_suppose('Bundled model-world example {.val {name}} not found.', 'io')
   }
-  x <- jsonlite::fromJSON(
+  jsonlite::fromJSON(
     path,
     simplifyVector = TRUE,
     simplifyDataFrame = FALSE,
     simplifyMatrix = FALSE
   )
-  validate_model_world(x)
-  restore_record_types(x)
 }
 
 #' Retain a model snapshot as a simulation artifact

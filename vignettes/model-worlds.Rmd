@@ -246,125 +246,108 @@ predictors. It needs the live fit, its snapshot, and
 [projpred](https://mc-stan.org/projpred/) 3.1 or later. Every outcome family
 described above works, and so do censored outcomes. Models with `trunc()`,
 correlation terms such as `ar()`, nonlinear formulas, or a formula for a second
-parameter do not. You choose what is left out when the submodels are scored. Here
-each synthetic site is left out in turn, because the aim is to predict for a new
-one:
+parameter do not.
+
+You choose what is left out when the submodels are scored. The bundled example has
+synthetic runs at 12 sites. It leaves out each site in turn, because the aim is to
+predict for a new one. It was made like this:
 
 ```{r submodels, eval=FALSE}
-set.seed(12)
-runs <- data.frame(
-  site = factor(rep(letters[1:8], each = 8)),
-  oven = rnorm(64),
-  flow = rnorm(64)
-)
-runs$probe <- runs$oven + rnorm(64, sd = 0.2)
-runs$yield <- 50 + 3 * runs$oven + 0.3 * runs$flow +
-  rnorm(8, sd = 2)[runs$site] + rnorm(64, sd = 1.5)
-fit <- brms::brm(
-  yield ~ oven + flow + probe + (1 | site),
-  data = runs,
-  control = list(adapt_delta = 0.99),
-  seed = 1
-)
+fit <- brms::brm(yield ~ oven + flow + probe + (1 | site), data = runs)
 world <- inspect_model(
   fit,
-  scenarios = data.frame(oven = -1:1, flow = 0, probe = 0, site = 'new'),
+  scenarios = data.frame(
+    oven = seq(168, 192, by = 3),
+    flow = 12,
+    probe = 180,
+    site = 'New site'
+  ),
   varying = 'oven',
-  units = c(oven = 'sd', flow = 'sd', probe = 'sd', site = 'site'),
-  outcome_units = 'grams',
-  threshold = 50,
   group_scope = 'new_group',
-  title = 'Pilot yield',
-  scope = 'Synthetic pilot runs',
-  source = 'Synthetic data',
-  assumptions = 'Sites differ only in their average yield.'
+  # and the units, title, scope, source, assumptions and threshold
 )
 comparison <- compare_submodels(
   fit,
   world,
   validation_scheme = 'kfold',
   group = 'site',
-  k = 8,
+  k = 12,
   predictor_costs = c(oven = 40, flow = 5, probe = 2, site = 0),
   cost_units = 'USD for each run'
 )
+```
+
+The result needs neither brms nor projpred to read:
+
+```{r pilot}
+pilot <- suppose_projection_example()
+comparison <- pilot$projection
 comparison
-```
-
-```
-── Smaller versions of Pilot yield ──
-
-Reference model: `yield ~ oven + flow + probe + (1 | site)` (gaussian), 64
-observations.
-Scores leave out whole groups (8 folds), and the search was repeated each time.
- size        adds elpd_diff  se cost      found_by
-    0 (Intercept)     -15.3 6.0    0
-    1        oven      -3.3 3.6   40  62% of folds
-    2  (1 | site)      -4.7 3.0   40 100% of folds
-    3        flow      -3.4 1.2   45 100% of folds
-    4       probe       0.0 0.0   47
-Size 4 has every term, so it is the reference model itself.
-Cost is counted in USD for each run, once for each predictor.
-projpred suggests size 1: oven. That is a rule of thumb, not a decision.
-oven and probe move together (correlation 0.97).
-Predictors in a pair can stand in for each other in these data. Selecting one
-does not show that it is the cause.
 ```
 
 `elpd_diff` is the difference from the reference model in expected log predictive
 density: below zero, the submodel predicts worse. `se` is its standard error.
 `found_by` counts the folds whose own search had the term by that size.
 
-The oven reading alone predicts a new site about as well as the whole model.
-But it came first in only 62% of the folds, and it moves with the probe, which
-costs $2 instead of $40. The probe may serve as well. The comparison cannot say
-which of them drives the yield.
+With the oven temperature and the site alone, the model predicts a new site about
+as well as with everything. Every fold had both among its first two terms. That
+still does not show that the oven drives the yield. It moves with the probe, which
+costs $2 instead of $40, so the probe might serve as well.
 
 With `validation_scheme = 'loo'`, single runs would be left out and their site
 would still be known. That is a different question, so `compare_submodels()`
 asks you to give a reason before it answers it.
 
-`plot_projection(comparison)` draws the loss at each size. A bar reaches one
+`plot_projection()` draws the loss at each size beside the cost. A bar reaches one
 standard error each way, so projpred suggests the smallest size whose bar reaches
-the reference model. `plot_projection(comparison, 'ranking')` shows where each fold
-found each predictor, and `plot_projection(comparison, 'cost')` sets the loss
-beside the cost. `ggplot2::get_alt_text()` gives any of these plots in words.
+the reference model.
 
-Use `record_projection()` to keep the result in a record beside the model's
-snapshot. The record then uses schema 18. Keeping a comparison does not choose a
-submodel. That is up to you, as shown below.
+```{r pilot-cost, fig.width=8, fig.height=4.5, fig.alt=ggplot2::get_alt_text(plot_projection(comparison, 'cost'))}
+plot_projection(comparison, 'cost')
+```
+
+`plot_projection(comparison, 'ranking')` shows where each fold found each predictor.
+`ggplot2::get_alt_text()` gives any of these plots in words.
 
 To see what a smaller model predicts, choose one with `size` or `terms`. It gets a
 snapshot of its own, for the same scenarios:
 
 ```{r export, eval=FALSE}
-reduced <- project_submodel(
-  fit,
-  world,
-  comparison,
-  terms = c('oven', '(1 | site)')
-)
-plot_model_world(world, comparison = reduced)
+reduced <- project_submodel(fit, world, comparison, size = 2)
 ```
 
-Here the smaller model expects each step in oven temperature to add 3.3 grams,
-and the whole model 1.8. Neither is wrong. The whole model holds the probe still
-while the oven changes. The smaller model has no probe, so the oven also stands in
-for the probe that moves with it. The snapshot's `limitations` say what each
-submodel leaves out in this way.
+```{r pilot-worlds, fig.width=8, fig.height=5, fig.alt='Expected yield against oven temperature from 168 to 192 degrees. The dashed line of the smaller model rises slightly more steeply than the band of the whole model.'}
+reduced <- pilot$submodel
+plot_model_world(pilot$world, comparison = reduced)
+```
+
+Each extra degree in the oven adds 0.58 grams in the smaller model, with a central
+90% interval from 0.52 to 0.65. In the whole model it adds 0.48 grams, and the
+interval runs from 0.20 to 0.73. Neither is wrong. The whole model holds the probe
+still while the oven changes, and cannot tell well which of the two matters. The
+smaller model has no probe, so the oven also stands in for the probe that moves
+with it. The snapshot's `limitations` say what each submodel leaves out in this
+way.
 
 Compare simulated outcomes before expected ones. A submodel without the site term
 treats differences between sites as chance variation, so its expected outcomes
 look more certain than those of the whole model.
 
-Then record what you decided, and why:
+Use `record_projection()` to keep the result in a record beside the model's
+snapshot. The record then uses schema 18. Keeping a comparison does not choose a
+submodel. That is up to you:
 
-```{r decide, eval=FALSE}
+```{r decide, message=FALSE}
+record <- elicitation_record(claim(
+  'Do pilot runs need every sensor?',
+  author = 'Process engineer'
+))
+record <- record_model_world(record, pilot$world)
 record <- record_projection(
   record,
   comparison,
   selected_size = 2,
-  reason = 'We predict for new sites, and $5 a run for flow gains little.',
+  reason = 'We predict for new sites, and the flow meter does not improve the score.',
   author = 'Process engineer',
   reviewed = TRUE,
   submodel = reduced
@@ -373,9 +356,9 @@ record <- record_projection(
 
 Use `selected_size = 'keep_reference'` to stay with the whole model. A later
 decision is added after this one and does not replace it. You can also choose
-terms that the comparison did not score, such as the probe instead of the oven
-reading, by giving their snapshot as `submodel`. The record then says that they
-were not scored.
+terms that the comparison did not score, such as the probe instead of the oven,
+by giving their snapshot as `submodel`. The record then says that they were not
+scored.
 
 ## Rebuild the examples
 
@@ -383,7 +366,7 @@ The full data-generating and brms fitting script is shipped with the package and
 can be downloaded from **Model source and computation** in the walkthrough.
 It writes fitted models and snapshots to `model-world-examples` in your working
 directory. This optional step requires brms and a working Stan toolchain and can
-take several minutes.
+take several minutes. The pilot example at the end also requires projpred.
 
 ```{r rebuild, eval=FALSE}
 file.copy(

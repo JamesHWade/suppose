@@ -243,6 +243,43 @@ compare_submodels <- function(
   out
 }
 
+#' Open a bundled comparison of submodels
+#'
+#' A brms model of synthetic pilot runs, a comparison of its submodels, and one of
+#' those submodels. brms and projpred made them, and neither is needed to open,
+#' plot or record them.
+#'
+#' The yield depends on the oven temperature, the flow, and which of 12 sites made
+#' it. A cheap probe follows the oven temperature within about one degree, and has
+#' no effect of its own. The comparison leaves out one site at a time and counts
+#' what each predictor costs to measure. The submodel keeps the oven temperature
+#' and the site.
+#'
+#' The data and their seed are invented, so the results say nothing about a real
+#' process. `model-worlds/build-model-worlds.R`, in the installed package, rebuilds
+#' them.
+#' @return A list with `world`, a snapshot as from [inspect_model()]; `projection`,
+#'   a result of [compare_submodels()]; and `submodel`, a snapshot from
+#'   [project_submodel()].
+#' @export
+#' @examples
+#' pilot <- suppose_projection_example()
+#' pilot$projection
+#' if (requireNamespace("ggplot2", quietly = TRUE)) {
+#'   plot_projection(pilot$projection, "cost")
+#' }
+suppose_projection_example <- function() {
+  projection <- restore_record_types(read_bundled("pilot-comparison"))
+  validate_projection(projection)
+  out <- list(
+    world = bundled_model_world("pilot"),
+    projection = projection,
+    submodel = bundled_model_world("pilot-submodel")
+  )
+  check_projection_world(projection, out["world"])
+  out
+}
+
 # Checks before anything runs --------------------------------------------------
 
 check_projection_reference <- function(
