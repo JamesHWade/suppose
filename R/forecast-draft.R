@@ -93,6 +93,10 @@ belief_draft_values <- function(values, quote, messages, existing) {
     check_stated_percent(second, messages, unlist(values[range]))
     out[range] <- c(field(range[1]), field(range[2]))
     out$second_answer <- second
+    # One probability covers both offers, so it must be stated for this range too.
+    if (any(range %in% names(values))) {
+      out["probability_percent"] <- field("probability_percent")
+    }
   }
   out
 }
@@ -255,7 +259,7 @@ forecast_form_tool <- function(id, guard, state, receipt) {
         required = FALSE
       ),
       probability_percent = ellmer::type_number(
-        "Belief: how sure the person said they are that the rate is in the range. Omit it if they did not say.",
+        "Belief: how sure the person said they are that the rate is in the range. Omit it if they did not say. It covers both offers, so give it again with a second range, if they said it of that one too.",
         required = FALSE
       ),
       probability_quote = ellmer::type_string(

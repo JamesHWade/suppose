@@ -526,3 +526,39 @@ test_that("chat opens the form it filled in, through the whole app", {
     }
   )
 })
+
+test_that("a second range does not borrow the certainty of the first", {
+  skip_if_not_installed("ellmer")
+  record <- elicitation_record(adoption_claim())
+  first <- ask_forecast(
+    record,
+    "10% to 30%, and I am 90% sure",
+    "belief",
+    offer = "Migration at $5,000",
+    lower_percent = 10,
+    upper_percent = 30,
+    probability_percent = 90
+  )
+  second <- function(message, ...) {
+    ask_forecast(
+      record,
+      message,
+      "belief",
+      second_offer = "Migration at $3,500",
+      second_lower_percent = 15,
+      second_upper_percent = 45,
+      ...,
+      existing = held(first$draft)
+    )
+  }
+  unsure <- second("For the cheaper offer, maybe 15-45%")
+  expect_null(unsure$draft$values$probability_percent)
+  expect_identical(unsure$draft$values$upper_percent, 30)
+  expect_match(unsure$reply$preview$status, "not a belief with numbers")
+  sure <- second(
+    "For the cheaper offer 15-45%, also 90% sure",
+    probability_percent = 90
+  )
+  expect_identical(sure$draft$values$probability_percent, 90)
+  expect_match(sure$reply$preview$status, "Preview only")
+})
