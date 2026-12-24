@@ -264,7 +264,7 @@ suppose_app <- function(
         ))
         if (
           !is.null(query$suppose_world) &&
-            query$suppose_world %in% c("linear", "curved", "waiting")
+            query$suppose_world %in% world_example_names()
         ) {
           suppose_model_example(query$suppose_world)
         } else {
@@ -807,7 +807,6 @@ latest_initial_messages <- function(record) {
   ]]$assistance$proposal$context$messages %||%
     list()
 }
-
 
 inquiry_change_summary <- function(old, proposed) {
   labels <- c(

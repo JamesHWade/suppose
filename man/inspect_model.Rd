@@ -58,19 +58,28 @@ A sealed \code{suppose_model_world} containing scenarios, predictions,
 structure and run provenance. Open with \code{suppose_app(model = world)}.
 }
 \description{
-Compute a portable, data-only snapshot of a univariate model at explicit
-scenarios. Each retained draw contains a coherent expected-response curve and
-one simulated outcome per scenario, using the same posterior draw identifiers.
-Scientific meaning, units and applicability are supplied by the author.
-This does not establish causal effects or empirical model adequacy.
+Compute a portable, data-only snapshot of a univariate \code{brms} model at explicit
+scenarios. Each retained draw holds expected outcomes and one simulated outcome
+per scenario, from the same posterior draw. Scientific meaning, units and
+applicability are supplied by the author. This does not establish causal
+effects or empirical model adequacy.
 }
 \details{
-The first adapter supports univariate brms models without group-level terms,
-autocorrelation, censoring, truncation, or response-side addition terms.
-Gaussian (identity or log link) and lognormal (identity link) likelihoods
-are supported; ordinary arithmetic formula transformations are allowed.
-These require an explicit joint prediction contract in a subsequent adapter.
-Only numeric predictors and complete scenarios are accepted. Predictions are
-conditional on the supplied inputs; they do not model their distribution.
-The fit remains in the caller's R session and is not serialized into a record.
+The model's formula is read with \code{\link[brms:brmsterms]{brms::brmsterms()}}. Supported families are
+\code{gaussian} and \code{student} (identity or log link), \code{lognormal} (identity),
+\code{Gamma} (log or identity), \code{Beta} (logit), and \code{poisson} and \code{negbinomial}
+(log). Formulas may use numeric predictors, arithmetic, \code{s()} smooths,
+formulas for distributional parameters such as \code{sigma ~ x}, and nonlinear
+formulas (\code{nl = TRUE}).
+
+These need another prediction contract and are refused with a reason:
+multivariate models, custom families and Stan code, responses computed inside
+the formula such as \code{log(y)}, response additions such as \code{weights()} and
+\code{trials()}, categorical predictors, group-level terms, autocorrelation,
+special terms such as \code{mo()} and \code{gp()}, prior-only fits, and fits not made
+by MCMC sampling.
+
+Predictions are conditional on the supplied inputs; they do not model their
+distribution. The fit remains in the caller's R session and is not serialized
+into a record.
 }

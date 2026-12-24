@@ -131,6 +131,122 @@ writeLines(
   file.path(output_dir, 'waiting.json')
 )
 
+# 4. Overdispersed negative binomial count world
+set.seed(1024)
+line_speed <- rep(seq(20, 60, length.out = 18), 4)
+defects_data <- data.frame(
+  line_speed,
+  defects = rnbinom(
+    length(line_speed),
+    mu = exp(0.4 + 0.045 * (line_speed - 20)),
+    size = 3.5
+  )
+)
+nb_path <- file.path(output_dir, 'world-negbinomial-fit.rds')
+if (!file.exists(nb_path)) {
+  nb_fit <- brm(
+    defects ~ line_speed,
+    data = defects_data,
+    family = negbinomial(),
+    prior = c(
+      prior(normal(1, 1), class = Intercept),
+      prior(normal(0, 0.2), class = b),
+      prior(gamma(2, 0.5), class = shape)
+    ),
+    chains = 4,
+    iter = 2000,
+    warmup = 1000,
+    seed = 1024,
+    control = list(adapt_delta = 0.99),
+    refresh = 0
+  )
+  saveRDS(nb_fit, nb_path)
+}
+nb_fit <- readRDS(nb_path)
+nb_world <- inspect_model(
+  nb_fit,
+  scenarios = data.frame(line_speed = seq(10, 80, by = 2)),
+  varying = 'line_speed',
+  units = c(line_speed = 'units/minute'),
+  outcome_units = 'defects',
+  title = 'Line defects: an overdispersed count world',
+  scope = 'Fictional independent inspection batches under a fixed tooling setup. Fit at 20–60 units/minute; other speeds explore extrapolation.',
+  source = 'Synthetic teaching data: 72 batch counts generated with seed 1024 from a negative binomial model (shape 3.5). Not measurements of a real line.',
+  assumptions = 'Analyst interpretation: expected defects grow exponentially with line speed and batch counts are overdispersed relative to Poisson variation. No causal intervention effect is established.',
+  training_range = c(20, 60),
+  threshold = 10,
+  lower_bound = 0,
+  draws = 400,
+  seed = 47
+)
+writeLines(
+  jsonlite::toJSON(
+    unclass(nb_world),
+    auto_unbox = FALSE,
+    null = 'null',
+    digits = NA
+  ),
+  file.path(output_dir, 'negbinomial.json')
+)
+
+# 5. Smooth nonlinear spline response world
+set.seed(1025)
+smooth_temp <- rep(seq(15, 45, length.out = 24), 3)
+smooth_data <- data.frame(
+  temperature = smooth_temp,
+  yield = 55 +
+    22 * exp(-((smooth_temp - 31) / 8)^2) +
+    4 * sin((smooth_temp - 15) / 5) +
+    rnorm(length(smooth_temp), 0, 2.5)
+)
+smooth_path <- file.path(output_dir, 'world-smooth-fit.rds')
+if (!file.exists(smooth_path)) {
+  smooth_fit <- brm(
+    yield ~ s(temperature, k = 6),
+    data = smooth_data,
+    family = gaussian(),
+    prior = c(
+      prior(normal(65, 15), class = Intercept),
+      prior(normal(0, 5), class = b),
+      prior(exponential(0.5), class = sds),
+      prior(exponential(0.3), class = sigma)
+    ),
+    chains = 4,
+    iter = 2500,
+    warmup = 1250,
+    seed = 1025,
+    control = list(adapt_delta = 0.995),
+    refresh = 0
+  )
+  saveRDS(smooth_fit, smooth_path)
+}
+smooth_fit <- readRDS(smooth_path)
+smooth_world <- inspect_model(
+  smooth_fit,
+  scenarios = data.frame(temperature = seq(10, 55, by = 1.5)),
+  varying = 'temperature',
+  units = c(temperature = 'degC'),
+  outcome_units = '%',
+  title = 'Reactor yield: a smooth spline world',
+  scope = 'Fictional independent reactor runs under a fixed catalyst load. Fit at 15–45 degC; outside that range spline extrapolation widens rapidly.',
+  source = 'Synthetic teaching data: 72 runs generated with seed 1025 from a peaked nonlinear mean with Gaussian SD 2.5%. Not real process measurements.',
+  assumptions = 'Analyst interpretation: mean yield varies smoothly with an interior optimum and common residual variability. Extrapolating a penalized spline beyond the observed span is fragile.',
+  training_range = c(15, 45),
+  threshold = 70,
+  lower_bound = 0,
+  draws = 400,
+  seed = 47
+)
+writeLines(
+  jsonlite::toJSON(
+    unclass(smooth_world),
+    auto_unbox = FALSE,
+    null = 'null',
+    digits = NA
+  ),
+  file.path(output_dir, 'smooth.json')
+)
+
 # Reopen a fitted starting model with readRDS().
 # Example: fit <- readRDS(file.path(output_dir, 'world-linear-fit.rds'))
-# The variables world and waiting_world are ready for suppose_app(model = ...).
+# All generated worlds are ready for suppose_app(model = ...).

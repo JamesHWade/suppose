@@ -203,10 +203,11 @@ validate_record <- function(x) {
       !is.numeric(x$schema_version) ||
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
-      !x$schema_version %in% c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)
+      !x$schema_version %in%
+        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 14.",
+      "Unsupported bundle schema; this version reads schemas 1 through 15.",
       "schema"
     )
   }

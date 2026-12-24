@@ -19,7 +19,7 @@ and its scope; it is not a newly observed fact or automatically a causal effect.
 
 ## Begin with a provided model
 
-You do not need a fitted model or a provider key. Three saved examples come with
+You do not need a fitted model or a provider key. Five saved examples come with
 Suppose. They contain actual brms predictions from synthetic data, including
 coherent parameter draws and simulated future outcomes. Opening them requires
 neither brms nor a Stan compiler.
@@ -28,7 +28,8 @@ neither brms nor a Stan compiler.
 linear <- suppose_model_example('linear')
 curved <- suppose_model_example('curved')
 waiting <- suppose_model_example('waiting')
-vapply(list(linear, curved, waiting), function(w) w$title, character(1))
+negbinomial <- suppose_model_example('negbinomial')
+smooth <- suppose_model_example('smooth')
 ```
 
 - **Straight-line coating model:** a constant change in mean strength per degree.
@@ -37,6 +38,10 @@ vapply(list(linear, curved, waiting), function(w) w$title, character(1))
 - **Waiting-time model:** positive, skewed service waits under a lognormal model.
   It illustrates multiplicative changes and the distinction between an average
   outcome and an individual wait.
+- **Line-defect model:** a count for each inspection batch, under a negative
+  binomial model. Batches vary more than a Poisson model would allow.
+- **Reactor-yield model:** a smooth curve, `s(temperature)`, with a peak inside
+  the fitting range. Its uncertainty widens quickly outside that range.
 
 ```{r open-app, eval=FALSE}
 suppose_app(model = linear)
@@ -127,13 +132,17 @@ methods. Those methods have a different, explicitly supported model contract.
 
 ## Bring a brms model
 
-The first adapter accepts a bounded set of univariate MCMC fits: Gaussian models
-with identity or log links, and lognormal models with identity links. It supports
-numeric formula terms and arithmetic transformations, including a quadratic
-term. Supply all formula predictors in the scenario table and units for each;
-only the plotted predictor may vary. Scientific scope must be supplied by the author. The fitting range defaults to
-the observed span of the plotted predictor; an explicitly supplied range must
-match it. Other predictors are held fixed at the supplied scenario settings.
+`inspect_model()` accepts univariate models fitted by MCMC sampling. The outcome
+can be continuous or a count. Formulas can use numeric predictors, arithmetic
+such as a quadratic term, `s()` smooths, nonlinear formulas, and formulas for
+other parameters such as `sigma ~ x`. See `?inspect_model` for every supported
+family and link.
+
+Supply all formula predictors in the scenario table and units for each; only the
+plotted predictor may vary. Scientific scope must be supplied by the author. The
+fitting range defaults to the observed span of the plotted predictor; an
+explicitly supplied range must match it. Other predictors are held fixed at the
+supplied scenario settings.
 
 ```{r own-fit, eval=FALSE}
 library(brms)
@@ -166,11 +175,12 @@ response includes the mean adjustment for lognormal variation, rather than
 simply exponentiating the linear predictor.
 
 The saved snapshot includes the formula, prior summary, supplied context,
-scenario grid, up to 1,000 numeric fitting-data points for single-predictor models, predictive draws,
-software version, seed, selected draw IDs and data/model fingerprints. It also
-reports limited computational diagnostics. Low R-hat and no divergences do not
-establish adequacy or scientific validity. For multiple predictors, the plot omits unadjusted fitting-data points and lists
-the other predictor settings held fixed. The caller's fitted model and RNG state
+scenario grid, up to 1,000 fitting-data points for single-predictor models,
+predictive draws, software version, seed, selected draw IDs and data/model
+fingerprints. It also reports limited computational diagnostics. Low R-hat and
+no divergences do not establish adequacy or scientific validity. For multiple
+predictors, the plot omits unadjusted fitting-data points and lists the other
+predictor settings held fixed. The caller's fitted model and RNG state
 are preserved. An incompatible prediction result fails without retaining a
 partial snapshot.
 
@@ -199,10 +209,13 @@ Use a fresh output directory if you modify the script's models or data. Across
 platforms or sampler versions, refitted draws can differ; the shipped predictions
 remain fixed and inspectable.
 
-## Boundaries of this first adapter
+## Boundaries of this adapter
 
-Group-level effects, autocorrelation, missing predictors, response additions,
-smooths, distributional formulas, prior-only fits, custom Stan code, non-MCMC fits, and other likelihoods require
-additional contracts. Stan and tidymodels adapters are not implemented yet.
-Neither model refitting, generalized sensitivity analysis nor external-model
-experiment design is implied by being able to inspect a snapshot.
+Multivariate models, missing predictors, categorical predictors and outcomes,
+yes-or-no outcomes, group-level terms, autocorrelation, Gaussian processes,
+response additions, prior-only fits, custom families or Stan code, and fits not
+made by MCMC sampling require additional contracts. A response computed inside
+the formula, such as `log(y)`, is also refused, because its predictions would
+not be in the outcome's own units. Stan and tidymodels adapters are not
+implemented yet. Neither model refitting, generalized sensitivity analysis nor
+external-model experiment design is implied by being able to inspect a snapshot.
