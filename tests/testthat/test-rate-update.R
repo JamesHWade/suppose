@@ -201,6 +201,27 @@ test_that("a result that arrives later replaces the missing one", {
   }
 })
 
+test_that("the same accounts can be interviewed and then observed", {
+  prior <- adoption_prior()
+  said <- cohort_import(
+    unit_rows(c(1, 1)),
+    evidence_kind = "interview_or_survey",
+    role = "exploration"
+  )
+  did <- cohort_import(unit_rows(c(0, 1)))
+  x <- elicitation_record(prior$claim) |>
+    record_cohorts(said, "What they said") |>
+    record_cohorts(did, "What they did")
+  expect_length(x$cohorts, 2)
+  # Each kind of result still counts once.
+  for (again in list(said, did)) {
+    expect_error(
+      record_cohorts(x, again, "Again"),
+      class = "suppose_duplicate"
+    )
+  }
+})
+
 test_that("results from more than one population are pointed out", {
   rows <- cohort_rows(population = c("Legacy plan", "Partner accounts"))
   u <- update_rate(adoption_prior(), cohort_import(rows), independent = TRUE)

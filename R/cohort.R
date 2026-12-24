@@ -300,9 +300,10 @@ validate_cohorts <- function(x, call = rlang::caller_env()) {
   invisible(x)
 }
 
+# What someone said and what they did are two results, even with the same ID.
 cohort_keys <- function(x) {
   id <- x$rows[[paste0(x$layout, "_id")]]
-  paste(object_id(list(x$source, x$layout)), id)
+  paste(object_id(list(x$source, x$layout, x$evidence_kind)), id)
 }
 
 cohort_known <- function(x) {
