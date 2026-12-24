@@ -91,3 +91,20 @@ test_that("retained updates preserve the original record and survive JSON", {
   expect_identical(json_data(restored), json_data(updated))
   expect_snapshot(error = TRUE, record_update(record, fit, ""))
 })
+
+test_that("plot_update intervals view renders cleanly without ggdist", {
+  skip_if_not_installed("ggplot2")
+  local_mocked_bindings(
+    is_installed = function(pkg, ...) {
+      if (identical(pkg, "ggdist")) FALSE else rlang::is_installed(pkg, ...)
+    },
+    .package = "rlang"
+  )
+  f <- update_fixture()
+  fit <- update_prior(f$prior, f$obs, f$map, independent = TRUE)
+  plt <- plot_update(fit, view = "intervals")
+  expect_s3_class(plt, "ggplot")
+  file <- withr::local_tempfile(fileext = ".png")
+  ggplot2::ggsave(file, plt, width = 5, height = 3)
+  expect_gt(file.info(file)$size, 1000)
+})

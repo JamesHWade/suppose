@@ -340,6 +340,11 @@ regression_sensitivity_plot <- function(s) {
     })
   )
   d$variant <- factor(d$variant, levels = rev(unique(d$variant)))
+  interval_layer <- if (rlang::is_installed("ggdist")) {
+    ggdist::geom_pointinterval(colour = "#633b83")
+  } else {
+    ggplot2::geom_pointrange(colour = "#633b83", linewidth = 0.8)
+  }
   ggplot2::ggplot(
     d,
     ggplot2::aes(
@@ -349,7 +354,7 @@ regression_sensitivity_plot <- function(s) {
       xmax = .data$upper
     )
   ) +
-    ggdist::geom_pointinterval(colour = "#633b83") +
+    interval_layer +
     ggplot2::geom_vline(
       xintercept = s$meaningful_gain,
       linetype = 2,

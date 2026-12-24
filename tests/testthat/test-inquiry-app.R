@@ -324,3 +324,34 @@ test_that("welcome banner, progressive disclosure, and system prompt reflect rea
   expect_no_match(prompt, "remain unimplemented", fixed = TRUE)
   expect_match(prompt, "history_dir", fixed = TRUE)
 })
+
+test_that("runtime badge reflects sandboxed console alongside unsandboxed R and shell bundles", {
+  skip_if_not_installed("shiny")
+  fake_agent <- function(bundles) {
+    list(inquiry_config = function() list(bundles = bundles))
+  }
+  expect_null(inquiry_runtime_badge(fake_agent(character())))
+  sandbox_only <- as.character(inquiry_runtime_badge(fake_agent("console")))
+  expect_match(sandbox_only, "runtime-badge-sandbox", fixed = TRUE)
+  expect_match(sandbox_only, "Sandbox on", fixed = TRUE)
+
+  console_shell <- as.character(inquiry_runtime_badge(fake_agent(c(
+    "console",
+    "shell"
+  ))))
+  expect_match(console_shell, "runtime-badge-open", fixed = TRUE)
+  expect_match(console_shell, "Sandbox + Shell", fixed = TRUE)
+  expect_match(console_shell, "outside the sandbox", fixed = TRUE)
+
+  console_both <- as.character(inquiry_runtime_badge(fake_agent(c(
+    "console",
+    "r",
+    "shell"
+  ))))
+  expect_match(console_both, "runtime-badge-open", fixed = TRUE)
+  expect_match(console_both, "Sandbox + R + Shell", fixed = TRUE)
+
+  r_shell <- as.character(inquiry_runtime_badge(fake_agent(c("r", "shell"))))
+  expect_match(r_shell, "runtime-badge-open", fixed = TRUE)
+  expect_match(r_shell, "R + Shell on", fixed = TRUE)
+})

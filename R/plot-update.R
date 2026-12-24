@@ -21,7 +21,6 @@ plot_update <- function(x, view = c("target", "intervals")) {
       panel.grid.minor = ggplot2::element_blank()
     )
   if (view == "intervals") {
-    rlang::check_installed("ggdist")
     data <- do.call(
       rbind,
       lapply(names(summaries), function(label) {
@@ -35,6 +34,11 @@ plot_update <- function(x, view = c("target", "intervals")) {
       })
     )
     data$quantity <- factor(data$quantity, levels = rev(names(summaries)))
+    interval_layer <- if (rlang::is_installed("ggdist")) {
+      ggdist::geom_pointinterval(colour = "#245747")
+    } else {
+      ggplot2::geom_pointrange(colour = "#245747", linewidth = 0.8)
+    }
     return(
       ggplot2::ggplot(
         data,
@@ -45,7 +49,7 @@ plot_update <- function(x, view = c("target", "intervals")) {
           xmax = .data$upper
         )
       ) +
-        ggdist::geom_pointinterval(colour = "#245747") +
+        interval_layer +
         ggplot2::geom_vline(
           xintercept = x$threshold,
           linetype = 2,

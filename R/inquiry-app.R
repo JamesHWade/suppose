@@ -1009,34 +1009,46 @@ inquiry_record_button_label <- function(proposal, forms = list()) {
 inquiry_runtime_badge <- function(agent) {
   config <- inquiry_agent_config(agent)
   bundles <- config$bundles %||% character()
-  if ("console" %in% bundles) {
-    has_r <- "r" %in% bundles
+  has_console <- "console" %in% bundles
+  has_r <- "r" %in% bundles
+  has_shell <- "shell" %in% bundles
+  open_tools <- c(if (has_r) "R", if (has_shell) "Shell")
+  if (has_console && !length(open_tools)) {
     return(shiny::tags$span(
-      class = if (has_r) {
-        "runtime-badge runtime-badge-open"
-      } else {
-        "runtime-badge runtime-badge-sandbox"
-      },
-      title = if (has_r) {
-        "Both sandboxed Console and unsandboxed Run R code are enabled"
-      } else {
-        "Code runs in an operating-system sandbox"
-      },
-      if (has_r) "Sandbox + R" else "Sandbox on"
+      class = "runtime-badge runtime-badge-sandbox",
+      title = "Code runs in an operating-system sandbox",
+      "Sandbox on"
     ))
   }
-  if ("r" %in% bundles) {
+  if (has_console && length(open_tools)) {
+    open_label <- paste(open_tools, collapse = " + ")
+    open_desc <- paste(
+      c(
+        if (has_r) "unsandboxed Run R code",
+        if (has_shell) "unsandboxed Shell commands"
+      ),
+      collapse = " and "
+    )
     return(shiny::tags$span(
       class = "runtime-badge runtime-badge-open",
-      title = "Run R code is enabled without a sandbox",
-      "R on"
+      title = paste(
+        "Sandboxed Console is enabled alongside",
+        open_desc,
+        "(outside the sandbox)"
+      ),
+      paste("Sandbox +", open_label)
     ))
   }
-  if ("shell" %in% bundles) {
+  if (length(open_tools)) {
+    open_label <- paste(open_tools, collapse = " + ")
+    open_desc <- paste(
+      c(if (has_r) "Run R code", if (has_shell) "Shell commands"),
+      collapse = " and "
+    )
     return(shiny::tags$span(
       class = "runtime-badge runtime-badge-open",
-      title = "Shell commands are enabled without a sandbox",
-      "Shell on"
+      title = paste(open_desc, "enabled without a sandbox"),
+      paste(open_label, "on")
     ))
   }
   NULL

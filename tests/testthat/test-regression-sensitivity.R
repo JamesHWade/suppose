@@ -245,3 +245,40 @@ test_that("orthogonal predictors with signed zero covariance remain portable", {
   expect_identical(json_data(read_record(path)), json_data(x))
   expect_equal(do.call(rbind, s$variants[[1]]$posterior$v)[1, 3], 0)
 })
+
+test_that("regression_sensitivity_plot renders cleanly without ggdist", {
+  skip_if_not_installed("ggplot2")
+  local_mocked_bindings(
+    is_installed = function(pkg, ...) {
+      if (identical(pkg, "ggdist")) FALSE else rlang::is_installed(pkg, ...)
+    },
+    .package = "rlang"
+  )
+  f <- regression_fixture(40)
+  fit <- fit_regression(
+    f$record,
+    regression_test_prior(f),
+    TRUE,
+    TRUE,
+    draws = 200
+  )
+  x <- record_regression(
+    f$record,
+    fit,
+    "extended",
+    "Reviewer",
+    "Plot without ggdist",
+    TRUE
+  )
+  s <- sensitivity_regression(
+    x,
+    x$regressions[[1]]$id,
+    data.frame(temperature = c(140, 160), duration = 60),
+    draws = 200
+  )
+  plt <- regression_sensitivity_plot(s)
+  expect_s3_class(plt, "ggplot")
+  file <- withr::local_tempfile(fileext = ".png")
+  ggplot2::ggsave(file, plt, width = 5, height = 3)
+  expect_gt(file.info(file)$size, 1000)
+})
