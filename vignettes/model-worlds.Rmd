@@ -355,8 +355,8 @@ multi-membership terms, Gaussian processes, other response additions, prior-only
 fits, custom families or Stan code, and fits not made by MCMC sampling require
 additional contracts. A response computed inside the formula, such as `log(y)`,
 is also refused, because its predictions would not be in the outcome's own
-units. `compare_submodels()` accepts fewer families than `inspect_model()`; its
-help page lists them. Stan and tidymodels adapters are not implemented yet. Apart
+units. `compare_submodels()` refuses some models that `inspect_model()` accepts, as
+described above. Stan and tidymodels adapters are not implemented yet. Apart
 from the folds of `compare_submodels()`, neither model refitting, generalized
 sensitivity analysis nor external-model experiment design
 is implied by being able to inspect a snapshot.
