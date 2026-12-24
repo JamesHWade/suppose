@@ -969,7 +969,7 @@ brms_model_hash <- function(model) {
     parameters = parameters,
     draws = as.vector(draws[, parameters, drop = FALSE]),
     program = as.character(model$model),
-    # Stan gets offsets, time order and knots as data, so the program does not show
+    # Stan gets offsets, series and knots as data, so the program does not show
     # them. The family holds functions, which change when a fit is reloaded.
     formula = plain_formula(formula[setdiff(names(formula), "family")]),
     autocor = plain_formula(model$autocor),

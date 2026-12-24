@@ -543,7 +543,7 @@ test_that("a fit keeps its fingerprint until the model itself changes", {
   expect_false(by_site(whole) == by_site(half))
 
   # These reach Stan as data, so the draws and the program can be the same.
-  d$later <- 8:1
+  d$block <- rep(1:2, each = 4)
   hash_of <- function(formula, ...) {
     brms_model_hash(brms_fit_with_draws(formula, d, draws, ...))
   }
@@ -552,9 +552,9 @@ test_that("a fit keeps its fingerprint until the model itself changes", {
       hash_of(brms::bf(y ~ 1, sigma ~ offset(x / 10))),
       hash_of(brms::bf(y ~ 1, sigma ~ offset(x / 5)))
     ),
-    `order in time` = suppressWarnings(list(
-      hash_of(brms::bf(y ~ x + later, autocor = ~ ar(x, p = 1))),
-      hash_of(brms::bf(y ~ x + later, autocor = ~ ar(later, p = 1)))
+    `where a series starts` = suppressWarnings(list(
+      hash_of(brms::bf(y ~ x + block, autocor = ~ ar(x, p = 1))),
+      hash_of(brms::bf(y ~ x + block, autocor = ~ ar(x, block, p = 1)))
     )),
     `knots of a smooth` = list(
       hash_of(y ~ s(x, k = 3), knots = list(x = c(1, 4, 8))),
