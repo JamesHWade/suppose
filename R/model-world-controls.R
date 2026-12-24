@@ -34,10 +34,19 @@ world_range_input <- function(
       left_pct <- 100 * max(0, min(1, (lo - min) / (max - min)))
       right_pct <- 100 * max(0, min(1, (hi - min) / (max - min)))
     }
+    span_pct <- max(0, right_pct - left_pct)
+    if (
+      span_pct == 0 &&
+        ((!is.null(values) && any(values >= lo & values <= hi)) ||
+          (is.null(values) && lo >= min && hi <= max))
+    ) {
+      span_pct <- 2
+      left_pct <- max(0, min(98, left_pct - 1))
+    }
     fit_style <- sprintf(
       "left:%.2f%%;width:%.2f%%;",
       left_pct,
-      max(0, right_pct - left_pct)
+      span_pct
     )
   }
   shiny::tags$div(
@@ -78,10 +87,14 @@ world_range_input <- function(
       `data-values` = if (is.null(values)) {
         NULL
       } else {
-        as.character(jsonlite::toJSON(values, auto_unbox = FALSE))
+        as.character(jsonlite::toJSON(values, auto_unbox = FALSE, digits = NA))
       },
-      `data-range-min` = if (has_fit) format(training_range[1], trim = TRUE),
-      `data-range-max` = if (has_fit) format(training_range[2], trim = TRUE)
+      `data-range-min` = if (has_fit) {
+        format(training_range[1], digits = 17, trim = TRUE)
+      },
+      `data-range-max` = if (has_fit) {
+        format(training_range[2], digits = 17, trim = TRUE)
+      }
     ),
     if (has_fit) {
       shiny::tags$div(

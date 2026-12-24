@@ -82,11 +82,16 @@ inquiry_model_catalog <- function(models) {
 }
 
 inquiry_catalog_request <- function() {
-  rlang::check_installed("httr2")
+  if (!rlang::is_installed("httr2")) {
+    abort_suppose(
+      "Install httr2 (install.packages(\"httr2\")) to browse OpenRouter models.",
+      "package"
+    )
+  }
   key <- Sys.getenv("OPENROUTER_API_KEY")
   if (!nzchar(key)) {
     abort_suppose(
-      "Configure OPENROUTER_API_KEY locally to browse OpenRouter models.",
+      "Set OPENROUTER_API_KEY locally to browse OpenRouter models.",
       "credentials"
     )
   }
@@ -140,9 +145,16 @@ inquiry_controls <- function(
       ))
     } else if (task_status == "error") {
       # Do not expose credential-bearing request objects in the UI.
-      catalog_state(
-        "Could not load the catalog. Check your OpenRouter key and connection, then refresh. The current model is unchanged."
-      )
+      err <- tryCatch(catalog_task$result(), error = identity)
+      if (
+        inherits(err, "suppose_credentials") || inherits(err, "suppose_package")
+      ) {
+        catalog_state(conditionMessage(err))
+      } else {
+        catalog_state(
+          "Could not load the catalog. Check your OpenRouter key and connection, then refresh. The current model is unchanged."
+        )
+      }
     }
   })
   open_models <- function() {
@@ -237,7 +249,7 @@ inquiry_controls <- function(
       ),
       shiny::tags$p(
         class = "hint",
-        "Switching keeps this conversation and record. Future messages and retained context go to the selected provider under your OpenRouter privacy settings."
+        "Switching keeps this conversation and record. Future messages and retained context go to the selected provider under its privacy terms."
       ),
       shiny::tags$div(
         role = "status",
@@ -246,7 +258,12 @@ inquiry_controls <- function(
       ),
       footer = shiny::tagList(
         shiny::modalButton("Cancel"),
-        shiny::actionButton("choose_model", "Use model", class = "btn-primary")
+        shiny::actionButton(
+          "choose_model",
+          "Use model",
+          class = "btn-primary",
+          disabled = !can_connect
+        )
       )
     ))
     opened(shiny::isolate(opened()) + 1L)
@@ -413,6 +430,15 @@ inquiry_controls <- function(
     tryCatch(
       {
         busy()
+        if (
+          !rlang::is_installed("deputy", version = deputy_version) ||
+            !rlang::is_installed("ellmer")
+        ) {
+          abort_suppose(
+            "Install ellmer and Deputy before connecting a model.",
+            "package"
+          )
+        }
         m <- catalog()[[input$model_choice %||% ""]]
         if (is.null(m)) {
           abort_suppose("Select a model from the available catalog.", "model")

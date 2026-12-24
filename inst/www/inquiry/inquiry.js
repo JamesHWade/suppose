@@ -34,12 +34,13 @@ $(document).on("shiny:inputchanged", function (e) {
     "files-panel",
   ]);
 
-  let dormantCount = 0;
-
   function syncGroupVisibility() {
     const container = document.querySelector(".inquiry-record");
     if (!container) return;
     const showAll = container.classList.contains("show-all-methods");
+    const hiddenDormant = container.querySelectorAll(
+      ":scope > .is-dormant:not([open])",
+    ).length;
     const children = Array.from(container.children);
     for (let i = 0; i < children.length; i++) {
       const el = children[i];
@@ -63,35 +64,96 @@ $(document).on("shiny:inputchanged", function (e) {
     const toggle = container.querySelector(".drawer-more-toggle");
     if (toggle) {
       const wrap = toggle.closest(".drawer-more-wrap");
-      if (wrap) wrap.hidden = dormantCount === 0;
+      if (wrap) wrap.hidden = hiddenDormant === 0 && !showAll;
       toggle.setAttribute("aria-expanded", String(showAll));
       toggle.textContent = showAll
         ? "Hide inactive methods"
-        : `Show all methods (${dormantCount} more)`;
+        : `Show all methods (${hiddenDormant} more)`;
+    }
+  }
+
+  function scrollToPanel(panel) {
+    const reduced =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior = reduced ? "auto" : "smooth";
+    const scroller = panel.closest(".shiny-chat-drawer-content");
+    if (scroller && scroller.clientHeight > 0) {
+      const targetTop =
+        panel.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop -
+        12;
+      scroller.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior,
+      });
+    } else {
+      panel.scrollIntoView({ block: "start", behavior });
     }
   }
 
   function openSection(id) {
     if (!allowedSections.has(id)) return;
     const panel = document.getElementById(id);
-    if (!panel) return;
+    if (!panel) {
+      // Dynamic outputs (e.g. #review-panel) may hydrate after the drawer opens.
+      const onAppear = function () {
+        if (document.getElementById(id)) {
+          $(document).off("shiny:value", onAppear);
+          requestAnimationFrame(function () {
+            openSection(id);
+          });
+        }
+      };
+      $(document).on("shiny:value", onAppear);
+      setTimeout(function () {
+        $(document).off("shiny:value", onAppear);
+      }, 2500);
+      return;
+    }
     let revealed = false;
     for (let part = panel; part; part = part.parentElement) {
       if (part.classList && part.classList.contains("is-dormant")) {
         part.classList.remove("is-dormant");
-        dormantCount = Math.max(0, dormantCount - 1);
         revealed = true;
       }
       if (part.tagName === "DETAILS") part.open = true;
     }
     if (revealed) syncGroupVisibility();
     setTimeout(function () {
-      panel.scrollIntoView({ block: "start", behavior: "smooth" });
+      scrollToPanel(panel);
       panel.classList.remove("suppose-panel-flash");
       void panel.offsetWidth;
       panel.classList.add("suppose-panel-flash");
-    }, 250);
+    }, 320);
+    const onHydrate = function (e) {
+      if (e && e.target && panel.contains(e.target)) {
+        $(document).off("shiny:value", onHydrate);
+        requestAnimationFrame(function () {
+          scrollToPanel(panel);
+        });
+      }
+    };
+    $(document).on("shiny:value", onHydrate);
+    setTimeout(function () {
+      $(document).off("shiny:value", onHydrate);
+    }, 2500);
   }
+
+  document.addEventListener(
+    "toggle",
+    function (e) {
+      if (
+        e.target &&
+        e.target.tagName === "DETAILS" &&
+        e.target.closest(".inquiry-record")
+      ) {
+        syncGroupVisibility();
+      }
+    },
+    true,
+  );
 
   document.addEventListener("click", function (e) {
     const jump = e.target.closest(".drawer-jump");
@@ -156,15 +218,11 @@ $(document).on("shiny:inputchanged", function (e) {
     Shiny.addCustomMessageHandler("suppose-active-panels", function (payload) {
       if (!payload || !Array.isArray(payload.optional)) return;
       const active = new Set(payload.active || []);
-      let hidden = 0;
       for (const id of payload.optional) {
         const panel = document.getElementById(id);
         if (!panel) continue;
-        const isDormant = !active.has(id) && !panel.open;
-        panel.classList.toggle("is-dormant", isDormant);
-        if (isDormant) hidden++;
+        panel.classList.toggle("is-dormant", !active.has(id));
       }
-      dormantCount = hidden;
       syncGroupVisibility();
     });
   });

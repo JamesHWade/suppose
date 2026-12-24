@@ -1,10 +1,17 @@
 # Exact Student-t linear loss integral: E[max(0, T - threshold)] - max(0, mu - threshold)
 # for T ~ t_df(mu, scale), with delta = threshold - mu and df > 1.
 student_t_eol <- function(delta, scale, df) {
-  if (!is.finite(scale) || scale <= 0) {
+  if (!is.numeric(df) || length(df) != 1L || is.na(df) || df <= 1) {
+    abort_suppose("Degrees of freedom must be greater than one.")
+  }
+  if (!is.finite(delta) || !is.finite(scale) || scale <= 0) {
     return(0)
   }
   u <- abs(delta) / scale
+  if (is.infinite(df)) {
+    val <- stats::dnorm(u) - u * stats::pnorm(u, lower.tail = FALSE)
+    return(max(0, scale * val))
+  }
   if (u == 0) {
     return(scale * (df / (df - 1)) * stats::dt(0, df))
   }
@@ -14,8 +21,8 @@ student_t_eol <- function(delta, scale, df) {
   if (!is.finite(val) || val < 0) {
     val <- tryCatch(
       stats::integrate(
-        function(z) (z - u) * stats::dt(z, df),
-        lower = u,
+        function(x) x * stats::dt(u + x, df),
+        lower = 0,
         upper = Inf,
         rel.tol = 1e-12
       )$value,
@@ -39,20 +46,36 @@ bed_normal_contrast <- function(
   repeats,
   threshold = 0
 ) {
+  if (!is.numeric(mean) || !length(mean) || any(!is.finite(mean))) {
+    abort_suppose("Posterior mean must be a finite numeric vector.")
+  }
+  if (!is.numeric(contrast)) {
+    abort_suppose("Contrast vector must be numeric.")
+  }
   mean <- as.numeric(mean)
   contrast <- as.numeric(contrast)
   p <- length(mean)
-  if (!p || any(!is.finite(mean))) {
-    abort_suppose("Posterior mean must be a finite numeric vector.")
-  }
   if (
     !is.matrix(v) ||
+      !is.numeric(v) ||
       nrow(v) != p ||
       ncol(v) != p ||
       any(!is.finite(v))
   ) {
-    abort_suppose("Posterior scale matrix must be finite and square.")
+    abort_suppose("Posterior scale matrix must be finite, numeric, and square.")
   }
+  v_scale <- max(1, max(abs(v)))
+  if (max(abs(v - t(v))) > 1e-8 * v_scale) {
+    abort_suppose("Posterior scale matrix must be symmetric.")
+  }
+  v_sym <- 0.5 * (v + t(v))
+  if (
+    min(eigen(v_sym, symmetric = TRUE, only.values = TRUE)$values) <
+      -1e-8 * v_scale
+  ) {
+    abort_suppose("Posterior scale matrix must be positive semi-definite.")
+  }
+  v <- v_sym
   if (
     !is.numeric(shape) || length(shape) != 1L || !is.finite(shape) || shape <= 1
   ) {
@@ -67,12 +90,13 @@ bed_normal_contrast <- function(
   }
   if (
     !is.matrix(candidates) ||
+      !is.numeric(candidates) ||
       nrow(candidates) < 1L ||
       ncol(candidates) != p ||
       any(!is.finite(candidates))
   ) {
     abort_suppose(
-      "Candidate design matrix must be finite with one column per model term."
+      "Candidate design matrix must be finite and numeric with one column per model term."
     )
   }
   if (length(contrast) != p || any(!is.finite(contrast))) {
@@ -112,7 +136,12 @@ bed_normal_contrast <- function(
     vx <- drop(v %*% x_i)
     h <- max(0, sum(x_i * vx))
     g <- sum(contrast * vx)
-    dv <- min(v_contrast, max(0, (m * g^2) / (1 + m * h)))
+    denom <- sqrt(1 / m + h)
+    dv <- if (is.finite(denom) && denom > 0) {
+      min(v_contrast, max(0, (g / denom)^2))
+    } else {
+      0
+    }
     variance_gain[i] <- expected_var * dv
     info_scale <- sqrt(dv * rate / shape)
     decision_gain[i] <- min(

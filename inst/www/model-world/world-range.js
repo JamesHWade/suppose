@@ -75,6 +75,7 @@
   // Client-side stepping through saved posterior draws (no resampling).
   let timer = null;
   let activeButton = null;
+  let activeTarget = null;
   const stopPlay = () => {
     if (timer) {
       clearInterval(timer);
@@ -86,6 +87,7 @@
       activeButton.classList.remove("is-playing");
       activeButton = null;
     }
+    activeTarget = null;
   };
 
   document.addEventListener("click", (e) => {
@@ -109,6 +111,7 @@
     const target = document.getElementById(btn.dataset.target);
     if (!target) return;
     activeButton = btn;
+    activeTarget = target;
     btn.setAttribute("aria-pressed", "true");
     btn.textContent = "Pause";
     btn.classList.add("is-playing");
@@ -130,8 +133,31 @@
   });
 
   document.addEventListener("pointerdown", (e) => {
-    if (activeButton && e.target.classList.contains("suppose-world-range")) {
+    if (activeTarget && e.target === activeTarget) {
       stopPlay();
     }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (
+      activeTarget &&
+      e.target === activeTarget &&
+      [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+      ].includes(e.key)
+    ) {
+      stopPlay();
+    }
+  });
+
+  document.addEventListener("hidden.bs.modal", () => {
+    if (activeButton) stopPlay();
   });
 })();

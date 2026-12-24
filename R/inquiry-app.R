@@ -308,6 +308,13 @@ suppose_app <- function(
   )
   # Listed after the page so these styles follow the theme's.
   ui <- shiny::tagList(
+    shiny::tags$head(
+      shiny::tags$link(
+        rel = "icon",
+        type = "image/png",
+        href = "suppose-brand/suppose-logo.png"
+      )
+    ),
     ui,
     suppose_dependency(
       "inquiry",
@@ -1300,7 +1307,7 @@ inquiry_welcome_banner_ui <- function(
         "For conversational drafting, launch with ",
         shiny::tags$code("suppose_app(chat = ellmer::chat_openai())"),
         " or set ",
-        shiny::tags$code("OPENROUTER_API_KEY"),
+        shiny::tags$code("OPENROUTER_API_KEY", .noWS = "after"),
         "."
       )
     }

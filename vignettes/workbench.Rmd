@@ -56,11 +56,11 @@ suppose_app()
 Open **Record** in the footer to edit your question, expectations, and assumptions.
 When no model is connected, the welcome screen notes that you are in local guide
 mode; if local provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
-`GOOGLE_API_KEY`, or `OPENROUTER_API_KEY`) are set and Deputy is installed, you
-can connect directly from the model picker without restarting. Downstream record
-panels appear as their prerequisites enter the record (or click **Show all
-methods** in the drawer). Use JSON export to keep a portable copy of a manual
-session.
+`GOOGLE_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY` with `httr2`) are
+set and `ellmer` and Deputy are installed, you can connect directly from the
+model picker without restarting. Downstream record panels appear as their
+prerequisites enter the record (or click **Show all methods** in the drawer).
+Use JSON export to keep a portable copy of a manual session.
 
 For a connected conversation, use an ellmer provider that you have configured
 locally. For example, with an OpenAI API key available to ellmer:

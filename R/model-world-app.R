@@ -1564,6 +1564,8 @@ model_world_server <- function(
         paste('P(Y >=', s$threshold_category, ')')
       } else if (identical(ot, 'categorical')) {
         paste('P(Y =', s$target_category, ')')
+      } else if (identical(ot, 'binary')) {
+        paste('Probability threshold:', format(threshold(), trim = TRUE))
       } else {
         paste('Threshold:', format(threshold(), trim = TRUE), w$outcome_units)
       }

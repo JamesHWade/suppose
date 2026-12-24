@@ -327,6 +327,7 @@ inquiry_editor_server <- function(
       )
     )
   })
+  shiny::outputOptions(output, "review_controls", suspendWhenHidden = FALSE)
   shiny::observeEvent(
     input$accept,
     safely({

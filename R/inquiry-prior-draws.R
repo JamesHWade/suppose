@@ -153,6 +153,7 @@ prior_draw_plot <- function(x, index, view = "pair") {
     )
   }
   # Pure ggplot2 quantile-dot fallback when ggdist is not installed.
+  # Anchor bin edges to x$threshold so dots never cross the dashed threshold line.
   stacked <- do.call(
     rbind,
     lapply(split(dots, dots$quantity), function(df) {
@@ -162,12 +163,11 @@ prior_draw_plot <- function(x, index, view = "pair") {
         df$bin_x <- df$value
         df$stack <- seq_len(nrow(df))
       } else {
-        breaks <- seq(limits[1], limits[2], length.out = 25L)
-        bin <- findInterval(df$value, breaks, rightmost.closed = TRUE)
-        bin <- pmax(1L, pmin(length(breaks) - 1L, bin))
-        mids <- (breaks[-1L] + breaks[-length(breaks)]) / 2
-        df$bin_x <- mids[bin]
-        df$stack <- stats::ave(seq_len(nrow(df)), bin, FUN = seq_along)
+        bw <- span / 26
+        k <- floor((df$value - x$threshold) / bw)
+        k <- ifelse(df$above, pmax(0L, k), pmin(-1L, k))
+        df$bin_x <- x$threshold + (k + 0.5) * bw
+        df$stack <- stats::ave(seq_len(nrow(df)), k, FUN = seq_along)
       }
       df
     })
@@ -175,7 +175,7 @@ prior_draw_plot <- function(x, index, view = "pair") {
   ggplot2::ggplot(stacked, ggplot2::aes(x = .data$bin_x, y = .data$stack)) +
     ggplot2::geom_point(
       ggplot2::aes(colour = .data$above),
-      size = 2.4
+      size = 2.0
     ) +
     ggplot2::geom_vline(
       xintercept = x$threshold,
@@ -184,16 +184,19 @@ prior_draw_plot <- function(x, index, view = "pair") {
     ) +
     ggplot2::geom_point(
       data = selected,
-      ggplot2::aes(x = .data$value, y = 0.2),
+      ggplot2::aes(x = .data$value, y = 0),
       shape = 18,
-      size = 4,
+      size = 3.8,
       colour = "#17121c"
     ) +
     ggplot2::facet_wrap(~quantity, ncol = 1, scales = "free_y") +
     ggplot2::scale_colour_manual(
       values = c("FALSE" = "#aa94bc", "TRUE" = "#633b83")
     ) +
-    ggplot2::scale_y_continuous(breaks = NULL) +
+    ggplot2::scale_y_continuous(
+      breaks = NULL,
+      expand = ggplot2::expansion(mult = c(0.08, 0.1))
+    ) +
     ggplot2::coord_cartesian(xlim = limits) +
     ggplot2::labs(
       x = paste0("Difference (", x$units, ")"),

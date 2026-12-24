@@ -172,3 +172,74 @@ test_that("bed_normal_contrast matches matrix precision updates and Student-t qu
     expect_equal(out$scores$decision_gain[i], evsi_quad, tolerance = 1e-10)
   }
 })
+
+test_that("student_t_eol and bed_normal_contrast guard edge cases and invalid inputs", {
+  expect_error(student_t_eol(0, 1, 1), "greater than one")
+  expect_error(student_t_eol(1, 1, 0.5), "greater than one")
+  expect_identical(student_t_eol(NA_real_, 1, 5), 0)
+  expect_equal(
+    student_t_eol(0.5, 2, Inf),
+    2 * (stats::dnorm(0.25) - 0.25 * stats::pnorm(0.25, lower.tail = FALSE)),
+    tolerance = 1e-12
+  )
+  # Large-u shifted fallback accuracy
+  exact_big <- stats::integrate(
+    function(x) x * stats::dt(10000 + x, 5),
+    lower = 0,
+    upper = Inf,
+    rel.tol = 1e-12
+  )$value
+  expect_equal(student_t_eol(10000, 1, 5), exact_big, tolerance = 1e-6)
+
+  v_bad_sym <- matrix(c(1, 0.5, 0, 1), 2, 2)
+  v_indef <- matrix(c(1, 2, 2, 1), 2, 2)
+  expect_error(
+    bed_normal_contrast(
+      c(0, 0),
+      v_bad_sym,
+      3,
+      2,
+      matrix(c(1, 1), 1, 2),
+      c(0, 1),
+      1L
+    ),
+    "symmetric"
+  )
+  expect_error(
+    bed_normal_contrast(
+      c(0, 0),
+      v_indef,
+      3,
+      2,
+      matrix(c(1, 1), 1, 2),
+      c(0, 1),
+      1L
+    ),
+    "positive semi-definite"
+  )
+  expect_error(
+    bed_normal_contrast(
+      c(0, 0),
+      matrix(TRUE, 2, 2),
+      3,
+      2,
+      matrix(c(1, 1), 1, 2),
+      c(0, 1),
+      1L
+    ),
+    "numeric"
+  )
+  # Extreme scale avoids Inf / Inf = NaN
+  huge <- bed_normal_contrast(
+    c(0, 0),
+    diag(2) * 1e200,
+    shape = 3,
+    rate = 2,
+    candidates = matrix(c(1, 1), 1, 2),
+    contrast = c(0, 1),
+    repeats = 1L,
+    threshold = 0
+  )
+  expect_true(all(is.finite(huge$scores$variance_gain)))
+  expect_true(all(is.finite(huge$scores$decision_gain)))
+})
