@@ -354,6 +354,9 @@ record <- record_projection(
 )
 ```
 
+`suppose_app(record)` offers the same review without code, under **Smaller versions
+of a model** in the record. It also opens the two models side by side.
+
 Use `selected_size = 'keep_reference'` to stay with the whole model. A later
 decision is added after this one and does not replace it. You can also choose
 terms that the comparison did not score, such as the probe instead of the oven,

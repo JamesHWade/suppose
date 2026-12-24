@@ -13,6 +13,7 @@ $(document).on("shiny:connected", function () {
         "forecast-scenario_step",
         "forecast-results_step",
         "forecast-freeze_step",
+        "projection-panel",
         "measurements-panel",
         "sensitivity-panel",
         "extension-panel",

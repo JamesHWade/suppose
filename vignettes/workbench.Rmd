@@ -140,6 +140,7 @@ conversation moves on.
 | Plan a measurement | Plan the next measurement | Target contrast, feasible alternatives, costs, and preferences |
 | Work with a rate, such as the share who buy | Rates and forecasts, or `/forecast` | Stated range, assumed scenario rates, what people did or said, and independence |
 | Test a forecast of a rate | Freeze a forecast, then Assess a forecast, in the same drawer | Eligible group, exact offer, cohort, deadline, and that nobody has seen the outcomes |
+| Use fewer predictors in a brms model | Smaller versions of a model, or `/submodels` | What each size loses and costs, predictors that move together, and your reason |
 | Freeze a future check | A future test | Model basis, planned cohort, protocol, and deadline |
 
 Chat can prepare forms. Review the fields and preview before retaining a result.

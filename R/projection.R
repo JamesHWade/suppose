@@ -907,16 +907,7 @@ print.suppose_projection <- function(x, ...) {
   cli::cli_text(
     "Reference model: {.code {x$reference$formula}} ({x$reference$family}), {format_count(x$reference$rows)} observations."
   )
-  basis <- switch(
-    v$fold_basis %||% "loo",
-    loo = "one observation at a time",
-    group = "whole groups",
-    time = "blocks of time",
-    folds = "the supplied folds"
-  )
-  cli::cli_text(
-    "Scores leave out {basis}{if (is.null(v$fold_rows)) '' else sprintf(' (%d folds)', length(v$fold_rows))}, and the search was repeated each time."
-  )
+  cli::cli_text("{projection_validation_text(x)}")
   rows <- projection_rows(x)
   shown <- data.frame(
     size = rows$size,
