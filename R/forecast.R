@@ -976,6 +976,54 @@ forecast_status_text <- function(a) {
   paste0(label, ": ", counts)
 }
 
+# What the comparison says, or NULL when the cohort is not compared.
+forecast_verdict_text <- function(a) {
+  if (is.null(a$comparison)) {
+    return(NULL)
+  }
+  interval <- switch(
+    a$comparison$interval,
+    inside = "Inside the prediction interval",
+    outside = "Outside the prediction interval",
+    not_settled = "The unknown outcomes decide whether it is inside the prediction interval"
+  )
+  if (all(unlist(a$comparison) == "not_settled")) {
+    return(
+      "The unknown outcomes decide whether it is inside the prediction interval, and whether the threshold is reached."
+    )
+  }
+  threshold <- switch(
+    a$comparison$threshold,
+    reached = "The threshold was reached",
+    not_reached = "The threshold was not reached",
+    not_settled = "The unknown outcomes decide whether the threshold is reached"
+  )
+  paste0(interval, ". ", threshold, ".")
+}
+
+# One line for each way the cohort differs from the one that was forecast.
+forecast_change_text <- function(a) {
+  vapply(
+    a$changes,
+    function(change) {
+      sprintf(
+        "%s: forecast for %s; results say %s",
+        switch(
+          change$condition,
+          eligible_population = "Population",
+          offer = "Offer",
+          protocol = "Protocol",
+          horizon = "Deadline",
+          cohort_size = "Cohort size"
+        ),
+        change$committed,
+        paste(change$observed, collapse = "; ")
+      )
+    },
+    character(1)
+  )
+}
+
 #' @export
 print.suppose_forecast <- function(x, ...) {
   check_seal(x, "suppose_forecast")
@@ -1016,25 +1064,12 @@ print.suppose_forecast_assessment <- function(x, ...) {
       "Worst case {format_count(x$bounds$worst$events)} events ({format_rate(x$bounds$worst$rate)}), best case {format_count(x$bounds$best$events)} ({format_rate(x$bounds$best$rate)})."
     )
   }
-  if (!is.null(x$comparison)) {
-    interval <- switch(
-      x$comparison$interval,
-      inside = "Inside the prediction interval",
-      outside = "Outside the prediction interval",
-      not_settled = "The unknown outcomes decide whether it is inside the prediction interval"
-    )
-    threshold <- switch(
-      x$comparison$threshold,
-      reached = "The threshold was reached",
-      not_reached = "The threshold was not reached",
-      not_settled = "The unknown outcomes decide whether the threshold is reached"
-    )
-    cli::cli_text("{interval}. {threshold}.")
+  verdict <- forecast_verdict_text(x)
+  if (!is.null(verdict)) {
+    cli::cli_text("{verdict}")
   }
-  for (change in x$changes) {
-    cli::cli_text(
-      "{gsub('_', ' ', change$condition)}: forecast for {change$committed}; results say {paste(change$observed, collapse = '; ')}."
-    )
+  for (change in forecast_change_text(x)) {
+    cli::cli_text("{change}.")
   }
   for (item in x$excluded) {
     cli::cli_text("Left out {substr(item$id, 1, 12)}: {item$reason}")

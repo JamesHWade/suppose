@@ -99,7 +99,15 @@ expected <- rate_judgment(
   answer = "Between 10% and 30%, with 90% probability."
 )
 prior <- rate_prior(adoption, expected)
-predict_rate(prior, cohort_size = 120)
+prediction <- predict_rate(prior, cohort_size = 120)
+prediction
+```
+
+`plot_rate()` draws both parts on one axis. Only the cohort's interval narrows
+when the cohort grows.
+
+```{r rate-plot, fig.width = 7, fig.height = 3.6}
+plot_rate(prediction)
 ```
 
 Two stated rates can be matched exactly. With three or more, no Beta
@@ -175,7 +183,8 @@ provided for assessment. Suppose $k$ events are known and $u$ outcomes are not.
 The final count then lies between $k$ (none of them happened) and $k+u$ (all of
 them did). If both ends give the same answer, that answer is reported. If they do
 not, the comparison is not settled. Nothing is imputed, and results that arrive
-later can be assessed again.
+later can be assessed again. `plot_forecast()` draws the two ends as a range, with
+no point inside it.
 
 A cohort from another population, offer, protocol or period is reported as
 shifted. Its numbers are kept, but they count neither for nor against the

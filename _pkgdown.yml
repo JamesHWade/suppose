@@ -95,12 +95,14 @@ reference:
   - rate_prior
   - predict_rate
   - rate_scenario
+  - plot_rate
   - import_cohorts
   - record_cohorts
   - update_rate
   - record_rate
   - commit_forecast
   - assess_forecast
+  - plot_forecast
 - title: Commit and assess
   contents:
   - plan_regression_test
