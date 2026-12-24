@@ -977,8 +977,13 @@ brms_model_hash <- function(model) {
     ),
     family = c(fam$family, fam$link),
     data = lapply(as.list(model$data), function(v) {
+      if (!is.factor(v)) {
+        return(as.vector(v))
+      }
       # The order of the levels says which outcome is the event, or comes first.
-      if (is.factor(v)) list(levels(v), as.integer(v)) else as.vector(v)
+      # The contrasts say what a predictor's coefficients mean, and an ordered
+      # factor has others by default.
+      list(levels(v), as.integer(v), is.ordered(v), attr(v, "contrasts"))
     })
   ))
 }

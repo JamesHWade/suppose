@@ -526,6 +526,22 @@ test_that("a fit keeps its fingerprint until the model itself changes", {
     fingerprint(sold(c("no", "yes"))) == fingerprint(sold(c("yes", "no")))
   )
 
+  # Contrasts change what a coefficient means, and only the data show them.
+  by_site <- function(site) {
+    d$site <- site
+    draws <- cbind(b_Intercept = rep(c(0, 1), 30), b_site1 = 1, sigma = 0.1)
+    brms_model_hash(brms_fit_with_draws(
+      y ~ site,
+      d,
+      cbind(draws, Intercept = 0)
+    ))
+  }
+  whole <- half <- d$site
+  stats::contrasts(whole) <- stats::contr.sum(2)
+  stats::contrasts(half) <- stats::contr.sum(2) / 2
+  expect_identical(by_site(whole), by_site(whole))
+  expect_false(by_site(whole) == by_site(half))
+
   # An offset's size is data to Stan, so only the formula for sigma shows it.
   spread <- function(formula) {
     draws <- cbind(
