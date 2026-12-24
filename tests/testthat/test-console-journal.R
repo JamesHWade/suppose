@@ -182,6 +182,101 @@ test_that("calls that run no code are not executions", {
   expect_match(journal_text(refused), "only one of")
 })
 
+test_that("a call that Console refuses leaves the open cell running", {
+  skip_if_not_installed("ellmer")
+  # What the real Console answered to each call while a cell was running.
+  only_one <- "only one of `r`, `python`, or `sql` may be supplied"
+  refused <- list(
+    list(list(r = "1", python = "2"), only_one),
+    list(list(control = "restart", r = "1", sql = "2"), only_one),
+    list(list(r = 5), "failed to deserialize parameters: invalid type"),
+    list(list(r = "  "), "[worker is already evaluating a cell; poll]"),
+    list(list(control = "stop"), "failed to deserialize parameters"),
+    list(
+      list(control = "interrupt", requirements = list(r = "cli")),
+      "`requirements` with `control = \"interrupt\"` requires a code cell"
+    )
+  )
+  for (case in refused) {
+    info <- deparse1(case[[1]])
+    session <- journal_session(
+      console_still_running("a\n"),
+      ellmer::ContentText(case[[2]]),
+      console_says("b\n"),
+      ellmer::ContentText(case[[2]]),
+      console_says("c\n")
+    )
+    run <- function(...) journal_of(session$tool(..., timeout_ms = 0L))
+    expect_identical(run(r = "slow()")[[1]]$outcome, "running", info = info)
+    expect_length(do.call(run, case[[1]]), 0)
+    rest <- run()
+    expect_length(rest, 1)
+    expect_identical(rest[[1]]$execution_id, "cell-1", info = info)
+    expect_identical(rest[[1]]$outcome, "finished", info = info)
+    expect_identical(journal_text(rest[[1]]), "a\nb\n", info = info)
+    # Nor did a refused restart lose the session's objects.
+    expect_length(do.call(run, case[[1]]), 0)
+    expect_identical(run(r = "next")[[1]]$generation, 1L, info = info)
+  }
+})
+
+test_that("a restart that Console cannot prepare leaves the open cell running", {
+  skip_if_not_installed("ellmer")
+  # Console installs the packages first, and restarts only after that.
+  session <- journal_session(
+    console_still_running("a\n"),
+    ellmer::ContentText("R package resolution failed"),
+    console_says("b\n")
+  )
+  run <- function(...) journal_of(session$tool(..., timeout_ms = 0L))
+  run(r = "slow()")
+  new_packages <- list(r = "notapackage")
+  expect_length(
+    run(control = "restart", r = "2", requirements = new_packages),
+    0
+  )
+  rest <- run()[[1]]
+  expect_identical(rest$execution_id, "cell-1")
+  expect_identical(rest$outcome, "finished")
+  expect_identical(journal_text(rest), "a\nb\n")
+})
+
+test_that("an open cell fails when a later call says so", {
+  skip_if_not_installed("ellmer")
+  lost <- "[worker stopped: in-memory state lost]\n"
+  session <- journal_session(
+    console_still_running(),
+    ellmer::ContentText("R package resolution failed"),
+    console_says("n? \n[waiting for stdin]"),
+    ellmer::ContentText(paste0("[worker exited with status 3]\n", lost)),
+    console_says("2\n")
+  )
+  run <- function(...) journal_of(session$tool(..., timeout_ms = 0L))
+  run(r = "library(notapackage)", requirements = list(r = "notapackage"))
+  prepared <- run()[[1]]
+  expect_identical(prepared$outcome, "failed")
+  expect_match(journal_text(prepared), "resolution failed")
+  run(python = "input('n? '); os._exit(3)")
+  crashed <- run(stdin = "a\n")[[1]]
+  expect_identical(crashed$execution_id, "cell-2")
+  expect_identical(crashed$outcome, "failed")
+  expect_identical(run(r = "2")[[1]]$reset_reason, "Console stopped")
+})
+
+test_that("an interrupt with empty code collects the cell's last output", {
+  skip_if_not_installed("ellmer")
+  session <- journal_session(
+    console_still_running("a\n"),
+    console_says("b\n\n[done]")
+  )
+  run <- function(...) journal_of(session$tool(..., timeout_ms = 0L))
+  run(r = "slow()")
+  last <- run(control = "interrupt", r = " ")
+  expect_length(last, 1)
+  expect_identical(last[[1]]$outcome, "interrupted")
+  expect_identical(journal_text(last[[1]]), "a\nb\n")
+})
+
 test_that("the workbench journals what chat ran in Console, and nothing else changes", {
   skip_if_no_app()
   skip_if_no_deputy()

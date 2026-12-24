@@ -63,16 +63,24 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
     given <- names(arguments)
     language <- intersect(console_languages, given)
     control <- arguments$control
+    acts <- any(c(language, "control", "stdin") %in% given)
+    # Console refuses two languages at once, and empty code does nothing.
+    code <- if (length(language) == 1L) arguments[[language]]
+    if (!rlang::is_string(code) || !nzchar(trimws(code))) {
+      language <- character()
+    }
     done <- list()
     text <- unlist(lapply(replies, function(r) console_text(r$contents)))
-    # Code that Console refused did not run. It also refuses code for a moment
-    # after a crash, while it starts again.
-    if (
-      length(language) &&
-        replies[[1L]]$failed &&
-        any(grepl(console_busy_notice, text, fixed = TRUE))
-    ) {
-      return(done)
+    crashed <- any(grepl(console_lost_notice, text, fixed = TRUE))
+    # Console answers a call that it cannot take with an error, and does none
+    # of it: an open cell keeps running. It also refuses code for a moment
+    # after a crash, while it starts again. Other code that fails before it
+    # runs, such as when a package cannot be installed, is still an execution.
+    if (acts && replies[[1L]]$failed && !crashed) {
+      busy <- any(grepl(console_busy_notice, text, fixed = TRUE))
+      if (!is.null(cell) || !length(language) || busy) {
+        return(done)
+      }
     }
     if (!is.null(cell)) {
       stopping <<- stopping || stopped || !is.null(control)
@@ -84,20 +92,11 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
       start_again("restart")
     }
     if (length(language)) {
-      code <- arguments[[language[[1L]]]]
-      # Console refuses two languages at once, and empty code does nothing.
-      if (length(language) > 1L || !rlang::is_string(code)) {
-        return(done)
-      }
-      if (!nzchar(trimws(code))) {
-        return(done)
-      }
       open(language, code, console_version(replies))
       stopping <<- stopped
     }
     # A note, or a list of packages, says nothing about an open cell.
-    apart <- any(c("note", "requirements") %in% given) &&
-      !any(c(language, "control", "stdin") %in% given)
+    apart <- any(c("note", "requirements") %in% given) && !acts
     if (is.null(cell) || apart) {
       return(done)
     }
@@ -114,10 +113,7 @@ console_journal <- function(session_id = basename(tempfile("console_"))) {
     done <- c(done, list(end(if (last$failed) "failed" else "finished")))
     if (identical(control, "restart") && !length(language)) {
       start_again("restart")
-    } else if (
-      !identical(control, "restart") &&
-        any(grepl(console_lost_notice, text, fixed = TRUE))
-    ) {
+    } else if (!identical(control, "restart") && crashed) {
       start_again("Console stopped")
     }
     done
