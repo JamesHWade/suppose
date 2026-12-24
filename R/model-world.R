@@ -6,6 +6,10 @@ world_varying_type <- function(x) {
   x$varying_type %||% 'numeric'
 }
 
+world_is_multicategory <- function(x) {
+  world_outcome_type(x) %in% c('ordinal', 'categorical')
+}
+
 world_uses_schema15 <- function(x) {
   fields <- c(
     'outcome_type',
@@ -17,7 +21,10 @@ world_uses_schema15 <- function(x) {
     'sample_new_levels',
     'autocor_scope',
     'truncation_bounds',
-    'censoring_disclosed'
+    'censoring_disclosed',
+    'categories',
+    'threshold_category',
+    'target_category'
   )
   any(fields %in% names(x))
 }
@@ -33,7 +40,8 @@ world_uses_schema15 <- function(x) {
 #' The model's formula is read with [brms::brmsterms()]. Supported families are
 #' `gaussian` and `student` (identity or log link), `lognormal` (identity),
 #' `Gamma` (log or identity), `Beta` (logit), `poisson` and `negbinomial` (log),
-#' and `bernoulli` and `binomial` (logit, probit or cloglog). Formulas may use
+#' `bernoulli` and `binomial` (logit, probit or cloglog), `cumulative` (logit,
+#' probit, cloglog or cauchit) and `categorical` (logit). Formulas may use
 #' numeric and categorical predictors, arithmetic, `s()` smooths, formulas for
 #' distributional parameters such as `sigma ~ x`, nonlinear formulas
 #' (`nl = TRUE`), group-level terms, `trials()`, `cens()`, `trunc()`, and
@@ -74,7 +82,7 @@ world_uses_schema15 <- function(x) {
 #'   numbers, or distinct categories. Other predictors must be constant across
 #'   these scenarios, except the time variable of a sequential path.
 #' @param units Named character vector giving units for every predictor.
-#' @param outcome_units Units of the response.
+#' @param outcome_units Units of the response, or a description of its categories.
 #' @param title Short name for the model.
 #' @param scope Population, operating regime and interpretation of predictions.
 #' @param source Provenance of the fitting data; explicitly label synthetic data.
@@ -84,7 +92,8 @@ world_uses_schema15 <- function(x) {
 #'   Being inside a marginal fitting range does not establish applicability. For
 #'   a categorical `varying`, the fitted levels are recorded instead.
 #' @param threshold Meaningful response threshold in outcome units, or a
-#'   probability from 0 to 1 for `bernoulli` models and proportions.
+#'   probability from 0 to 1 for `bernoulli` models and proportions. Leave `NULL`
+#'   for `cumulative` and `categorical` models.
 #' @param lower_bound Optional scientifically impossible lower boundary.
 #' @param draws Number of posterior draws to retain, from 50 to 1000.
 #' @param seed Integer prediction seed.
@@ -99,6 +108,10 @@ world_uses_schema15 <- function(x) {
 #'   groups' own draws.
 #' @param autocor_scope For a model with temporal autocorrelation,
 #'   `"sequential_path"` or `"marginal_no_autocor"`. See Correlated paths.
+#' @param threshold_category For `cumulative` models, the category `k` in
+#'   \eqn{P(Y \ge k)}.
+#' @param target_category For `categorical` models, the category `c` in
+#'   \eqn{P(Y = c)}.
 #' @return A sealed `suppose_model_world` containing scenarios, predictions,
 #'   structure and run provenance. Open with `suppose_app(model = world)`.
 #' @export
@@ -113,14 +126,16 @@ inspect_model <- function(
   source,
   assumptions,
   training_range = NULL,
-  threshold,
+  threshold = NULL,
   lower_bound = NULL,
   draws = 400L,
   seed = 47L,
   scale = c('proportion', 'count'),
   group_scope = NULL,
   sample_new_levels = c('gaussian', 'uncertainty'),
-  autocor_scope = NULL
+  autocor_scope = NULL,
+  threshold_category = NULL,
+  target_category = NULL
 ) {
   rlang::check_installed('brms')
   info <- brms_introspect_model(model)
@@ -328,16 +343,48 @@ inspect_model <- function(
     outcome_type <- info$family_spec$outcome_type
     response_scale <- NULL
   }
-  check_number(threshold, 'threshold')
-  if (
-    outcome_type %in%
-      c('binary', 'proportion') &&
-      (threshold < 0 || threshold > 1)
-  ) {
-    abort_suppose(
-      'For {.val {outcome_type}} outcomes, {.arg threshold} must lie between 0 and 1 (supplied {threshold}).',
-      'threshold'
-    )
+  is_multi <- outcome_type %in% c('ordinal', 'categorical')
+  if (is_multi) {
+    if (!is.null(threshold)) {
+      abort_suppose(
+        "Multi-category {.val {fam$family}} models use {.arg {if (outcome_type == 'ordinal') 'threshold_category' else 'target_category'}} rather than a numeric {.arg threshold}."
+      )
+    }
+    if (identical(outcome_type, 'ordinal')) {
+      check_text(threshold_category, 'threshold_category')
+      if (!is.null(target_category)) {
+        abort_suppose(
+          '{.val cumulative} ordinal models use {.arg threshold_category}, not {.arg target_category}.'
+        )
+      }
+    } else {
+      check_text(target_category, 'target_category')
+      if (!is.null(threshold_category)) {
+        abort_suppose(
+          '{.val categorical} models use {.arg target_category}, not {.arg threshold_category}.'
+        )
+      }
+    }
+  } else {
+    if (!is.null(threshold_category) || !is.null(target_category)) {
+      abort_suppose(
+        '{.arg threshold_category} and {.arg target_category} apply only to {.val cumulative} and {.val categorical} models.'
+      )
+    }
+    if (is.null(threshold)) {
+      abort_suppose('Supply a finite numeric {.arg threshold}.')
+    }
+    check_number(threshold, 'threshold')
+    if (
+      outcome_type %in%
+        c('binary', 'proportion') &&
+        (threshold < 0 || threshold > 1)
+    ) {
+      abort_suppose(
+        'For {.val {outcome_type}} outcomes, {.arg threshold} must lie between 0 and 1 (supplied {threshold}).',
+        'threshold'
+      )
+    }
   }
 
   total <- brms::ndraws(model)
@@ -390,45 +437,143 @@ inspect_model <- function(
     }
   )
 
-  for (name in c('expected', 'future')) {
-    a <- result[[name]]
+  # Validate and normalize predicted arrays.
+  categories <- NULL
+  if (is_multi) {
+    ep <- result$expected
+    fu <- result$future
     if (
-      !is.matrix(a) ||
-        !identical(dim(a), c(as.integer(draws), nrow(scenarios))) ||
-        !all(is.finite(a))
+      !is.array(ep) ||
+        length(dim(ep)) != 3L ||
+        !identical(dim(ep)[1:2], c(as.integer(draws), nrow(scenarios))) ||
+        dim(ep)[3] < 2L ||
+        !all(is.finite(ep))
     ) {
       abort_suppose(
-        'The adapter requires finite draws by scenarios prediction matrices (brms may not support finite expectations for this truncated/family combination).',
+        'Multi-category models require a finite 3D [draws, scenarios, K] posterior_epred array.',
         'prediction'
       )
     }
-  }
-  ep_mat <- result$expected
-  fu_mat <- result$future
-  if (trunc_info$present) {
-    if (
-      (!is.null(trunc_info$lb) &&
-        (any(ep_mat < trunc_info$lb - 1e-6) ||
-          any(fu_mat < trunc_info$lb - 1e-6))) ||
-        (!is.null(trunc_info$ub) &&
-          (any(ep_mat > trunc_info$ub + 1e-6) ||
-            any(fu_mat > trunc_info$ub + 1e-6)))
-    ) {
+    k_cats <- dim(ep)[3]
+    categories <- dimnames(ep)[[3]]
+    if (is.null(categories) || length(categories) != k_cats) {
+      resp_vals <- model$data[[info$response]]
+      categories <- if (is.factor(resp_vals)) {
+        levels(resp_vals)
+      } else {
+        as.character(sort(unique(resp_vals)))
+      }
+    }
+    if (length(categories) != k_cats || anyDuplicated(categories)) {
       abort_suppose(
-        'Truncated predictions fell outside the declared truncation bounds.',
+        'Could not align 3D category probability labels with model response categories.',
         'prediction'
       )
     }
+    if (any(ep < -1e-6 | ep > 1 + 1e-6)) {
+      abort_suppose(
+        'Multi-category posterior_epred probabilities must lie in [0, 1].',
+        'prediction'
+      )
+    }
+    sums <- apply(ep, c(1, 2), sum)
+    if (any(abs(sums - 1) > 1e-4)) {
+      abort_suppose(
+        'Multi-category posterior_epred probabilities must sum to 1 for every draw and scenario.',
+        'prediction'
+      )
+    }
+    if (
+      !is.matrix(fu) ||
+        !identical(dim(fu), c(as.integer(draws), nrow(scenarios))) ||
+        anyNA(fu)
+    ) {
+      abort_suppose(
+        'Multi-category models require a complete [draws, scenarios] discrete posterior_predict matrix.',
+        'prediction'
+      )
+    }
+    if (is.numeric(fu)) {
+      if (any(fu < 1 | fu > k_cats | fu != floor(fu))) {
+        abort_suppose(
+          'Simulated multi-category class indices fall outside 1..K.',
+          'prediction'
+        )
+      }
+      future_out <- lapply(seq_len(draws), function(i) {
+        unname(categories[as.integer(fu[i, ])])
+      })
+    } else {
+      fu_ch <- matrix(as.character(fu), nrow = draws, ncol = nrow(scenarios))
+      if (!all(fu_ch %in% categories)) {
+        abort_suppose(
+          'Simulated multi-category class labels do not match model categories.',
+          'prediction'
+        )
+      }
+      future_out <- lapply(seq_len(draws), function(i) unname(fu_ch[i, ]))
+    }
+    if (identical(outcome_type, 'ordinal')) {
+      if (!threshold_category %in% categories) {
+        abort_suppose(
+          '{.arg threshold_category} ({.val {threshold_category}}) must be one of the ordered model categories: {.val {categories}}.',
+          'category'
+        )
+      }
+    } else {
+      if (!target_category %in% categories) {
+        abort_suppose(
+          '{.arg target_category} ({.val {target_category}}) must be one of the model categories: {.val {categories}}.',
+          'category'
+        )
+      }
+    }
+    expected_out <- lapply(seq_len(draws), function(i) {
+      lapply(seq_len(nrow(scenarios)), function(j) {
+        unname(as.numeric(ep[i, j, ]))
+      })
+    })
+  } else {
+    for (name in c('expected', 'future')) {
+      a <- result[[name]]
+      if (
+        !is.matrix(a) ||
+          !identical(dim(a), c(as.integer(draws), nrow(scenarios))) ||
+          !all(is.finite(a))
+      ) {
+        abort_suppose(
+          'The adapter requires finite draws by scenarios prediction matrices (brms may not support finite expectations for this truncated/family combination).',
+          'prediction'
+        )
+      }
+    }
+    ep_mat <- result$expected
+    fu_mat <- result$future
+    if (trunc_info$present) {
+      if (
+        (!is.null(trunc_info$lb) &&
+          (any(ep_mat < trunc_info$lb - 1e-6) ||
+            any(fu_mat < trunc_info$lb - 1e-6))) ||
+          (!is.null(trunc_info$ub) &&
+            (any(ep_mat > trunc_info$ub + 1e-6) ||
+              any(fu_mat > trunc_info$ub + 1e-6)))
+      ) {
+        abort_suppose(
+          'Truncated predictions fell outside the declared truncation bounds.',
+          'prediction'
+        )
+      }
+    }
+    if (
+      identical(fam$family, 'binomial') &&
+        identical(response_scale, 'proportion')
+    ) {
+      ep_mat <- sweep(ep_mat, 2, trials_info$values, '/')
+      fu_mat <- sweep(fu_mat, 2, trials_info$values, '/')
+    }
+    expected_out <- lapply(seq_len(draws), function(i) unname(ep_mat[i, ]))
+    future_out <- lapply(seq_len(draws), function(i) unname(fu_mat[i, ]))
   }
-  if (
-    identical(fam$family, 'binomial') &&
-      identical(response_scale, 'proportion')
-  ) {
-    ep_mat <- sweep(ep_mat, 2, trials_info$values, '/')
-    fu_mat <- sweep(fu_mat, 2, trials_info$values, '/')
-  }
-  expected_out <- lapply(seq_len(draws), function(i) unname(ep_mat[i, ]))
-  future_out <- lapply(seq_len(draws), function(i) unname(fu_mat[i, ]))
 
   # Structural commitments.
   truncated_at_zero <- !is.null(trunc_info$lb) && trunc_info$lb >= 0
@@ -548,6 +693,24 @@ inspect_model <- function(
         }
       )
     )
+  } else if (fam$family == 'cumulative') {
+    structure_text <- c(
+      structure_text,
+      sprintf(
+        'The cumulative ordinal likelihood models ordered categories (%s); expected predictions give category probabilities summing to 1 and focus summaries track P(Y >= %s).',
+        paste(categories, collapse = ' < '),
+        threshold_category
+      )
+    )
+  } else if (fam$family == 'categorical') {
+    structure_text <- c(
+      structure_text,
+      sprintf(
+        'The categorical multinomial likelihood models unordered classes (%s); expected predictions give class probabilities summing to 1 and focus summaries track P(Y = %s).',
+        paste(categories, collapse = ', '),
+        target_category
+      )
+    )
   }
   if (group_info$has_groups) {
     scope_desc <- paste(
@@ -607,7 +770,7 @@ inspect_model <- function(
   other_predictors <- setdiff(required_predictors, c(varying, trials_only))
   other_cohorts <- identical(response_scale, 'count') &&
     !all(trials_info$fitted %in% trials_info$values)
-  keep_fitting <- !other_cohorts && !length(other_predictors)
+  keep_fitting <- !is_multi && !other_cohorts && !length(other_predictors)
   fitting_points <- if (keep_fitting) {
     raw_y <- if (is.null(binary)) as.numeric(outcome) else binary$values
     raw_y2 <- cens_info$y2
@@ -652,6 +815,7 @@ inspect_model <- function(
     'conditional_expected_response',
     'conditional_future_observations',
     'coherent_scenario_draws',
+    if (is_multi) 'multi_category_probabilities',
     if (varying_is_cat) 'categorical_varying',
     if (group_info$has_groups) 'hierarchical_prediction_level',
     if (isTRUE(autocor_info$incl_autocor)) 'sequential_trajectories',
@@ -730,6 +894,15 @@ inspect_model <- function(
     if (trials_info$present) {
       payload$trials <- unname(trials_info$values)
     }
+    if (!is.null(categories)) {
+      payload$categories <- unname(categories)
+    }
+    if (!is.null(threshold_category)) {
+      payload$threshold_category <- threshold_category
+    }
+    if (!is.null(target_category)) {
+      payload$target_category <- target_category
+    }
     if (group_info$has_groups) {
       payload$group_scope <- group_info$scopes
       if (!is.null(group_info$sample_new_levels)) {
@@ -772,6 +945,8 @@ validate_model_world <- function(x) {
     'continuous',
     'binary',
     'proportion',
+    'ordinal',
+    'categorical',
     'count'
   )
   if (!is.character(ot) || length(ot) != 1L || !ot %in% valid_ots) {
@@ -785,11 +960,48 @@ validate_model_world <- function(x) {
   ) {
     abort_suppose('Invalid model-world varying_type.', 'record')
   }
-  check_number(x$threshold, 'threshold')
-  if (
-    ot %in% c('binary', 'proportion') && (x$threshold < 0 || x$threshold > 1)
-  ) {
-    abort_suppose('Binary/proportion threshold must lie in [0, 1].', 'record')
+  is_multi <- ot %in% c('ordinal', 'categorical')
+  if (is_multi) {
+    if (!is.null(x$threshold)) {
+      abort_suppose(
+        'Multi-category model worlds do not use a numeric threshold.',
+        'record'
+      )
+    }
+    cats <- x$categories
+    if (
+      !is.character(cats) ||
+        length(cats) < 2L ||
+        anyNA(cats) ||
+        !all(nzchar(trimws(cats))) ||
+        anyDuplicated(cats)
+    ) {
+      abort_suppose('Invalid multi-category model-world categories.', 'record')
+    }
+    if (identical(ot, 'ordinal')) {
+      if (
+        !is.character(x$threshold_category) ||
+          length(x$threshold_category) != 1L ||
+          !x$threshold_category %in% cats
+      ) {
+        abort_suppose('Invalid ordinal threshold_category.', 'record')
+      }
+    } else {
+      if (
+        !is.character(x$target_category) ||
+          length(x$target_category) != 1L ||
+          !x$target_category %in% cats
+      ) {
+        abort_suppose('Invalid categorical target_category.', 'record')
+      }
+    }
+  } else {
+    check_number(x$threshold, 'threshold')
+    if (
+      ot %in% c('binary', 'proportion') && (x$threshold < 0 || x$threshold > 1)
+    ) {
+      abort_suppose('Binary/proportion threshold must lie in [0, 1].', 'record')
+    }
   }
   if (!is.null(x$lower_bound)) {
     check_number(x$lower_bound, 'lower_bound')
@@ -996,26 +1208,62 @@ validate_model_world <- function(x) {
   ) {
     abort_suppose('Invalid model-world fitting points.', 'record')
   }
-  for (field in c('expected', 'future')) {
-    a <- x[[field]]
+  if (is_multi) {
+    k_cats <- length(x$categories)
+    ep <- x$expected
+    fu <- x$future
+    probabilities <- unlist(ep)
     if (
-      !is.list(a) ||
-        length(a) < 50L ||
-        length(a) > 1000L ||
-        !all(vapply(
-          a,
-          function(r) is.numeric(r) && length(r) == n && all(is.finite(r)),
-          logical(1)
-        ))
+      !is.list(ep) ||
+        length(ep) < 50L ||
+        length(ep) > 1000L ||
+        !all(vapply(ep, is.list, logical(1))) ||
+        any(lengths(ep) != n) ||
+        any(unlist(lapply(ep, lengths)) != k_cats) ||
+        !is.numeric(probabilities) ||
+        !all(is.finite(probabilities)) ||
+        any(probabilities < -1e-6 | probabilities > 1 + 1e-6) ||
+        any(abs(colSums(matrix(probabilities, nrow = k_cats)) - 1) > 1e-4)
     ) {
-      abort_suppose('Invalid model-world prediction draws.', 'record')
+      abort_suppose(
+        'Invalid 3D multi-category model-world expected probabilities.',
+        'record'
+      )
     }
-  }
-  if (!world_draws_possible(ot, unlist(x$expected), unlist(x$future))) {
-    abort_suppose(
-      'Model-world predictions include values that a {ot} outcome cannot take.',
-      'record'
-    )
+    if (
+      !is.list(fu) ||
+        length(fu) != length(ep) ||
+        !all(vapply(fu, is.character, logical(1))) ||
+        any(lengths(fu) != n) ||
+        !all(unlist(fu) %in% x$categories)
+    ) {
+      abort_suppose(
+        'Invalid multi-category model-world simulated outcomes.',
+        'record'
+      )
+    }
+  } else {
+    for (field in c('expected', 'future')) {
+      a <- x[[field]]
+      if (
+        !is.list(a) ||
+          length(a) < 50L ||
+          length(a) > 1000L ||
+          !all(vapply(
+            a,
+            function(r) is.numeric(r) && length(r) == n && all(is.finite(r)),
+            logical(1)
+          ))
+      ) {
+        abort_suppose('Invalid model-world prediction draws.', 'record')
+      }
+    }
+    if (!world_draws_possible(ot, unlist(x$expected), unlist(x$future))) {
+      abort_suppose(
+        'Model-world predictions include values that a {ot} outcome cannot take.',
+        'record'
+      )
+    }
   }
   if (
     length(x$expected) != length(x$future) ||
@@ -1056,11 +1304,12 @@ world_draws_possible <- function(outcome_type, expected, future) {
 #' - `conversion` is a binomial model of the share of visitors who buy.
 #' - `grouped` predicts coating strength at a production site the model has not
 #'   seen, with sites as a group-level term.
+#' - `ordinal` gives the probability of each ordered rating of a formulation.
 #'
 #' Rebuilding code and data-generation seeds are shipped in
 #' `model-worlds/build-model-worlds.R`.
 #' @param example `"linear"`, `"curved"`, `"waiting"`, `"negbinomial"`,
-#'   `"smooth"`, `"conversion"` or `"grouped"`.
+#'   `"smooth"`, `"conversion"`, `"grouped"` or `"ordinal"`.
 #' @return A validated `suppose_model_world` snapshot.
 #' @export
 #' @examples
@@ -1074,7 +1323,8 @@ suppose_model_example <- function(
     'negbinomial',
     'smooth',
     'conversion',
-    'grouped'
+    'grouped',
+    'ordinal'
   )
 ) {
   example <- match.arg(example)
@@ -1147,9 +1397,13 @@ model_world_inquiry <- function(world) {
 #' @param author Person who reviewed the implication.
 #' @param reviewed Must be `TRUE` after reviewing the snapshot and claim.
 #' @param scenario Row of the scenario table reviewed.
-#' @param threshold Reviewed outcome threshold.
+#' @param threshold Reviewed numeric outcome threshold (for scalar models).
 #' @param realization Shared posterior draw shown in the walkthrough.
 #' @param comparison Optional comparable snapshot, retained with the review.
+#' @param threshold_category Reviewed ordered category for `cumulative` ordinal
+#'   models (defaults to `world$threshold_category`).
+#' @param target_category Reviewed target category for `categorical` models
+#'   (defaults to `world$target_category`).
 #' @return An updated record with an immutable snapshot and attributed review.
 #' @export
 record_model_implication <- function(
@@ -1164,7 +1418,9 @@ record_model_implication <- function(
   scenario = 1L,
   threshold = world$threshold,
   realization = 1L,
-  comparison = NULL
+  comparison = NULL,
+  threshold_category = world$threshold_category,
+  target_category = world$target_category
 ) {
   validate_record(x)
   validate_model_world(world)
@@ -1181,12 +1437,44 @@ record_model_implication <- function(
   check_count(scenario, 'scenario', 1, length(world$scenarios))
   check_count(realization, 'realization', 1, length(world$expected))
   ot <- world_outcome_type(world)
-  check_number(threshold, 'threshold')
-  if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
-    abort_suppose(
-      'For {.val {ot}} outcomes, {.arg threshold} must lie between 0 and 1.',
-      'threshold'
-    )
+  is_multi <- world_is_multicategory(world)
+  if (is_multi) {
+    if (identical(ot, 'ordinal')) {
+      if (
+        !is.character(threshold_category) ||
+          length(threshold_category) != 1L ||
+          !threshold_category %in% world$categories
+      ) {
+        abort_suppose(
+          '{.arg threshold_category} must be one of {.val {world$categories}}.',
+          'category'
+        )
+      }
+      target_category <- NULL
+    } else {
+      if (
+        !is.character(target_category) ||
+          length(target_category) != 1L ||
+          !target_category %in% world$categories
+      ) {
+        abort_suppose(
+          '{.arg target_category} must be one of {.val {world$categories}}.',
+          'category'
+        )
+      }
+      threshold_category <- NULL
+    }
+    threshold <- NULL
+  } else {
+    check_number(threshold, 'threshold')
+    if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
+      abort_suppose(
+        'For {.val {ot}} outcomes, {.arg threshold} must lie between 0 and 1.',
+        'threshold'
+      )
+    }
+    threshold_category <- NULL
+    target_category <- NULL
   }
   if (!is.null(comparison)) {
     validate_model_world(comparison)
@@ -1219,6 +1507,8 @@ record_model_implication <- function(
       world,
       scenario,
       threshold = threshold,
+      threshold_category = threshold_category,
+      target_category = target_category,
       validated = TRUE
     ),
     comparison_summary = if (is.null(comparison)) {
@@ -1228,11 +1518,19 @@ record_model_implication <- function(
         comparison,
         scenario,
         threshold = threshold,
+        threshold_category = threshold_category,
+        target_category = target_category,
         validated = TRUE
       )
     },
     created_at = now_utc()
   )
+  if (!is.null(threshold_category)) {
+    review_payload$threshold_category <- threshold_category
+  }
+  if (!is.null(target_category)) {
+    review_payload$target_category <- target_category
+  }
   review <- seal(review_payload, 'suppose_model_implication')
   x$model_implications <- c(x$model_implications, list(review))
   uses_15 <- world_uses_schema15(world) ||
@@ -1283,11 +1581,16 @@ validate_model_worlds <- function(x) {
     w <- worlds[[match(r$model_id, ids)]]
     check_count(r$scenario, 'scenario', 1, length(w$scenarios))
     check_count(r$realization, 'realization', 1, length(w$expected))
-    check_number(r$threshold, 'threshold')
+    is_multi <- world_is_multicategory(w)
+    if (!is_multi) {
+      check_number(r$threshold, 'threshold')
+    }
     expected_summary <- world_summary(
       w,
       r$scenario,
       threshold = r$threshold,
+      threshold_category = r$threshold_category,
+      target_category = r$target_category,
       validated = TRUE
     )
     if (!isTRUE(all.equal(r$summary, expected_summary, tolerance = 1e-12))) {
@@ -1305,6 +1608,8 @@ validate_model_worlds <- function(x) {
         other,
         r$scenario,
         threshold = r$threshold,
+        threshold_category = r$threshold_category,
+        target_category = r$target_category,
         validated = TRUE
       )
       if (
@@ -1325,6 +1630,18 @@ validate_model_worlds <- function(x) {
 }
 
 world_matrix <- function(x, field) do.call(rbind, x[[field]])
+
+world_array_3d <- function(x) {
+  n_draws <- length(x$expected)
+  n_scen <- length(x$scenarios)
+  k_cats <- length(x$categories)
+  arr <- array(NA_real_, dim = c(n_draws, n_scen, k_cats))
+  for (i in seq_len(n_draws)) {
+    arr[i, , ] <- do.call(rbind, x$expected[[i]])
+  }
+  dimnames(arr) <- list(NULL, NULL, x$categories)
+  arr
+}
 
 world_scenarios <- function(x) {
   do.call(
@@ -1361,7 +1678,9 @@ world_summary <- function(
   x,
   index,
   threshold = x$threshold,
-  validated = FALSE
+  validated = FALSE,
+  threshold_category = x$threshold_category,
+  target_category = x$target_category
 ) {
   if (!validated) {
     validate_model_world(x)
@@ -1369,6 +1688,74 @@ world_summary <- function(
   check_count(index, 'index', 1, length(x$scenarios))
   ot <- world_outcome_type(x)
   reference <- world_reference_index(x)
+  if (ot %in% c('ordinal', 'categorical')) {
+    cats <- x$categories
+    k_cats <- length(cats)
+    arr <- world_array_3d(x)
+    fu <- do.call(rbind, x$future)
+    cat_probs <- stats::setNames(
+      lapply(seq_len(k_cats), function(k) {
+        unname(stats::quantile(arr[, index, k], c(0.05, 0.5, 0.95)))
+      }),
+      cats
+    )
+    if (identical(ot, 'ordinal')) {
+      if (
+        !is.character(threshold_category) ||
+          length(threshold_category) != 1L ||
+          !threshold_category %in% cats
+      ) {
+        abort_suppose(
+          '{.arg threshold_category} must be one of {.val {cats}}.',
+          'category'
+        )
+      }
+      k_idx <- match(threshold_category, cats)
+      p_focus <- rowSums(arr[, index, k_idx:k_cats, drop = FALSE])
+      p_ref <- rowSums(arr[, reference, k_idx:k_cats, drop = FALSE])
+      change <- p_focus - p_ref
+      y_ranks <- match(fu[, index], cats)
+      return(list(
+        outcome_type = 'ordinal',
+        threshold_category = threshold_category,
+        expected_at_least = unname(stats::quantile(
+          p_focus,
+          c(0.05, 0.5, 0.95)
+        )),
+        future_at_least = mean(y_ranks >= k_idx),
+        category_probs = cat_probs,
+        draws = nrow(fu),
+        reference_index = reference,
+        change = unname(stats::quantile(change, c(0.05, 0.5, 0.95))),
+        increase_fraction = mean(change > 0)
+      ))
+    }
+    if (
+      !is.character(target_category) ||
+        length(target_category) != 1L ||
+        !target_category %in% cats
+    ) {
+      abort_suppose(
+        '{.arg target_category} must be one of {.val {cats}}.',
+        'category'
+      )
+    }
+    c_idx <- match(target_category, cats)
+    p_focus <- arr[, index, c_idx]
+    p_ref <- arr[, reference, c_idx]
+    change <- p_focus - p_ref
+    return(list(
+      outcome_type = 'categorical',
+      target_category = target_category,
+      expected_target = unname(stats::quantile(p_focus, c(0.05, 0.5, 0.95))),
+      future_target = mean(fu[, index] == target_category),
+      category_probs = cat_probs,
+      draws = nrow(fu),
+      reference_index = reference,
+      change = unname(stats::quantile(change, c(0.05, 0.5, 0.95))),
+      increase_fraction = mean(change > 0)
+    ))
+  }
   check_number(threshold, 'threshold')
   if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
     abort_suppose(

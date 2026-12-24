@@ -136,6 +136,8 @@ world_panels <- function(w) {
             mounted = 1,
             scenario = w$scenarios[[world_reference_index(w)]][[w$varying]],
             threshold = w$threshold,
+            threshold_category = w$threshold_category,
+            target_category = w$target_category,
             realization = 1,
             comparison = "none"
           )

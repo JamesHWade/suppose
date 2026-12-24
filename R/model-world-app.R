@@ -18,6 +18,9 @@ world_inventory <- function(x) {
     observed_levels = x$observed_levels,
     response_scale = x$response_scale,
     trials = x$trials,
+    categories = x$categories,
+    threshold_category = x$threshold_category,
+    target_category = x$target_category,
     group_scope = x$group_scope,
     sample_new_levels = x$sample_new_levels,
     autocor_scope = x$autocor_scope,
@@ -34,11 +37,17 @@ world_inventory <- function(x) {
       interval_scope = 'Pointwise at the stated scenario; not simultaneous curve coverage.',
       expected = if (identical(ot, 'binary')) {
         'Uncertainty about the event probability.'
+      } else if (identical(ot, 'ordinal')) {
+        'Uncertainty about ordered category probabilities and P(Y >= threshold_category).'
+      } else if (identical(ot, 'categorical')) {
+        'Uncertainty about category probabilities and P(Y = target_category).'
       } else {
         'Uncertainty about the average outcome.'
       },
       future = if (identical(ot, 'binary')) {
         'Simulated 0/1 individual outcomes summarized by event rate.'
+      } else if (ot %in% c('ordinal', 'categorical')) {
+        'Simulated discrete category realizations.'
       } else {
         'Uncertainty about one individual future outcome, including outcome variation.'
       },
@@ -188,6 +197,32 @@ world_scenario_control <- function(ns, w, value = NULL) {
 
 world_threshold_control <- function(ns, w, values = list()) {
   ot <- world_outcome_type(w)
+  if (identical(ot, 'ordinal')) {
+    sel <- values$threshold_category %||% w$threshold_category
+    if (!sel %in% w$categories) {
+      sel <- w$threshold_category
+    }
+    return(shiny::selectInput(
+      ns('threshold_category'),
+      'Threshold category P(Y >= k)',
+      choices = w$categories,
+      selected = sel,
+      selectize = FALSE
+    ))
+  }
+  if (identical(ot, 'categorical')) {
+    sel <- values$target_category %||% w$target_category
+    if (!sel %in% w$categories) {
+      sel <- w$target_category
+    }
+    return(shiny::selectInput(
+      ns('target_category'),
+      'Target category P(Y = c)',
+      choices = w$categories,
+      selected = sel,
+      selectize = FALSE
+    ))
+  }
   if (ot %in% c('binary', 'proportion')) {
     label <- if (identical(ot, 'binary')) {
       'Event probability threshold (0 to 1)'
@@ -370,7 +405,7 @@ model_world_ui <- function(id, worlds, values = list()) {
       shiny::tags$details(
         shiny::tags$summary('Bring your own model'),
         shiny::p(
-          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes, counts, events and proportions, with categorical predictors, groups, smooths, nonlinear formulas, censoring, truncation and temporal autocorrelation. See ?inspect_model for supported models.'
+          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes, counts, events, proportions and categories, with categorical predictors, groups, smooths, nonlinear formulas, censoring, truncation and temporal autocorrelation. See ?inspect_model for supported models.'
         ),
         shiny::p(
           'The exported JSON contains predictions and reviews, not executable model objects. See the model-world guide for the full example and supported capabilities.'
@@ -564,6 +599,9 @@ model_world_server <- function(
     })
     threshold <- shiny::reactive({
       w <- world()
+      if (world_is_multicategory(w)) {
+        return(NULL)
+      }
       raw <- input$threshold
       val <- suppressWarnings(as.numeric(raw))
       shiny::req(length(val) == 1L && is.finite(val))
@@ -573,6 +611,28 @@ model_world_server <- function(
           (val < 0 || val > 1)
       ) {
         shiny::req(FALSE)
+      }
+      val
+    })
+    threshold_category <- shiny::reactive({
+      w <- world()
+      if (!identical(world_outcome_type(w), 'ordinal')) {
+        return(NULL)
+      }
+      val <- input$threshold_category %||% w$threshold_category
+      if (!is.character(val) || length(val) != 1L || !val %in% w$categories) {
+        val <- w$threshold_category
+      }
+      val
+    })
+    target_category <- shiny::reactive({
+      w <- world()
+      if (!identical(world_outcome_type(w), 'categorical')) {
+        return(NULL)
+      }
+      val <- input$target_category %||% w$target_category
+      if (!is.character(val) || length(val) != 1L || !val %in% w$categories) {
+        val <- w$target_category
       }
       val
     })
@@ -590,6 +650,8 @@ model_world_server <- function(
         w,
         index(),
         threshold = threshold(),
+        threshold_category = threshold_category(),
+        target_category = target_category(),
         validated = TRUE
       )
     })
@@ -598,6 +660,8 @@ model_world_server <- function(
         world()$id,
         index(),
         threshold(),
+        threshold_category(),
+        target_category(),
         draw(),
         comparison()$id,
         input$claim,
@@ -618,6 +682,8 @@ model_world_server <- function(
       list(
         input$scenario,
         input$threshold,
+        input$threshold_category,
+        input$target_category,
         input$realization,
         input$comparison,
         input$claim,
@@ -751,7 +817,9 @@ model_world_server <- function(
           index(),
           draw(),
           threshold = threshold(),
-          comparison = comparison()
+          comparison = comparison(),
+          threshold_category = threshold_category(),
+          target_category = target_category()
         )
       },
       res = 110,
@@ -771,6 +839,34 @@ model_world_server <- function(
             w$training_range[1],
             w$training_range[2]
           )
+        }
+        if (identical(ot, 'ordinal')) {
+          return(sprintf(
+            '%s. At %s, median P(Y >= %s) is %.1f percent (central 90 percent interval %.1f to %.1f percent). Experiment %d simulated outcome: %s. %s.',
+            w$title,
+            setting_txt,
+            s$threshold_category,
+            100 * s$expected_at_least[2],
+            100 * s$expected_at_least[1],
+            100 * s$expected_at_least[3],
+            draw(),
+            w$future[[draw()]][index()],
+            range_txt
+          ))
+        }
+        if (identical(ot, 'categorical')) {
+          return(sprintf(
+            '%s. At %s, median P(Y = %s) is %.1f percent (central 90 percent interval %.1f to %.1f percent). Experiment %d simulated outcome: %s. %s.',
+            w$title,
+            setting_txt,
+            s$target_category,
+            100 * s$expected_target[2],
+            100 * s$expected_target[1],
+            100 * s$expected_target[3],
+            draw(),
+            w$future[[draw()]][index()],
+            range_txt
+          ))
         }
         if (identical(ot, 'binary')) {
           return(sprintf(
@@ -810,7 +906,25 @@ model_world_server <- function(
     output$plot_description <- shiny::renderUI({
       w <- world()
       ot <- world_outcome_type(w)
-      desc <- if (identical(ot, 'binary')) {
+      desc <- if (ot %in% c('ordinal', 'categorical')) {
+        focus_lbl <- if (identical(ot, 'ordinal')) {
+          paste0('P(Y >= ', threshold_category(), ')')
+        } else {
+          paste0('P(Y = ', target_category(), ')')
+        }
+        paste(
+          'Colored curves/bars: median posterior probability for each category.',
+          'Dark purple line/marker and shaded band: one shared-draw trajectory and pointwise central 90% interval for',
+          focus_lbl,
+          '. Experiment',
+          draw(),
+          'of',
+          length(w$expected),
+          'simulated class at this scenario:',
+          w$future[[draw()]][index()],
+          '.'
+        )
+      } else if (identical(ot, 'binary')) {
         paste(
           'Purple line/dot: one coherent expected event-probability draw. Shaded band/interval: pointwise central 90% interval for the event probability (no [0, 1] future-outcome quantile band). Orange dots: simulated 0/1 outcomes from that same draw. Experiment',
           draw(),
@@ -850,6 +964,97 @@ model_world_server <- function(
       s <- current_summary()
       ot <- world_outcome_type(w)
       setting_txt <- world_setting_label(w, index())
+      if (ot %in% c('ordinal', 'categorical')) {
+        focus_lbl <- if (identical(ot, 'ordinal')) {
+          paste0('P(Y >= ', s$threshold_category, ')')
+        } else {
+          paste0('P(Y = ', s$target_category, ')')
+        }
+        focus_q <- if (identical(ot, 'ordinal')) {
+          s$expected_at_least
+        } else {
+          s$expected_target
+        }
+        focus_sim <- if (identical(ot, 'ordinal')) {
+          s$future_at_least
+        } else {
+          s$future_target
+        }
+        sim_class <- w$future[[draw()]][index()]
+        cat_items <- lapply(names(s$category_probs), function(cat_nm) {
+          q <- s$category_probs[[cat_nm]]
+          shiny::tags$li(sprintf(
+            '%s: median %.1f%% (90%% interval %.1f%% to %.1f%%)',
+            cat_nm,
+            100 * q[2],
+            100 * q[1],
+            100 * q[3]
+          ))
+        })
+        comp_ui <- if (!is.null(comparison())) {
+          other <- comparison()
+          os <- world_summary(
+            other,
+            index(),
+            threshold_category = threshold_category(),
+            target_category = target_category(),
+            validated = TRUE
+          )
+          oq <- if (identical(ot, 'ordinal')) {
+            os$expected_at_least
+          } else {
+            os$expected_target
+          }
+          shiny::p(
+            class = 'world-alert',
+            sprintf(
+              'Comparison: %s predicts median %s of %.1f%% here (90%% interval %.1f%% to %.1f%%). Both models use the same fitting data and category ordering.',
+              other$title,
+              focus_lbl,
+              100 * oq[2],
+              100 * oq[1],
+              100 * oq[3]
+            )
+          )
+        }
+        return(shiny::tagList(
+          shiny::h3(paste('At', setting_txt, 'for', focus_lbl)),
+          shiny::tags$div(
+            class = 'world-facts',
+            shiny::tags$div(
+              class = 'world-fact',
+              shiny::span(focus_lbl),
+              shiny::strong(sprintf('%.1f%%', 100 * focus_q[2])),
+              shiny::p(sprintf(
+                'Central 90%% interval: %.1f%% to %.1f%%',
+                100 * focus_q[1],
+                100 * focus_q[3]
+              )),
+              shiny::p(sprintf(
+                '%.1f%% of simulated individual outcomes satisfy %s.',
+                100 * focus_sim,
+                focus_lbl
+              ))
+            ),
+            shiny::tags$div(
+              class = 'world-fact',
+              shiny::span(sprintf('Simulated experiment %d outcome', draw())),
+              shiny::strong(as.character(sim_class)),
+              shiny::p('Per-category posterior probabilities:'),
+              shiny::tags$ul(cat_items)
+            )
+          ),
+          comp_ui,
+          shiny::p(
+            class = 'hint',
+            paste(
+              'Monte Carlo estimates from',
+              s$draws,
+              'retained posterior draws. Simulation is not new evidence.'
+            )
+          )
+        ))
+      }
       if (identical(ot, 'binary')) {
         comp_ui <- if (!is.null(comparison())) {
           other <- comparison()
@@ -1031,8 +1236,12 @@ model_world_server <- function(
       outside <- world_scenario_outside(w, index())
       ref_txt <- world_setting_label(w, s$reference_index)
       change_ui <- if (index() != s$reference_index) {
-        if (ot %in% c('binary', 'proportion')) {
-          focus_name <- if (identical(ot, 'binary')) {
+        if (ot %in% c('binary', 'proportion', 'ordinal', 'categorical')) {
+          focus_name <- if (identical(ot, 'ordinal')) {
+            paste0('P(Y >= ', s$threshold_category, ')')
+          } else if (identical(ot, 'categorical')) {
+            paste0('P(Y = ', s$target_category, ')')
+          } else if (identical(ot, 'binary')) {
             'the modeled event probability'
           } else {
             'the modeled expected proportion'
@@ -1104,7 +1313,25 @@ model_world_server <- function(
       s <- current_summary()
       ot <- world_outcome_type(w)
       setting_txt <- world_setting_label(w, index())
-      draft_text <- if (identical(ot, 'binary')) {
+      draft_text <- if (identical(ot, 'ordinal')) {
+        sprintf(
+          'Under %s, at %s the median P(%s >= %s) is %.1f%%. This is a conditional model implication, not an observed or causal result.',
+          w$title,
+          setting_txt,
+          w$response,
+          s$threshold_category,
+          100 * s$expected_at_least[2]
+        )
+      } else if (identical(ot, 'categorical')) {
+        sprintf(
+          'Under %s, at %s the median P(%s = %s) is %.1f%%. This is a conditional model implication, not an observed or causal result.',
+          w$title,
+          setting_txt,
+          w$response,
+          s$target_category,
+          100 * s$expected_target[2]
+        )
+      } else if (identical(ot, 'binary')) {
         sprintf(
           'Under %s, at %s the median event probability for %s is %.1f%%. This is a conditional model implication, not an observed or causal result.',
           w$title,
@@ -1179,7 +1406,9 @@ model_world_server <- function(
             scenario = index(),
             threshold = threshold(),
             realization = draw(),
-            comparison = comparison()
+            comparison = comparison(),
+            threshold_category = threshold_category(),
+            target_category = target_category()
           )
           current(next_record)
           last(values)
@@ -1208,7 +1437,25 @@ model_world_server <- function(
           s <- current_summary()
           ot <- world_outcome_type(w)
           setting_txt <- world_setting_label(w, index())
-          prompt_txt <- if (identical(ot, 'binary')) {
+          prompt_txt <- if (identical(ot, 'ordinal')) {
+            sprintf(
+              'Help me explore the world implied by %s at %s. Its median P(%s >= %s) here is %.1f%%. Which assumptions and consequences should I question?',
+              w$title,
+              setting_txt,
+              w$response,
+              s$threshold_category,
+              100 * s$expected_at_least[2]
+            )
+          } else if (identical(ot, 'categorical')) {
+            sprintf(
+              'Help me explore the world implied by %s at %s. Its median P(%s = %s) here is %.1f%%. Which assumptions and consequences should I question?',
+              w$title,
+              setting_txt,
+              w$response,
+              s$target_category,
+              100 * s$expected_target[2]
+            )
+          } else if (identical(ot, 'binary')) {
             sprintf(
               'Help me explore the world implied by %s at %s. Its median event probability here is %.1f%%, with %.1f%% simulated events. Which assumptions and consequences should I question?',
               w$title,
@@ -1268,7 +1515,13 @@ model_world_server <- function(
           w <- Filter(function(w) w$id == r$model_id, current()$model_worlds)[[
             1
           ]]
-          focus_txt <- paste('threshold:', r$threshold, w$outcome_units)
+          focus_txt <- if (!is.null(r$threshold_category)) {
+            paste('threshold category: P(Y >=', r$threshold_category, ')')
+          } else if (!is.null(r$target_category)) {
+            paste('target category: P(Y =', r$target_category, ')')
+          } else {
+            paste('threshold:', r$threshold, w$outcome_units)
+          }
           shiny::tags$details(
             shiny::tags$summary(paste(r$position, '\u00b7', r$claim$wording)),
             shiny::p(paste(w$title, '\u00b7 reviewed by', r$author)),
@@ -1348,6 +1601,8 @@ model_world_server <- function(
               ws[[r$model_id]]$varying
             ]]
             values$threshold <- r$threshold
+            values$threshold_category <- r$threshold_category
+            values$target_category <- r$target_category
             values$realization <- r$realization
             values$comparison <- r$comparison_id %||% 'none'
           }
@@ -1384,6 +1639,7 @@ world_comparable <- function(x, y) {
     identical(x$trials, y$trials) &&
     identical(x$group_scope, y$group_scope) &&
     identical(x$autocor_scope, y$autocor_scope) &&
+    identical(x$categories, y$categories) &&
     identical(world_outcome_type(x), world_outcome_type(y))
 }
 
@@ -1505,6 +1761,218 @@ world_plot_fitting_points <- function(p, x, x_levels = NULL) {
       values = c(exact = 16, right = 24, left = 25, interval = 22),
       drop = TRUE
     )
+}
+
+plot_model_world_multicategory <- function(
+  x,
+  index,
+  draw,
+  comparison,
+  threshold_category,
+  target_category
+) {
+  ot <- world_outcome_type(x)
+  vt <- world_varying_type(x)
+  d <- world_scenarios(x)
+  a <- d[[x$varying]]
+  cats <- x$categories
+  k_cats <- length(cats)
+  arr <- world_array_3d(x)
+  fu <- do.call(rbind, x$future)
+  sim_class <- fu[draw, index]
+  if (identical(ot, 'ordinal')) {
+    k_idx <- match(threshold_category, cats)
+    p_focus <- apply(arr[,, k_idx:k_cats, drop = FALSE], c(1, 2), sum)
+    focus_lbl <- paste0('P(Y >= ', threshold_category, ')')
+  } else {
+    c_idx <- match(target_category, cats)
+    p_focus <- arr[,, c_idx]
+    focus_lbl <- paste0('P(Y = ', target_category, ')')
+  }
+  interval <- function(m, p) {
+    apply(m, 2, stats::quantile, probs = p, names = FALSE)
+  }
+  cat_rows <- lapply(seq_len(k_cats), function(k) {
+    data.frame(
+      x = a,
+      category = cats[k],
+      prob = apply(arr[,, k], 2, stats::median),
+      stringsAsFactors = FALSE
+    )
+  })
+  cat_df <- do.call(rbind, cat_rows)
+  cat_df$category <- factor(cat_df$category, levels = cats)
+  focus_df <- data.frame(
+    x = a,
+    lo = interval(p_focus, 0.05),
+    med = interval(p_focus, 0.5),
+    hi = interval(p_focus, 0.95),
+    curve = p_focus[draw, ],
+    stringsAsFactors = FALSE
+  )
+  extra_notes <- sprintf(
+    'Focus %s (purple band/draw). Experiment %d simulated outcome at selected scenario: %s.',
+    focus_lbl,
+    draw,
+    sim_class
+  )
+  if (identical(vt, 'categorical')) {
+    levels_ord <- as.character(a)
+    unseen <- setdiff(levels_ord, x$observed_levels)
+    if (length(unseen)) {
+      extra_notes <- c(
+        extra_notes,
+        paste(
+          'Unseen level(s) not in fitting data:',
+          paste(unseen, collapse = ', '),
+          '.'
+        )
+      )
+    }
+    cat_df$x <- factor(as.character(cat_df$x), levels = levels_ord)
+    focus_df$x <- factor(as.character(focus_df$x), levels = levels_ord)
+    p <- ggplot2::ggplot(
+      cat_df,
+      ggplot2::aes(x = .data$x, y = .data$prob, fill = .data$category)
+    ) +
+      ggplot2::geom_col(
+        position = ggplot2::position_dodge(width = 0.72),
+        width = 0.65,
+        alpha = 0.8
+      ) +
+      ggplot2::geom_vline(
+        xintercept = index,
+        color = '#b74d08',
+        linewidth = 0.4,
+        linetype = 2
+      ) +
+      ggplot2::geom_errorbar(
+        data = focus_df,
+        ggplot2::aes(x = .data$x, ymin = .data$lo, ymax = .data$hi),
+        inherit.aes = FALSE,
+        width = 0.18,
+        color = '#4a2368',
+        linewidth = 0.9
+      ) +
+      ggplot2::geom_point(
+        data = focus_df,
+        ggplot2::aes(x = .data$x, y = .data$curve),
+        inherit.aes = FALSE,
+        color = '#4a2368',
+        size = 2.6
+      ) +
+      ggplot2::scale_y_continuous(limits = c(0, 1)) +
+      ggplot2::labs(
+        x = paste0(x$varying, ' (', x$units[[x$varying]], ')'),
+        y = paste0('Probability (', x$outcome_units, ')'),
+        fill = x$response,
+        subtitle = sprintf(
+          '%s \u00b7 experiment %d simulated class: %s',
+          focus_lbl,
+          draw,
+          sim_class
+        ),
+        caption = plot_model_world_caption(x, comparison, extra = extra_notes)
+      ) +
+      ggplot2::theme_minimal(base_size = 13) +
+      ggplot2::theme(
+        panel.grid.minor = ggplot2::element_blank(),
+        plot.background = ggplot2::element_rect(fill = '#fffdf9', color = NA)
+      )
+    if (!is.null(comparison)) {
+      c_arr <- world_array_3d(comparison)
+      c_focus <- if (identical(ot, 'ordinal')) {
+        apply(c_arr[,, k_idx:k_cats, drop = FALSE], c(1, 2), sum)
+      } else {
+        c_arr[,, c_idx]
+      }
+      comp_df <- data.frame(
+        x = factor(levels_ord, levels = levels_ord),
+        y = apply(c_focus, 2, stats::median)
+      )
+      p <- p +
+        ggplot2::geom_point(
+          data = comp_df,
+          ggplot2::aes(x = .data$x, y = .data$y),
+          inherit.aes = FALSE,
+          color = '#197a75',
+          shape = 18,
+          size = 3
+        )
+    }
+    return(p)
+  }
+
+  p <- ggplot2::ggplot(focus_df, ggplot2::aes(x = .data$x)) +
+    ggplot2::geom_ribbon(
+      ggplot2::aes(ymin = .data$lo, ymax = .data$hi),
+      fill = '#b7a0ce',
+      alpha = 0.35
+    ) +
+    ggplot2::geom_vline(
+      xintercept = x$training_range,
+      linetype = 2,
+      color = '#8b8490'
+    ) +
+    ggplot2::geom_vline(
+      xintercept = a[index],
+      color = '#b74d08',
+      linewidth = 0.4
+    ) +
+    ggplot2::geom_line(
+      data = cat_df,
+      ggplot2::aes(x = .data$x, y = .data$prob, color = .data$category),
+      inherit.aes = FALSE,
+      linewidth = 0.85,
+      alpha = 0.9
+    ) +
+    ggplot2::geom_line(
+      ggplot2::aes(y = .data$curve),
+      color = '#4a2368',
+      linewidth = 1.15
+    ) +
+    ggplot2::geom_point(
+      data = focus_df[index, , drop = FALSE],
+      ggplot2::aes(x = .data$x, y = .data$curve),
+      color = '#b74d08',
+      size = 2.6
+    ) +
+    ggplot2::scale_y_continuous(limits = c(0, 1)) +
+    ggplot2::labs(
+      x = paste0(x$varying, ' (', x$units[[x$varying]], ')'),
+      y = paste0('Probability (', x$outcome_units, ')'),
+      color = x$response,
+      subtitle = sprintf(
+        '%s (purple band/draw) \u00b7 experiment %d simulated class: %s',
+        focus_lbl,
+        draw,
+        sim_class
+      ),
+      caption = plot_model_world_caption(x, comparison, extra = extra_notes)
+    ) +
+    ggplot2::theme_minimal(base_size = 13) +
+    ggplot2::theme(
+      panel.grid.minor = ggplot2::element_blank(),
+      plot.background = ggplot2::element_rect(fill = '#fffdf9', color = NA)
+    )
+  if (!is.null(comparison)) {
+    c_arr <- world_array_3d(comparison)
+    c_focus <- if (identical(ot, 'ordinal')) {
+      apply(c_arr[,, k_idx:k_cats, drop = FALSE], c(1, 2), sum)
+    } else {
+      c_arr[,, c_idx]
+    }
+    p <- p +
+      ggplot2::geom_line(
+        data = data.frame(x = a, y = apply(c_focus, 2, stats::median)),
+        ggplot2::aes(x = .data$x, y = .data$y),
+        inherit.aes = FALSE,
+        color = '#197a75',
+        linewidth = 1,
+        linetype = 2
+      )
+  }
+  p
 }
 
 plot_model_world_categorical <- function(
@@ -1707,14 +2175,20 @@ plot_model_world_binary <- function(x, index, draw, threshold, comparison) {
 #' and 1.
 #' A categorical predictor gets separate intervals, with no line between levels.
 #' Censored fitting observations have their own symbols.
+#' Models with several outcome categories show the probability of each one.
 #' @param x A snapshot from [inspect_model()] or [suppose_model_example()].
 #' @param scenario Scenario row to mark. Defaults to the setting nearest the
 #'   midpoint of the fitting range.
 #'   For a categorical predictor, it defaults to the first fitted level.
 #' @param realization Retained posterior draw to display.
-#' @param threshold Meaningful response threshold.
+#' @param threshold Meaningful response threshold. Not used for models with
+#'   several outcome categories.
 #' @param comparison Optional snapshot with identical fitting data, scenarios,
 #'   response and units.
+#' @param threshold_category For `cumulative` models, the category `k` in
+#'   \eqn{P(Y \ge k)}.
+#' @param target_category For `categorical` models, the category `c` in
+#'   \eqn{P(Y = c)}.
 #' @return A ggplot object.
 #' @export
 #' @examples
@@ -1726,7 +2200,9 @@ plot_model_world <- function(
   scenario = NULL,
   realization = 1L,
   threshold = x$threshold,
-  comparison = NULL
+  comparison = NULL,
+  threshold_category = x$threshold_category,
+  target_category = x$target_category
 ) {
   rlang::check_installed('ggplot2')
   validate_model_world(x)
@@ -1739,12 +2215,36 @@ plot_model_world <- function(
   check_count(scenario, 'scenario', 1, length(x$scenarios))
   check_count(realization, 'realization', 1, length(x$expected))
   ot <- world_outcome_type(x)
-  check_number(threshold, 'threshold')
-  if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
-    abort_suppose(
-      'For {.val {ot}} outcomes, {.arg threshold} must lie between 0 and 1.',
-      'threshold'
-    )
+  if (world_is_multicategory(x)) {
+    if (identical(ot, 'ordinal')) {
+      if (
+        !is.character(threshold_category) ||
+          length(threshold_category) != 1L ||
+          !threshold_category %in% x$categories
+      ) {
+        abort_suppose(
+          '{.arg threshold_category} must be one of {.val {x$categories}}.',
+          'category'
+        )
+      }
+    } else if (
+      !is.character(target_category) ||
+        length(target_category) != 1L ||
+        !target_category %in% x$categories
+    ) {
+      abort_suppose(
+        '{.arg target_category} must be one of {.val {x$categories}}.',
+        'category'
+      )
+    }
+  } else {
+    check_number(threshold, 'threshold')
+    if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
+      abort_suppose(
+        'For {.val {ot}} outcomes, {.arg threshold} must lie between 0 and 1.',
+        'threshold'
+      )
+    }
   }
   if (!is.null(comparison) && !world_comparable(x, comparison)) {
     abort_suppose(
@@ -1756,7 +2256,9 @@ plot_model_world <- function(
     scenario = scenario,
     realization = realization,
     threshold = threshold,
-    comparison = comparison
+    comparison = comparison,
+    threshold_category = threshold_category,
+    target_category = target_category
   )
 }
 
@@ -1767,11 +2269,23 @@ draw_model_world <- function(
   scenario,
   realization,
   threshold,
-  comparison
+  comparison,
+  threshold_category,
+  target_category
 ) {
   index <- scenario
   draw <- realization
 
+  if (world_is_multicategory(x)) {
+    return(plot_model_world_multicategory(
+      x,
+      index,
+      draw,
+      comparison,
+      threshold_category,
+      target_category
+    ))
+  }
   if (identical(world_varying_type(x), 'categorical')) {
     return(plot_model_world_categorical(x, index, draw, threshold, comparison))
   }

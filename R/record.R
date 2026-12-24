@@ -444,7 +444,7 @@ restore_record_types <- function(z) {
       suppose_analysis = "observation_ids",
       suppose_research_design = "recommended",
       suppose_derived_feature = "predictors",
-      suppose_model_world = "observed_levels",
+      suppose_model_world = c("observed_levels", "categories"),
       suppose_regression_model = c(
         "predictors",
         "source_predictors",

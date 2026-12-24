@@ -18,7 +18,12 @@ brms_supported_families <- function() {
     binomial = list(
       links = c("logit", "probit", "cloglog"),
       outcome_type = "binomial"
-    )
+    ),
+    cumulative = list(
+      links = c("logit", "probit", "cloglog", "cauchit"),
+      outcome_type = "ordinal"
+    ),
+    categorical = list(links = "logit", outcome_type = "categorical")
   )
 }
 
@@ -452,6 +457,13 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
         call = call
       )
     }
+    if (!is.null(part$cs)) {
+      abort_suppose(
+        "Category-specific effects ({.fn cs}) are not supported.",
+        "unsupported",
+        call = call
+      )
+    }
     if (!is.null(part$sm)) {
       sm_calls <- brms_collect_calls(part$sm[[length(part$sm)]])
       bad_sm <- setdiff(
@@ -505,7 +517,12 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
   }
   # Formulas for parameters other than the mean.
   dpar_names <- names(bt$dpars %||% list())
-  aux_dpars <- setdiff(dpar_names, "mu")
+  is_cat <- identical(fam_key, "categorical")
+  aux_dpars <- if (is_cat) {
+    character()
+  } else {
+    setdiff(dpar_names, "mu")
+  }
   dpar_formulas <- vapply(
     aux_dpars,
     function(nm) {
@@ -539,6 +556,9 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
   }
 
   all_vars <- all.vars(bt$allvars %||% form$formula)
+  if (is_cat && !length(bt$dpars)) {
+    all_vars <- union(all_vars, all.vars(form$formula))
+  }
 
   list(
     brmsterms = bt,

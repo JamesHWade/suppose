@@ -15,14 +15,16 @@ inspect_model(
   source,
   assumptions,
   training_range = NULL,
-  threshold,
+  threshold = NULL,
   lower_bound = NULL,
   draws = 400L,
   seed = 47L,
   scale = c("proportion", "count"),
   group_scope = NULL,
   sample_new_levels = c("gaussian", "uncertainty"),
-  autocor_scope = NULL
+  autocor_scope = NULL,
+  threshold_category = NULL,
+  target_category = NULL
 )
 }
 \arguments{
@@ -38,7 +40,7 @@ these scenarios, except the time variable of a sequential path.}
 
 \item{units}{Named character vector giving units for every predictor.}
 
-\item{outcome_units}{Units of the response.}
+\item{outcome_units}{Units of the response, or a description of its categories.}
 
 \item{title}{Short name for the model.}
 
@@ -54,7 +56,8 @@ Being inside a marginal fitting range does not establish applicability. For
 a categorical \code{varying}, the fitted levels are recorded instead.}
 
 \item{threshold}{Meaningful response threshold in outcome units, or a
-probability from 0 to 1 for \code{bernoulli} models and proportions.}
+probability from 0 to 1 for \code{bernoulli} models and proportions. Leave \code{NULL}
+for \code{cumulative} and \code{categorical} models.}
 
 \item{lower_bound}{Optional scientifically impossible lower boundary.}
 
@@ -76,6 +79,12 @@ groups' own draws.}
 
 \item{autocor_scope}{For a model with temporal autocorrelation,
 \code{"sequential_path"} or \code{"marginal_no_autocor"}. See Correlated paths.}
+
+\item{threshold_category}{For \code{cumulative} models, the category \code{k} in
+\eqn{P(Y \ge k)}.}
+
+\item{target_category}{For \code{categorical} models, the category \code{c} in
+\eqn{P(Y = c)}.}
 }
 \value{
 A sealed \code{suppose_model_world} containing scenarios, predictions,
@@ -92,7 +101,8 @@ effects or empirical model adequacy.
 The model's formula is read with \code{\link[brms:brmsterms]{brms::brmsterms()}}. Supported families are
 \code{gaussian} and \code{student} (identity or log link), \code{lognormal} (identity),
 \code{Gamma} (log or identity), \code{Beta} (logit), \code{poisson} and \code{negbinomial} (log),
-and \code{bernoulli} and \code{binomial} (logit, probit or cloglog). Formulas may use
+\code{bernoulli} and \code{binomial} (logit, probit or cloglog), \code{cumulative} (logit,
+probit, cloglog or cauchit) and \code{categorical} (logit). Formulas may use
 numeric and categorical predictors, arithmetic, \code{s()} smooths, formulas for
 distributional parameters such as \code{sigma ~ x}, nonlinear formulas
 (\code{nl = TRUE}), group-level terms, \code{trials()}, \code{cens()}, \code{trunc()}, and

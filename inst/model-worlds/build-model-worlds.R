@@ -373,6 +373,64 @@ writeLines(
   file.path(output_dir, 'grouped.json')
 )
 
+# 8. Cumulative ordinal rating world (3D category probabilities)
+set.seed(1028)
+dose <- rep(seq(1, 10, length.out = 20), 6)
+latent <- 0.55 * (dose - 5.5) + rlogis(length(dose))
+rating <- ordered(
+  cut(
+    latent,
+    breaks = c(-Inf, -1.5, 0, 1.5, Inf),
+    labels = c('poor', 'fair', 'good', 'excellent')
+  ),
+  levels = c('poor', 'fair', 'good', 'excellent')
+)
+ordinal_data <- data.frame(dose, rating)
+ordinal_path <- file.path(output_dir, 'world-ordinal-fit.rds')
+if (!file.exists(ordinal_path)) {
+  ordinal_fit <- brm(
+    rating ~ dose,
+    data = ordinal_data,
+    family = cumulative(),
+    prior = c(
+      prior(normal(0, 2.5), class = Intercept),
+      prior(normal(0, 1), class = b)
+    ),
+    chains = 4,
+    iter = 2000,
+    warmup = 1000,
+    seed = 1028,
+    control = list(adapt_delta = 0.99),
+    refresh = 0
+  )
+  saveRDS(ordinal_fit, ordinal_path)
+}
+ordinal_fit <- readRDS(ordinal_path)
+ordinal_world <- inspect_model(
+  ordinal_fit,
+  scenarios = data.frame(dose = seq(0, 12, by = 0.5)),
+  varying = 'dose',
+  units = c(dose = 'mg'),
+  outcome_units = 'ordered rating',
+  title = 'Formulation rating: a cumulative ordinal world',
+  scope = 'Fictional sensory panel ratings (poor < fair < good < excellent) across independent formulation doses. Fit at 1–10 mg.',
+  source = 'Synthetic teaching data: 120 ordered ratings generated with seed 1028 from a proportional-odds cumulative logit model. Not real panel ratings.',
+  assumptions = 'Analyst interpretation: higher dose shifts latent acceptability linearly under proportional odds across category cutpoints. Proportional odds should be checked against category-specific behavior.',
+  training_range = c(1, 10),
+  threshold_category = 'good',
+  draws = 400,
+  seed = 47
+)
+writeLines(
+  jsonlite::toJSON(
+    unclass(ordinal_world),
+    auto_unbox = FALSE,
+    null = 'null',
+    digits = NA
+  ),
+  file.path(output_dir, 'ordinal.json')
+)
+
 # Reopen a fitted starting model with readRDS().
 # Example: fit <- readRDS(file.path(output_dir, 'world-linear-fit.rds'))
 # All generated worlds are ready for suppose_app(model = ...).
