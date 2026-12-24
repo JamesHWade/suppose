@@ -74,6 +74,31 @@ yield_world <- function(fit, ..., scenarios = NULL) {
   )
 }
 
+# A model world for a fit of any family with `heat` among its predictors.
+family_world <- function(fit) {
+  shown <- intersect(c("heat", "flow", "trials", "tries"), names(fit$data))
+  scenarios <- fit$data[c(1, 1), shown, drop = FALSE]
+  scenarios$heat <- c(-1, 1)
+  settings <- switch(
+    fit$family$family,
+    cumulative = list(threshold_category = "mid"),
+    categorical = list(target_category = "mid"),
+    list(threshold = 0.5)
+  )
+  do.call(
+    inspect_defaults,
+    c(
+      list(
+        fit,
+        scenarios,
+        "heat",
+        stats::setNames(rep("units", length(scenarios)), names(scenarios))
+      ),
+      settings
+    )
+  )
+}
+
 # Stands in for projpred: answers with these scores, and notes what it was asked.
 mock_projpred <- function(
   terms = c("heat", "flow", "probe"),

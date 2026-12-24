@@ -112,9 +112,20 @@ test a forecast.
 
 \section{Families}{
 
-\code{gaussian} (identity link) and \code{poisson} (log) are projected directly.
-\code{negbinomial}, \code{Gamma} (log), \code{Beta} (logit) and \code{student} (identity) are
-projected through their linear predictor. \code{projection_mode} records which.
+\code{projection_mode} records how the model was projected:
+\itemize{
+\item \code{"traditional"}: directly, for \code{gaussian}, \code{poisson}, \code{bernoulli} and
+\code{binomial}.
+\item \code{"latent_response_scale"}: through the linear predictor, for \code{lognormal},
+\code{student}, \code{Gamma}, \code{Beta}, \code{negbinomial} and \code{cumulative}, and for any
+outcome with \code{cens()}.
+\item \code{"augmented_data"}: one term for all outcome categories, for \code{categorical}.
+}
+
+Links are the usual ones: identity, log for counts and \code{Gamma}, and logit for
+\code{Beta} and \code{categorical}. \code{bernoulli}, \code{binomial} and \code{cumulative} also allow
+probit and cloglog.
+
 Scores are always log predictive densities of the observed outcomes, as
 \code{evaluation_scale} records.
 }

@@ -2,47 +2,108 @@
 # projections and the cross-validation. This file says which models it is given,
 # how, and what is kept of the answer.
 
-# A family is projected directly, or through its linear predictor ("latent").
-# For the latent ones projpred needs the outcome's own likelihood; without it,
-# leave-one-out weights and outcome-scale scores do not exist.
+# How each family is projected:
+#
+# - "traditional" and "augmented_data" project onto the outcome's own likelihood.
+# - "latent_response_scale" projects the linear predictor, then scores submodels
+#   on the outcome. For that projpred needs the outcome's likelihood. It has one
+#   for `cumulative`; `latent` supplies the others, and those of censored data.
 projection_families <- function() {
+  binary <- c("logit", "probit", "cloglog")
   list(
-    gaussian = list(link = "identity", mode = "traditional"),
-    poisson = list(link = "log", mode = "traditional"),
-    negbinomial = list(
-      link = "log",
-      mode = "latent_response_scale",
-      parameters = "shape",
-      log_density = function(y, mean, scale, p) {
-        stats::dnbinom(y, size = p$shape, mu = mean, log = TRUE)
-      }
+    gaussian = list(
+      links = "identity",
+      mode = "traditional",
+      latent = list(
+        scale = "sigma",
+        density = function(y, mean, scale, p) {
+          stats::dnorm(y, mean, scale, log = TRUE)
+        },
+        cdf = function(y, mean, scale, p, ...) {
+          stats::pnorm(y, mean, scale, ...)
+        }
+      )
     ),
-    gamma = list(
-      link = "log",
+    lognormal = list(
+      links = "identity",
       mode = "latent_response_scale",
-      parameters = "shape",
-      log_density = function(y, mean, scale, p) {
-        stats::dgamma(y, shape = p$shape, rate = p$shape / mean, log = TRUE)
-      }
-    ),
-    beta = list(
-      link = "logit",
-      mode = "latent_response_scale",
-      parameters = "phi",
-      log_density = function(y, mean, scale, p) {
-        stats::dbeta(y, mean * p$phi, (1 - mean) * p$phi, log = TRUE)
-      }
+      latent = list(
+        scale = "sigma",
+        density = function(y, mean, scale, p) {
+          stats::dlnorm(y, mean, scale, log = TRUE)
+        },
+        cdf = function(y, mean, scale, p, ...) {
+          stats::plnorm(y, mean, scale, ...)
+        }
+      )
     ),
     student = list(
-      link = "identity",
+      links = "identity",
       mode = "latent_response_scale",
-      parameters = "nu",
-      # projpred widens sigma by the signal a submodel loses.
-      scale = "sigma",
-      log_density = function(y, mean, scale, p) {
-        stats::dt((y - mean) / scale, df = p$nu, log = TRUE) - log(scale)
-      }
-    )
+      latent = list(
+        parameters = "nu",
+        scale = "sigma",
+        density = function(y, mean, scale, p) {
+          stats::dt((y - mean) / scale, df = p$nu, log = TRUE) - log(scale)
+        },
+        cdf = function(y, mean, scale, p, ...) {
+          stats::pt((y - mean) / scale, df = p$nu, ...)
+        }
+      )
+    ),
+    gamma = list(
+      links = "log",
+      mode = "latent_response_scale",
+      latent = list(
+        parameters = "shape",
+        density = function(y, mean, scale, p) {
+          stats::dgamma(y, p$shape, rate = p$shape / mean, log = TRUE)
+        },
+        cdf = function(y, mean, scale, p, ...) {
+          stats::pgamma(y, p$shape, rate = p$shape / mean, ...)
+        }
+      )
+    ),
+    beta = list(
+      links = "logit",
+      mode = "latent_response_scale",
+      latent = list(
+        parameters = "phi",
+        density = function(y, mean, scale, p) {
+          stats::dbeta(y, mean * p$phi, (1 - mean) * p$phi, log = TRUE)
+        },
+        cdf = function(y, mean, scale, p, ...) {
+          stats::pbeta(y, mean * p$phi, (1 - mean) * p$phi, ...)
+        }
+      )
+    ),
+    poisson = list(
+      links = "log",
+      mode = "traditional",
+      latent = list(
+        density = function(y, mean, scale, p) {
+          stats::dpois(y, mean, log = TRUE)
+        },
+        cdf = function(y, mean, scale, p, ...) stats::ppois(y, mean, ...)
+      )
+    ),
+    negbinomial = list(
+      links = "log",
+      mode = "latent_response_scale",
+      latent = list(
+        parameters = "shape",
+        density = function(y, mean, scale, p) {
+          stats::dnbinom(y, size = p$shape, mu = mean, log = TRUE)
+        },
+        cdf = function(y, mean, scale, p, ...) {
+          stats::pnbinom(y, size = p$shape, mu = mean, ...)
+        }
+      )
+    ),
+    bernoulli = list(links = binary, mode = "traditional"),
+    binomial = list(links = binary, mode = "traditional"),
+    cumulative = list(links = binary, mode = "latent_response_scale"),
+    categorical = list(links = "logit", mode = "augmented_data")
   )
 }
 
@@ -50,23 +111,15 @@ projection_spec <- function(info, call = rlang::caller_env()) {
   refuse <- function(...) {
     abort_suppose(c(...), "unsupported", call = call, .envir = parent.frame())
   }
-  families <- projection_families()
-  spec <- families[[info$family_key]]
-  if (is.null(spec)) {
+  key <- info$family_key
+  spec <- projection_families()[[key]]
+  if (!info$family$link %in% spec$links) {
     refuse(
-      "Submodels of a {.val {info$family_key}} model cannot be compared yet.",
-      "i" = "Supported families: {.val {names(families)}}."
+      "Submodels of a {.val {key}} model need the {.or {.val {spec$links}}} link, not {.val {info$family$link}}."
     )
   }
-  if (!identical(info$family$link, spec$link)) {
-    refuse(
-      "Submodels of a {.val {info$family_key}} model need the {.val {spec$link}} link, not {.val {info$family$link}}."
-    )
-  }
-  if (length(info$active_adforms)) {
-    refuse(
-      "Submodels of a model with {.fn {info$active_adforms}} cannot be compared yet."
-    )
+  if ("trunc" %in% info$active_adforms) {
+    refuse("{.pkg projpred} cannot project a model with {.fn trunc}.")
   }
   if (isTRUE(info$autocor$present)) {
     refuse(
@@ -82,6 +135,25 @@ projection_spec <- function(info, call = rlang::caller_env()) {
       "{.pkg projpred} cannot project a model with its own formula for {.val {info$aux_dpars}}."
     )
   }
+  has_offset <- !all(vapply(
+    info$brmsterms$dpars,
+    function(part) is.null(part$offset),
+    logical(1)
+  ))
+  if (identical(spec$mode, "augmented_data") && has_offset) {
+    refuse(
+      "{.pkg projpred} cannot project a {.val {key}} model with {.fn offset}."
+    )
+  }
+  spec$censored <- "cens" %in% info$active_adforms
+  if (spec$censored && is.null(spec$latent)) {
+    refuse("Submodels of a censored {.val {key}} model cannot be compared.")
+  }
+  if (spec$censored) {
+    spec$mode <- "latent_response_scale"
+  }
+  spec$ours <- identical(spec$mode, "latent_response_scale") &&
+    !is.null(spec$latent)
   spec
 }
 
@@ -95,10 +167,23 @@ require_projpred <- function() {
   )
 }
 
+# The log probability between two points. Far from the center both ends round to the
+# same probability, so work on the log scale and from the nearer tail.
+log_interval <- function(cdf, from, to) {
+  log_minus <- function(a, b) a + log1p(-exp(b - a))
+  below <- cdf(to, log.p = TRUE)
+  above <- cdf(from, lower.tail = FALSE, log.p = TRUE)
+  ifelse(
+    below < above,
+    log_minus(below, cdf(from, log.p = TRUE)),
+    log_minus(above, cdf(to, lower.tail = FALSE, log.p = TRUE))
+  )
+}
+
 # projpred passes one row per projected draw, or per cluster of draws, and expects
 # the family's other parameters averaged over the same clusters.
-latent_log_density <- function(spec, draws) {
-  function(
+latent_log_density <- function(latent, draws, censored = FALSE) {
+  log_density <- function(
     ilpreds,
     dis = rep(NA, nrow(ilpreds)),
     y_oscale,
@@ -107,15 +192,59 @@ latent_log_density <- function(spec, draws) {
     cl_ref,
     wdraws_ref = rep(1, length(cl_ref))
   ) {
-    size <- dim(ilpreds)
-    p <- projpred_fun("cl_agg")(draws, cl = cl_ref, wdraws = wdraws_ref)
-    p <- lapply(seq_along(spec$parameters), function(j) as.vector(p[, j]))
-    names(p) <- spec$parameters
-    y <- matrix(y_oscale, size[1], size[2], byrow = TRUE)
-    weights <- matrix(wobs, size[1], size[2], byrow = TRUE)
-    # Everything else has one value per row, so it recycles down the columns.
-    weights * matrix(spec$log_density(y, ilpreds, dis, p), size[1], size[2])
+    p <- list()
+    if (length(latent$parameters)) {
+      averaged <- projpred_fun("cl_agg")(
+        draws,
+        cl = cl_ref,
+        wdraws = wdraws_ref
+      )
+      p <- lapply(seq_along(latent$parameters), function(j) {
+        as.vector(averaged[, j])
+      })
+      names(p) <- latent$parameters
+    }
+    side <- if (censored) cens[, 1] else rep(0, length(y_oscale))
+    out <- matrix(nrow = nrow(ilpreds), ncol = ncol(ilpreds))
+    for (kind in unique(side)) {
+      at <- which(side == kind)
+      by_row <- function(v) {
+        matrix(v[at], nrow(ilpreds), length(at), byrow = TRUE)
+      }
+      y <- by_row(y_oscale)
+      # Everything else has one value per row, so it recycles down the columns.
+      mean <- ilpreds[, at, drop = FALSE]
+      upto <- function(q, ...) latent$cdf(q, mean, dis, p, ...)
+      # The probability of what was recorded, as brms has it.
+      out[, at] <- switch(
+        as.character(kind),
+        "0" = latent$density(y, mean, dis, p),
+        "1" = upto(y, lower.tail = FALSE, log.p = TRUE),
+        "-1" = upto(y, log.p = TRUE),
+        "2" = log_interval(upto, y, by_row(cens[, 2]))
+      )
+    }
+    out * matrix(wobs, nrow(out), ncol(out), byrow = TRUE)
   }
+  if (censored) {
+    attr(log_density, "cens_var") <- ~ cbind(.censored, .censored_to)
+  }
+  log_density
+}
+
+# projpred reads these beside the outcome: how each one was censored, coded as in
+# brms, and the end of an interval. It accepts no missing values, so where there is
+# no interval the end is 0, which is never read.
+censoring_columns <- function(model) {
+  cens <- brms_parse_cens(
+    brms::brmsterms(stats::formula(model))$adforms,
+    model$data
+  )
+  codes <- c(exact = 0, right = 1, left = -1, interval = 2)
+  end <- numeric(length(cens$status))
+  within <- cens$status == "interval"
+  end[within] <- cens$y2[within]
+  data.frame(.censored = unname(codes[cens$status]), .censored_to = end)
 }
 
 # What the formula adds to the linear predictor without estimating it.
@@ -137,22 +266,32 @@ projection_refmodel <- function(model, spec, seed, refit = FALSE) {
       refresh = 0
     )$fits[, "fit"]
   }
-  if (identical(spec$mode, "traditional")) {
+  if (!spec$ours) {
     return(projpred_fun("get_refmodel")(
       model,
+      latent = identical(spec$mode, "latent_response_scale"),
       cvfun = refit_folds,
       brms_seed = seed
     ))
   }
   # brms builds this object for some of these families, but not for Gamma or Beta
-  # (brms 2.24.1). Building it here treats them all alike.
+  # (brms 2.24.1), and without the outcome's likelihood. Building it here treats
+  # them all alike.
   draws <- brms_posterior_draws(model)
-  link <- stats::make.link(spec$link)
+  fam <- stats::family(model)
+  link <- stats::make.link(fam$link)
+  latent <- spec$latent
   formula <- stats::formula(model)$formula
+  # The left side may hold cens(); only the outcome's name belongs here.
+  formula[[2]] <- brms_response(formula)
   offset <- brms::brmsterms(stats::formula(model))$dpars$mu$offset
+  data <- as.data.frame(model$data)
+  if (spec$censored) {
+    data <- cbind(data, censoring_columns(model))
+  }
   suppressMessages(projpred_fun("init_refmodel")(
     model,
-    data = as.data.frame(model$data),
+    data = data,
     formula = formula,
     # Every submodel keeps the offset. projpred takes it to be zero unless told, and
     # would then ask the predictors to make up for it.
@@ -165,8 +304,8 @@ projection_refmodel <- function(model, spec, seed, refit = FALSE) {
     },
     family = structure(
       list(
-        family = stats::family(model)$family,
-        link = spec$link,
+        family = fam$family,
+        link = fam$link,
         linkfun = link$linkfun,
         linkinv = link$linkinv
       ),
@@ -185,7 +324,8 @@ projection_refmodel <- function(model, spec, seed, refit = FALSE) {
         )
       ))
     },
-    dis = if (!is.null(spec$scale)) as.vector(draws[, spec$scale]),
+    # projpred widens this by the signal that a submodel loses.
+    dis = if (!is.null(latent$scale)) as.vector(draws[, latent$scale]),
     cvfun = refit_folds,
     # Each fold's model has its own draws of the other parameters.
     cvrefbuilder = function(fit) {
@@ -194,8 +334,9 @@ projection_refmodel <- function(model, spec, seed, refit = FALSE) {
     called_from_cvrefbuilder = refit,
     latent = TRUE,
     latent_ll_oscale = latent_log_density(
-      spec,
-      draws[, spec$parameters, drop = FALSE]
+      latent,
+      draws[, latent$parameters, drop = FALSE],
+      spec$censored
     )
   ))
 }
