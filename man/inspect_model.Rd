@@ -18,13 +18,15 @@ inspect_model(
   threshold,
   lower_bound = NULL,
   draws = 400L,
-  seed = 47L
+  seed = 47L,
+  scale = c("proportion", "count")
 )
 }
 \arguments{
 \item{model}{A fitted \code{brmsfit}.}
 
-\item{scenarios}{A data frame of numeric predictor settings, 2 to 101 rows.}
+\item{scenarios}{A data frame of numeric predictor settings, 2 to 101 rows.
+Include any variable in \code{trials()}.}
 
 \item{varying}{Name of the predictor shown on the horizontal axis. Other
 predictors must be constant across these scenarios.}
@@ -45,13 +47,18 @@ predictors must be constant across these scenarios.}
 Defaults to the actual range. If supplied, it must match that range.
 Being inside a marginal fitting range does not establish applicability.}
 
-\item{threshold}{Meaningful response threshold in outcome units.}
+\item{threshold}{Meaningful response threshold in outcome units, or a
+probability from 0 to 1 for \code{bernoulli} models and proportions.}
 
 \item{lower_bound}{Optional scientifically impossible lower boundary.}
 
 \item{draws}{Number of posterior draws to retain, from 50 to 1000.}
 
 \item{seed}{Integer prediction seed.}
+
+\item{scale}{For \code{binomial} models, show the \code{"proportion"} of trials or the
+\code{"count"} of events. Fitted counts are shown only when every fitted cohort
+matches a scenario's number of trials.}
 }
 \value{
 A sealed \code{suppose_model_world} containing scenarios, predictions,
@@ -67,17 +74,18 @@ effects or empirical model adequacy.
 \details{
 The model's formula is read with \code{\link[brms:brmsterms]{brms::brmsterms()}}. Supported families are
 \code{gaussian} and \code{student} (identity or log link), \code{lognormal} (identity),
-\code{Gamma} (log or identity), \code{Beta} (logit), and \code{poisson} and \code{negbinomial}
-(log). Formulas may use numeric predictors, arithmetic, \code{s()} smooths,
-formulas for distributional parameters such as \code{sigma ~ x}, and nonlinear
-formulas (\code{nl = TRUE}).
+\code{Gamma} (log or identity), \code{Beta} (logit), \code{poisson} and \code{negbinomial} (log),
+and \code{bernoulli} and \code{binomial} (logit, probit or cloglog). Formulas may use
+numeric predictors, arithmetic, \code{s()} smooths, formulas for distributional
+parameters such as \code{sigma ~ x}, nonlinear formulas (\code{nl = TRUE}), and
+\code{trials()}.
 
 These need another prediction contract and are refused with a reason:
 multivariate models, custom families and Stan code, responses computed inside
-the formula such as \code{log(y)}, response additions such as \code{weights()} and
-\code{trials()}, categorical predictors, group-level terms, autocorrelation,
-special terms such as \code{mo()} and \code{gp()}, prior-only fits, and fits not made
-by MCMC sampling.
+the formula such as \code{log(y)}, other response additions such as \code{weights()},
+categorical predictors, group-level terms, autocorrelation, special terms
+such as \code{mo()} and \code{gp()}, prior-only fits, and fits not made by MCMC
+sampling.
 
 Predictions are conditional on the supplied inputs; they do not model their
 distribution. The fit remains in the caller's R session and is not serialized

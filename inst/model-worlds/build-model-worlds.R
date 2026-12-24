@@ -247,6 +247,65 @@ writeLines(
   file.path(output_dir, 'smooth.json')
 )
 
+# 6. Binomial cohort conversion rate world
+set.seed(1026)
+discount <- rep(seq(0, 20, by = 2.5), each = 5)
+eligible <- sample(c(100L, 140L, 180L, 220L), length(discount), replace = TRUE)
+conversion_data <- data.frame(
+  discount,
+  eligible,
+  purchases = rbinom(
+    length(discount),
+    size = eligible,
+    prob = plogis(-2.1 + 0.11 * discount)
+  )
+)
+conv_path <- file.path(output_dir, 'world-conversion-fit.rds')
+if (!file.exists(conv_path)) {
+  conv_fit <- brm(
+    purchases | trials(eligible) ~ discount,
+    data = conversion_data,
+    family = binomial(),
+    prior = c(
+      prior(normal(-2, 1), class = Intercept),
+      prior(normal(0, 0.3), class = b)
+    ),
+    chains = 4,
+    iter = 2000,
+    warmup = 1000,
+    seed = 1026,
+    control = list(adapt_delta = 0.99),
+    refresh = 0
+  )
+  saveRDS(conv_fit, conv_path)
+}
+conv_fit <- readRDS(conv_path)
+conversion_world <- inspect_model(
+  conv_fit,
+  scenarios = data.frame(discount = seq(0, 30, by = 1), eligible = 150L),
+  varying = 'discount',
+  units = c(discount = '%', eligible = 'visitors'),
+  outcome_units = 'conversion rate',
+  title = 'Cohort conversion: a binomial rate world',
+  scope = 'Fictional independent visitor cohorts of 150 eligible visitors under a fixed checkout flow. Fit at 0–20% discount; higher discounts explore extrapolation.',
+  source = 'Synthetic teaching data: 45 cohorts generated with seed 1026 from a logistic binomial model. Not real customer data.',
+  assumptions = 'Analyst interpretation: cohort conversion odds rise log-linearly with discount without extra-binomial overdispersion. Observational discounts do not establish a causal uplift.',
+  training_range = c(0, 20),
+  threshold = 0.25,
+  scale = 'proportion',
+  draws = 400,
+  seed = 47
+)
+writeLines(
+  jsonlite::toJSON(
+    unclass(conversion_world),
+    auto_unbox = FALSE,
+    null = 'null',
+    digits = NA
+  ),
+  file.path(output_dir, 'conversion.json')
+)
+
 # Reopen a fitted starting model with readRDS().
 # Example: fit <- readRDS(file.path(output_dir, 'world-linear-fit.rds'))
 # All generated worlds are ready for suppose_app(model = ...).

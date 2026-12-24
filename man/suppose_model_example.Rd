@@ -5,12 +5,12 @@
 \title{Open a bundled model-world example}
 \usage{
 suppose_model_example(
-  example = c("linear", "curved", "waiting", "negbinomial", "smooth")
+  example = c("linear", "curved", "waiting", "negbinomial", "smooth", "conversion")
 )
 }
 \arguments{
-\item{example}{\code{"linear"}, \code{"curved"}, \code{"waiting"}, \code{"negbinomial"} or
-\code{"smooth"}.}
+\item{example}{\code{"linear"}, \code{"curved"}, \code{"waiting"}, \code{"negbinomial"},
+\code{"smooth"} or \code{"conversion"}.}
 }
 \value{
 A validated \code{suppose_model_world} snapshot.
@@ -28,6 +28,7 @@ quadratic mean. Both use Gaussian noise.
 outcomes and multiplicative changes in typical waiting time.
 \item \code{negbinomial} counts line defects that vary more than a Poisson model allows.
 \item \code{smooth} fits a reactor's yield with a spline, \code{s(temperature)}.
+\item \code{conversion} is a binomial model of the share of visitors who buy.
 }
 
 Rebuilding code and data-generation seeds are shipped in

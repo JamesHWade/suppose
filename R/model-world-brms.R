@@ -10,7 +10,15 @@ brms_supported_families <- function() {
     gamma = list(links = c("log", "identity"), outcome_type = "continuous"),
     beta = list(links = "logit", outcome_type = "continuous"),
     poisson = list(links = "log", outcome_type = "count"),
-    negbinomial = list(links = "log", outcome_type = "count")
+    negbinomial = list(links = "log", outcome_type = "count"),
+    bernoulli = list(
+      links = c("logit", "probit", "cloglog"),
+      outcome_type = "binary"
+    ),
+    binomial = list(
+      links = c("logit", "probit", "cloglog"),
+      outcome_type = "binomial"
+    )
   )
 }
 
@@ -24,6 +32,84 @@ brms_collect_calls <- function(expr) {
     use.names = FALSE
   )
   c(head_name, children)
+}
+
+# The value a response addition such as trials() has in each row. The argument
+# may be an expression, as in trials(2 * pairs).
+brms_eval_addition <- function(arg, data, call = rlang::caller_env()) {
+  value <- tryCatch(
+    eval(arg, data, baseenv()),
+    error = function(e) {
+      abort_suppose(
+        "Could not evaluate {.code {rlang::as_label(arg)}} from the model formula.",
+        "unsupported",
+        parent = e,
+        call = call
+      )
+    }
+  )
+  rep_len(value, nrow(data))
+}
+
+brms_parse_trials <- function(
+  adforms,
+  data,
+  scenarios,
+  call = rlang::caller_env()
+) {
+  tr_form <- adforms$trials
+  if (is.null(tr_form)) {
+    return(list(
+      present = FALSE,
+      vars = character(),
+      values = NULL,
+      fitted = NULL,
+      label = NULL
+    ))
+  }
+  arg <- tr_form[[length(tr_form)]][[2]]
+  vars <- all.vars(arg)
+  label <- sprintf("trials(%s)", rlang::as_label(arg))
+  missing <- setdiff(vars, names(scenarios))
+  if (length(missing)) {
+    abort_suppose(
+      "The model uses {.code {label}}; supply {.val {missing}} in {.arg scenarios}.",
+      "scenarios",
+      call = call
+    )
+  }
+  count <- function(rows, where) {
+    values <- brms_eval_addition(arg, rows, call = call)
+    if (
+      !is.numeric(values) ||
+        !all(is.finite(values)) ||
+        any(values < 1 | values != floor(values))
+    ) {
+      abort_suppose(
+        "{.code {label}} must give positive whole numbers in {where}.",
+        "scenarios",
+        call = call
+      )
+    }
+    as.integer(values)
+  }
+  list(
+    present = TRUE,
+    vars = vars,
+    values = count(scenarios, "`scenarios`"),
+    fitted = count(data, "the fitting data"),
+    label = label
+  )
+}
+
+# Variables the model uses as predictors, whatever else they are used for.
+brms_fixed_vars <- function(parts) {
+  unique(unlist(
+    lapply(parts, function(part) {
+      lapply(part[c("fe", "sm", "offset", "covars")], all.vars)
+    }),
+    use.names = FALSE
+  ))
 }
 
 brms_introspect_model <- function(model, call = rlang::caller_env()) {
@@ -122,13 +208,33 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
   response <- as.character(response)
   adforms <- bt$adforms %||% list()
   active_adforms <- names(Filter(Negate(is.null), adforms))
-  if (length(active_adforms)) {
+  allowed_adforms <- "trials"
+  bad_adforms <- setdiff(active_adforms, allowed_adforms)
+  if (length(bad_adforms)) {
     abort_suppose(
-      "Response-side addition term(s) {.val {active_adforms}} are not supported.",
+      c(
+        "Unsupported response-side addition term(s): {.val {bad_adforms}}.",
+        "i" = "Supported additions are {.val {allowed_adforms}}."
+      ),
       "unsupported",
       call = call
     )
   }
+  if ("trials" %in% active_adforms && !identical(fam_key, "binomial")) {
+    abort_suppose(
+      "{.fn trials} response additions are supported only for {.val binomial} models.",
+      "unsupported",
+      call = call
+    )
+  }
+  if (identical(fam_key, "binomial") && !"trials" %in% active_adforms) {
+    abort_suppose(
+      "{.val binomial} models require an explicit {.code trials()} response addition.",
+      "unsupported",
+      call = call
+    )
+  }
+
   # Special terms can sit in the formula of any parameter.
   all_parts <- c(bt$dpars %||% list(), bt$nlpars %||% list())
   smooth_labels <- character()
@@ -244,6 +350,7 @@ brms_introspect_model <- function(model, call = rlang::caller_env()) {
     is_nl = is_nl,
     nl_formulas = nl_formulas,
     smooths = unique(smooth_labels),
+    fixed_vars = brms_fixed_vars(all_parts),
     formula_text = paste(
       deparse(form$formula, width.cutoff = 500L),
       collapse = " "
@@ -274,6 +381,18 @@ brms_predict_scenarios <- function(
       summary = FALSE
     ),
     future = brms::posterior_predict(prepared, summary = FALSE)
+  )
+}
+
+# brms codes a two-level outcome as 0 and 1 by level order, whatever its type.
+brms_binary_outcome <- function(y) {
+  if (is.numeric(y) && all(y %in% 0:1)) {
+    return(list(values = as.numeric(y), event = NULL))
+  }
+  y <- as.factor(y)
+  list(
+    values = as.numeric(y) - 1,
+    event = levels(y)[nlevels(y)]
   )
 }
 

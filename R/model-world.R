@@ -3,7 +3,12 @@ world_outcome_type <- function(x) {
 }
 
 world_uses_schema15 <- function(x) {
-  !is.null(x$outcome_type)
+  fields <- c(
+    'outcome_type',
+    'response_scale',
+    'trials'
+  )
+  any(fields %in% names(x))
 }
 
 #' Inspect the world implied by a fitted brms model
@@ -16,17 +21,18 @@ world_uses_schema15 <- function(x) {
 #'
 #' The model's formula is read with [brms::brmsterms()]. Supported families are
 #' `gaussian` and `student` (identity or log link), `lognormal` (identity),
-#' `Gamma` (log or identity), `Beta` (logit), and `poisson` and `negbinomial`
-#' (log). Formulas may use numeric predictors, arithmetic, `s()` smooths,
-#' formulas for distributional parameters such as `sigma ~ x`, and nonlinear
-#' formulas (`nl = TRUE`).
+#' `Gamma` (log or identity), `Beta` (logit), `poisson` and `negbinomial` (log),
+#' and `bernoulli` and `binomial` (logit, probit or cloglog). Formulas may use
+#' numeric predictors, arithmetic, `s()` smooths, formulas for distributional
+#' parameters such as `sigma ~ x`, nonlinear formulas (`nl = TRUE`), and
+#' `trials()`.
 #'
 #' These need another prediction contract and are refused with a reason:
 #' multivariate models, custom families and Stan code, responses computed inside
-#' the formula such as `log(y)`, response additions such as `weights()` and
-#' `trials()`, categorical predictors, group-level terms, autocorrelation,
-#' special terms such as `mo()` and `gp()`, prior-only fits, and fits not made
-#' by MCMC sampling.
+#' the formula such as `log(y)`, other response additions such as `weights()`,
+#' categorical predictors, group-level terms, autocorrelation, special terms
+#' such as `mo()` and `gp()`, prior-only fits, and fits not made by MCMC
+#' sampling.
 #'
 #' Predictions are conditional on the supplied inputs; they do not model their
 #' distribution. The fit remains in the caller's R session and is not serialized
@@ -34,6 +40,7 @@ world_uses_schema15 <- function(x) {
 #'
 #' @param model A fitted `brmsfit`.
 #' @param scenarios A data frame of numeric predictor settings, 2 to 101 rows.
+#'   Include any variable in `trials()`.
 #' @param varying Name of the predictor shown on the horizontal axis. Other
 #'   predictors must be constant across these scenarios.
 #' @param units Named character vector giving units for every predictor.
@@ -45,10 +52,14 @@ world_uses_schema15 <- function(x) {
 #' @param training_range Observed range of `varying` in the fitting data.
 #'   Defaults to the actual range. If supplied, it must match that range.
 #'   Being inside a marginal fitting range does not establish applicability.
-#' @param threshold Meaningful response threshold in outcome units.
+#' @param threshold Meaningful response threshold in outcome units, or a
+#'   probability from 0 to 1 for `bernoulli` models and proportions.
 #' @param lower_bound Optional scientifically impossible lower boundary.
 #' @param draws Number of posterior draws to retain, from 50 to 1000.
 #' @param seed Integer prediction seed.
+#' @param scale For `binomial` models, show the `"proportion"` of trials or the
+#'   `"count"` of events. Fitted counts are shown only when every fitted cohort
+#'   matches a scenario's number of trials.
 #' @return A sealed `suppose_model_world` containing scenarios, predictions,
 #'   structure and run provenance. Open with `suppose_app(model = world)`.
 #' @export
@@ -66,7 +77,8 @@ inspect_model <- function(
   threshold,
   lower_bound = NULL,
   draws = 400L,
-  seed = 47L
+  seed = 47L,
+  scale = c('proportion', 'count')
 ) {
   rlang::check_installed('brms')
   info <- brms_introspect_model(model)
@@ -118,6 +130,7 @@ inspect_model <- function(
     )
   }
 
+  trials_info <- brms_parse_trials(info$adforms, model$data, scenarios)
   required_predictors <- setdiff(info$all_vars, info$response)
   missing_scen <- setdiff(required_predictors, names(scenarios))
   extra_scen <- setdiff(names(scenarios), required_predictors)
@@ -134,22 +147,26 @@ inspect_model <- function(
 
   # Validate fitting data completeness for response and required predictors.
   outcome <- model$data[[info$response]]
+  binary <- if (identical(info$family_key, 'bernoulli')) {
+    brms_binary_outcome(outcome)
+  }
   data_cols <- unique(c(info$response, required_predictors))
   if (!all(data_cols %in% names(model$data))) {
     abort_suppose(
       'The model must retain fitting data columns for the response and all formula predictors.'
     )
   }
-  if (
-    !all(vapply(
-      model$data[data_cols],
-      function(v) is.numeric(v) && all(is.finite(v)),
-      logical(1)
-    ))
-  ) {
-    abort_suppose(
-      'The model must retain complete finite numeric fitting data for the response and predictors.'
-    )
+  for (col in data_cols) {
+    v <- if (col == info$response && !is.null(binary)) {
+      binary$values
+    } else {
+      model$data[[col]]
+    }
+    if (!is.numeric(v) || !all(is.finite(v))) {
+      abort_suppose(
+        'The model fitting data column {.val {col}} must hold numbers, with no missing or non-finite values.'
+      )
+    }
   }
 
   if (is.unsorted(scenarios[[varying]], strictly = TRUE)) {
@@ -187,8 +204,25 @@ inspect_model <- function(
   }
 
   fam <- info$family
-  outcome_type <- info$family_spec$outcome_type
+  if (identical(fam$family, 'binomial')) {
+    scale <- rlang::arg_match(scale, c('proportion', 'count'))
+    outcome_type <- scale
+    response_scale <- scale
+  } else {
+    outcome_type <- info$family_spec$outcome_type
+    response_scale <- NULL
+  }
   check_number(threshold, 'threshold')
+  if (
+    outcome_type %in%
+      c('binary', 'proportion') &&
+      (threshold < 0 || threshold > 1)
+  ) {
+    abort_suppose(
+      'For {.val {outcome_type}} outcomes, {.arg threshold} must lie between 0 and 1 (supplied {threshold}).',
+      'threshold'
+    )
+  }
 
   total <- brms::ndraws(model)
   if (total < draws) {
@@ -227,6 +261,13 @@ inspect_model <- function(
   }
   ep_mat <- result$expected
   fu_mat <- result$future
+  if (
+    identical(fam$family, 'binomial') &&
+      identical(response_scale, 'proportion')
+  ) {
+    ep_mat <- sweep(ep_mat, 2, trials_info$values, '/')
+    fu_mat <- sweep(fu_mat, 2, trials_info$values, '/')
+  }
   expected_out <- lapply(seq_len(draws), function(i) unname(ep_mat[i, ]))
   future_out <- lapply(seq_len(draws), function(i) unname(fu_mat[i, ]))
 
@@ -298,13 +339,46 @@ inspect_model <- function(
         'The Poisson likelihood models non-negative integer counts with variance equal to the mean.'
       }
     )
+  } else if (fam$family == 'bernoulli') {
+    structure_text <- c(
+      structure_text,
+      'The Bernoulli likelihood models binary 0/1 outcomes; expected predictions are event probabilities in [0, 1] and future draws are individual 0/1 realizations.',
+      if (!is.null(binary$event)) {
+        sprintf('The event (1) is %s = %s.', info$response, binary$event)
+      }
+    )
+  } else if (fam$family == 'binomial') {
+    structure_text <- c(
+      structure_text,
+      sprintf(
+        'The binomial likelihood (%s) is displayed on the %s scale (%s).',
+        trials_info$label,
+        response_scale,
+        if (response_scale == 'proportion') {
+          'expected and simulated counts divided by row trials'
+        } else {
+          'integer event counts out of row trials'
+        }
+      )
+    )
   }
 
   # Fitting points show one predictor against the outcome, so models with other
   # predictors have none.
-  fitting_points <- if (length(required_predictors) == 1L) {
+  # Counts from cohorts of another size do not share the scenarios' axis, so they
+  # are left out rather than shown beside it.
+  trials_only <- setdiff(trials_info$vars, info$fixed_vars)
+  other_predictors <- setdiff(required_predictors, c(varying, trials_only))
+  other_cohorts <- identical(response_scale, 'count') &&
+    !all(trials_info$fitted %in% trials_info$values)
+  keep_fitting <- !other_cohorts && !length(other_predictors)
+  fitting_points <- if (keep_fitting) {
+    raw_y <- if (is.null(binary)) as.numeric(outcome) else binary$values
+    if (identical(response_scale, 'proportion')) {
+      raw_y <- raw_y / trials_info$fitted
+    }
     lapply(seq_len(min(nrow(model$data), 1000L)), function(i) {
-      list(x = as.numeric(model$data[[varying]][i]), y = as.numeric(outcome[i]))
+      list(x = as.numeric(model$data[[varying]][i]), y = raw_y[i])
     })
   } else {
     list()
@@ -333,6 +407,7 @@ inspect_model <- function(
     c('gaussian', 'lognormal') ||
     has_dpar_dispersion ||
     info$is_nl ||
+    trials_info$present ||
     length(info$smooths) > 0L
 
   payload <- list(
@@ -382,6 +457,12 @@ inspect_model <- function(
   )
   if (needs_schema15) {
     payload$outcome_type <- outcome_type
+    if (!is.null(response_scale)) {
+      payload$response_scale <- response_scale
+    }
+    if (trials_info$present) {
+      payload$trials <- unname(trials_info$values)
+    }
   }
   out <- seal(payload, 'suppose_model_world')
   validate_model_world(out)
@@ -407,14 +488,27 @@ validate_model_world <- function(x) {
   ot <- world_outcome_type(x)
   valid_ots <- c(
     'continuous',
+    'binary',
+    'proportion',
     'count'
   )
   if (!is.character(ot) || length(ot) != 1L || !ot %in% valid_ots) {
     abort_suppose('Invalid model-world outcome_type.', 'record')
   }
   check_number(x$threshold, 'threshold')
+  if (
+    ot %in% c('binary', 'proportion') && (x$threshold < 0 || x$threshold > 1)
+  ) {
+    abort_suppose('Binary/proportion threshold must lie in [0, 1].', 'record')
+  }
   if (!is.null(x$lower_bound)) {
     check_number(x$lower_bound, 'lower_bound')
+  }
+  if (
+    !is.null(x$response_scale) &&
+      !x$response_scale %in% c('proportion', 'count')
+  ) {
+    abort_suppose('Invalid model-world response_scale.', 'record')
   }
   check_strings(x$structure, 'structure')
   check_strings(x$capabilities, 'capabilities')
@@ -491,6 +585,15 @@ validate_model_world <- function(x) {
   ) {
     abort_suppose('Invalid model-world scenario ordering.', 'record')
   }
+  if (!is.null(x$trials)) {
+    if (
+      !is.numeric(x$trials) ||
+        length(x$trials) != n ||
+        any(!is.finite(x$trials) | x$trials < 1 | x$trials != floor(x$trials))
+    ) {
+      abort_suppose('Invalid model-world trials counts.', 'record')
+    }
+  }
   if (
     !is.list(x$fitting_points) ||
       length(x$fitting_points) > 1000 ||
@@ -547,6 +650,8 @@ world_draws_possible <- function(outcome_type, expected, future) {
   }
   switch(
     outcome_type,
+    binary = within(expected, 0, 1) && all(future %in% 0:1),
+    proportion = within(expected, 0, 1) && within(future, 0, 1),
     count = within(expected, 0, Inf) &&
       all(future >= 0 & future == floor(future)),
     TRUE
@@ -565,11 +670,12 @@ world_draws_possible <- function(outcome_type, expected, future) {
 #'   outcomes and multiplicative changes in typical waiting time.
 #' - `negbinomial` counts line defects that vary more than a Poisson model allows.
 #' - `smooth` fits a reactor's yield with a spline, `s(temperature)`.
+#' - `conversion` is a binomial model of the share of visitors who buy.
 #'
 #' Rebuilding code and data-generation seeds are shipped in
 #' `model-worlds/build-model-worlds.R`.
-#' @param example `"linear"`, `"curved"`, `"waiting"`, `"negbinomial"` or
-#'   `"smooth"`.
+#' @param example `"linear"`, `"curved"`, `"waiting"`, `"negbinomial"`,
+#'   `"smooth"` or `"conversion"`.
 #' @return A validated `suppose_model_world` snapshot.
 #' @export
 #' @examples
@@ -581,7 +687,8 @@ suppose_model_example <- function(
     'curved',
     'waiting',
     'negbinomial',
-    'smooth'
+    'smooth',
+    'conversion'
   )
 ) {
   example <- match.arg(example)
@@ -687,7 +794,14 @@ record_model_implication <- function(
   }
   check_count(scenario, 'scenario', 1, length(world$scenarios))
   check_count(realization, 'realization', 1, length(world$expected))
+  ot <- world_outcome_type(world)
   check_number(threshold, 'threshold')
+  if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
+    abort_suppose(
+      'For {.val {ot}} outcomes, {.arg threshold} must lie between 0 and 1.',
+      'threshold'
+    )
+  }
   if (!is.null(comparison)) {
     validate_model_world(comparison)
     if (!world_comparable(world, comparison) || world$id == comparison$id) {
@@ -855,12 +969,31 @@ world_summary <- function(
     validate_model_world(x)
   }
   check_count(index, 'index', 1, length(x$scenarios))
+  ot <- world_outcome_type(x)
   reference <- world_reference_index(x)
   check_number(threshold, 'threshold')
+  if (ot %in% c('binary', 'proportion') && (threshold < 0 || threshold > 1)) {
+    abort_suppose(
+      'For {.val {ot}} outcomes, {.arg threshold} must lie between 0 and 1.',
+      'threshold'
+    )
+  }
   means <- world_matrix(x, 'expected')
   change <- means[, index] - means[, reference]
   e <- means[, index]
   y <- world_matrix(x, 'future')[, index]
+  if (identical(ot, 'binary')) {
+    return(list(
+      outcome_type = 'binary',
+      expected = unname(stats::quantile(e, c(0.05, 0.5, 0.95))),
+      future_event_rate = mean(y == 1),
+      expected_above = mean(e > threshold),
+      draws = length(y),
+      reference_index = reference,
+      change = unname(stats::quantile(change, c(0.05, 0.5, 0.95))),
+      increase_fraction = mean(change > 0)
+    ))
+  }
   list(
     expected = unname(stats::quantile(e, c(0.05, 0.5, 0.95))),
     future = unname(stats::quantile(y, c(0.05, 0.5, 0.95))),
