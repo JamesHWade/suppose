@@ -21,7 +21,8 @@ inspect_model(
   seed = 47L,
   scale = c("proportion", "count"),
   group_scope = NULL,
-  sample_new_levels = c("gaussian", "uncertainty")
+  sample_new_levels = c("gaussian", "uncertainty"),
+  autocor_scope = NULL
 )
 }
 \arguments{
@@ -33,7 +34,7 @@ variable in \code{trials()}.}
 
 \item{varying}{Name of the predictor shown on the horizontal axis: increasing
 numbers, or distinct categories. Other predictors must be constant across
-these scenarios.}
+these scenarios, except the time variable of a sequential path.}
 
 \item{units}{Named character vector giving units for every predictor.}
 
@@ -72,6 +73,9 @@ a character vector named by grouping factor.}
 \item{sample_new_levels}{How a new group's effects are drawn: \code{"gaussian"}
 from the fitted group distribution, or \code{"uncertainty"} from the fitted
 groups' own draws.}
+
+\item{autocor_scope}{For a model with temporal autocorrelation,
+\code{"sequential_path"} or \code{"marginal_no_autocor"}. See Correlated paths.}
 }
 \value{
 A sealed \code{suppose_model_world} containing scenarios, predictions,
@@ -91,13 +95,14 @@ The model's formula is read with \code{\link[brms:brmsterms]{brms::brmsterms()}}
 and \code{bernoulli} and \code{binomial} (logit, probit or cloglog). Formulas may use
 numeric and categorical predictors, arithmetic, \code{s()} smooths, formulas for
 distributional parameters such as \code{sigma ~ x}, nonlinear formulas
-(\code{nl = TRUE}), group-level terms, and \code{trials()}.
+(\code{nl = TRUE}), group-level terms, \code{trials()}, \code{cens()}, \code{trunc()}, and
+temporal autocorrelation with \code{ar()}, \code{ma()}, \code{arma()} or \code{cosy()}.
 
 These need another prediction contract and are refused with a reason:
 multivariate models, custom families and Stan code, responses computed inside
 the formula such as \code{log(y)}, other response additions such as \code{weights()},
-autocorrelation, special terms such as \code{mo()}, \code{gp()} and \code{mm()}, prior-only
-fits, and fits not made by MCMC sampling.
+special terms such as \code{mo()}, \code{gp()} and \code{mm()}, spatial autocorrelation,
+prior-only fits, and fits not made by MCMC sampling.
 
 Predictions are conditional on the supplied inputs; they do not model their
 distribution. The fit remains in the caller's R session and is not serialized
@@ -110,5 +115,17 @@ A model with group-level terms describes several kinds of future outcome, so
 \code{"new_group"} predicts for a group the model has not seen: each simulated
 experiment happens in one such group, and its expected outcomes include that
 group's effect. \code{"population_mean"} leaves group effects out.
+}
+
+\section{Correlated paths}{
+
+With \code{autocor_scope = "sequential_path"}, each simulated experiment is one
+path through ordered times of a single series. \code{brms} returns such outcomes as
+if they were independent when an \code{ar()}, \code{ma()} or \code{arma()} term does not use
+\code{cov = TRUE}, so Suppose carries each outcome's residual forward itself. That
+needs a Gaussian or Student-t model with an identity link. For any other
+family, refit with \code{cov = TRUE}, and the path comes from \code{brms}. Paths
+within \code{trunc()} bounds are not supported. \code{"marginal_no_autocor"} leaves the
+autocorrelation out.
 }
 

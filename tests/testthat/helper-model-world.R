@@ -78,7 +78,8 @@ with_mock_brms_preds <- function(
       model,
       scenarios,
       draw_ids,
-      args = list()
+      args = list(),
+      lagged_path = FALSE
     ) {
       captured$calls[[length(captured$calls) + 1L]] <- args
       list(

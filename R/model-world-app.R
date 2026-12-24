@@ -20,6 +20,9 @@ world_inventory <- function(x) {
     trials = x$trials,
     group_scope = x$group_scope,
     sample_new_levels = x$sample_new_levels,
+    autocor_scope = x$autocor_scope,
+    truncation_bounds = x$truncation_bounds,
+    censoring_disclosed = x$censoring_disclosed,
     structure = x$structure,
     assumptions = x$assumptions,
     capabilities = x$capabilities,
@@ -89,6 +92,61 @@ world_format_group_scope <- function(w) {
     )
   }
   txt
+}
+
+world_format_censoring_note <- function(w) {
+  if (!isTRUE(w$censoring_disclosed)) {
+    return(NULL)
+  }
+  statuses <- vapply(
+    w$fitting_points %||% list(),
+    function(pt) pt$censoring %||% 'exact',
+    character(1)
+  )
+  counts <- if (length(statuses)) {
+    tbl <- table(statuses)
+    paste(
+      vapply(
+        names(tbl),
+        function(nm) sprintf('%d %s', as.integer(tbl[[nm]]), nm),
+        character(1)
+      ),
+      collapse = ', '
+    )
+  } else {
+    NULL
+  }
+  paste0(
+    'Censored response (cens()): predictions describe the uncensored latent outcome distribution, not the censoring mechanism.',
+    if (!is.null(counts)) {
+      paste0(' Retained fitting observations: ', counts, '.')
+    } else {
+      ''
+    }
+  )
+}
+
+world_format_truncation_note <- function(w) {
+  tb <- w$truncation_bounds
+  if (is.null(tb)) {
+    return(NULL)
+  }
+  sprintf(
+    'Truncated response (trunc()): lower bound %s, upper bound %s.',
+    if (is.null(tb$lb)) '-Inf' else format(tb$lb, digits = 6, trim = TRUE),
+    if (is.null(tb$ub)) 'Inf' else format(tb$ub, digits = 6, trim = TRUE)
+  )
+}
+
+world_format_autocor_note <- function(w) {
+  if (is.null(w$autocor_scope)) {
+    return(NULL)
+  }
+  if (identical(w$autocor_scope, 'sequential_path')) {
+    'Autocorrelation scope: sequential_path. Each simulated experiment is one correlated path through the ordered scenarios.'
+  } else {
+    'Autocorrelation scope: marginal_no_autocor. These predictions leave the fitted autocorrelation out, so the simulated outcomes are independent.'
+  }
 }
 
 world_scenario_control <- function(ns, w, value = NULL) {
@@ -312,7 +370,7 @@ model_world_ui <- function(id, worlds, values = list()) {
       shiny::tags$details(
         shiny::tags$summary('Bring your own model'),
         shiny::p(
-          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes, counts, events and proportions, with categorical predictors, groups, smooths and nonlinear formulas. See ?inspect_model for supported models.'
+          'Create a snapshot in R with inspect_model(fit, ...), supplying scenarios, units and scientific context, then open suppose_app(model = world). The brms adapter accepts univariate models of continuous outcomes, counts, events and proportions, with categorical predictors, groups, smooths, nonlinear formulas, censoring, truncation and temporal autocorrelation. See ?inspect_model for supported models.'
         ),
         shiny::p(
           'The exported JSON contains predictions and reviews, not executable model objects. See the model-world guide for the full example and supported capabilities.'
@@ -598,7 +656,23 @@ model_world_server <- function(
     output$intro <- shiny::renderUI({
       w <- world()
       fixed_cols <- setdiff(names(w$units), w$varying)
+      if (identical(w$autocor_scope, 'sequential_path')) {
+        fixed_cols <- Filter(
+          function(col) {
+            length(unique(vapply(
+              w$scenarios,
+              function(s) as.character(s[[col]]),
+              character(1)
+            ))) ==
+              1L
+          },
+          fixed_cols
+        )
+      }
       group_note <- world_format_group_scope(w)
+      autocor_note <- world_format_autocor_note(w)
+      cens_note <- world_format_censoring_note(w)
+      trunc_note <- world_format_truncation_note(w)
       shiny::tagList(
         if (
           (w$provenance$max_rhat %||% Inf) > 1.01 ||
@@ -614,6 +688,15 @@ model_world_server <- function(
         shiny::p(w$scope),
         if (!is.null(group_note)) {
           shiny::p(class = 'world-alert', group_note)
+        },
+        if (!is.null(autocor_note)) {
+          shiny::p(class = 'world-alert', autocor_note)
+        },
+        if (!is.null(cens_note)) {
+          shiny::p(class = 'world-alert', cens_note)
+        },
+        if (!is.null(trunc_note)) {
+          shiny::p(class = 'hint', trunc_note)
         },
         if (!is.null(w$response_scale) && !is.null(w$trials)) {
           shiny::p(
@@ -745,7 +828,7 @@ model_world_server <- function(
         )
       } else {
         paste(
-          'Purple line: one coherent expected-response draw. Orange dots: one simulated outcome at each setting from that same draw. Shaded bands: pointwise central 90% intervals for expected responses and future outcomes; they are not simultaneous curve coverage. Gray markers, when shown: up to 1,000 fitting-data rows. Dashed vertical lines bound the supplied fitting range.',
+          'Purple line: one coherent expected-response draw. Orange dots: one simulated outcome at each setting from that same draw. Shaded bands: pointwise central 90% intervals for expected responses and future outcomes; they are not simultaneous curve coverage. Gray markers, when shown: up to 1,000 fitting-data rows (distinct shapes mark censored bounds when present). Dashed vertical lines bound the supplied fitting range.',
           if (identical(ot, 'count')) {
             'Count model: outcomes are non-negative integer counts.'
           } else if (identical(ot, 'proportion')) {
@@ -1300,6 +1383,7 @@ world_comparable <- function(x, y) {
     identical(x$response_scale, y$response_scale) &&
     identical(x$trials, y$trials) &&
     identical(x$group_scope, y$group_scope) &&
+    identical(x$autocor_scope, y$autocor_scope) &&
     identical(world_outcome_type(x), world_outcome_type(y))
 }
 
@@ -1310,6 +1394,18 @@ plot_model_world_caption <- function(x, comparison = NULL, extra = NULL) {
       notes,
       'Teal dashed line or marker: comparison model median expected response.'
     )
+  }
+  if (isTRUE(x$censoring_disclosed)) {
+    notes <- c(
+      notes,
+      'Predictions show the uncensored latent outcome; censored fitting observations are marked by status.'
+    )
+  }
+  if (!is.null(x$truncation_bounds)) {
+    notes <- c(notes, world_format_truncation_note(x))
+  }
+  if (!is.null(x$autocor_scope)) {
+    notes <- c(notes, world_format_autocor_note(x))
   }
   if (!is.null(x$group_scope)) {
     notes <- c(notes, world_format_group_scope(x))
@@ -1332,7 +1428,23 @@ world_plot_fitting_points <- function(p, x, x_levels = NULL) {
   if (!length(x$fitting_points)) {
     return(p)
   }
-  pts <- do.call(rbind, lapply(x$fitting_points, as.data.frame))
+  has_cens <- any(vapply(
+    x$fitting_points,
+    function(pt) !is.null(pt$censoring),
+    logical(1)
+  ))
+  pts <- do.call(
+    rbind,
+    lapply(x$fitting_points, function(pt) {
+      data.frame(
+        x = pt$x,
+        y = pt$y,
+        censoring = pt$censoring %||% 'exact',
+        y_upper = pt$y_upper %||% NA_real_,
+        stringsAsFactors = FALSE
+      )
+    })
+  )
   if (!is.null(x_levels)) {
     pts <- pts[pts$x %in% x_levels, , drop = FALSE]
     if (!nrow(pts)) {
@@ -1340,14 +1452,58 @@ world_plot_fitting_points <- function(p, x, x_levels = NULL) {
     }
     pts$x <- factor(pts$x, levels = x_levels)
   }
+  if (!has_cens) {
+    return(
+      p +
+        ggplot2::geom_point(
+          data = pts,
+          ggplot2::aes(x = .data$x, y = .data$y),
+          inherit.aes = FALSE,
+          color = '#68606a',
+          alpha = 0.45,
+          size = 1.2
+        )
+    )
+  }
+  pts$censoring <- factor(
+    pts$censoring,
+    levels = c('exact', 'right', 'left', 'interval')
+  )
+  interval_pts <- pts[
+    pts$censoring == 'interval' & is.finite(pts$y_upper),
+    ,
+    drop = FALSE
+  ]
+  if (nrow(interval_pts)) {
+    p <- p +
+      ggplot2::geom_segment(
+        data = interval_pts,
+        ggplot2::aes(
+          x = .data$x,
+          xend = .data$x,
+          y = .data$y,
+          yend = .data$y_upper
+        ),
+        inherit.aes = FALSE,
+        color = '#68606a',
+        alpha = 0.6,
+        linewidth = 0.7
+      )
+  }
   p +
     ggplot2::geom_point(
       data = pts,
-      ggplot2::aes(x = .data$x, y = .data$y),
+      ggplot2::aes(x = .data$x, y = .data$y, shape = .data$censoring),
       inherit.aes = FALSE,
-      color = '#68606a',
-      alpha = 0.45,
-      size = 1.2
+      color = '#554c57',
+      fill = '#f2eef5',
+      alpha = 0.75,
+      size = 2
+    ) +
+    ggplot2::scale_shape_manual(
+      name = 'Fitting data',
+      values = c(exact = 16, right = 24, left = 25, interval = 22),
+      drop = TRUE
     )
 }
 
@@ -1550,6 +1706,7 @@ plot_model_world_binary <- function(x, index, draw, threshold, comparison) {
 #' Events show the uncertainty of their probability, with simulated outcomes at 0
 #' and 1.
 #' A categorical predictor gets separate intervals, with no line between levels.
+#' Censored fitting observations have their own symbols.
 #' @param x A snapshot from [inspect_model()] or [suppose_model_example()].
 #' @param scenario Scenario row to mark. Defaults to the setting nearest the
 #'   midpoint of the fitting range.
