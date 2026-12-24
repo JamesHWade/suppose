@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* Chat can run R, Python and SQL in an operating-system sandbox. Install [mcp.console](https://posit-dev.github.io/mcp-console/r/) and turn on the new `console` bundle, under Tools or in `suppose_agent()`. Code cannot change your files or use the network, the usual places for keys are blocked, and objects last until the conversation closes. The workbench stays usable while a long cell runs, and Stop interrupts it. The `r` bundle, which has no sandbox, still works without anything extra to install.
+
 * The workbench has a panel for comparisons of submodels, opened with `/submodels`. It shows how the reference model was checked, what each smaller model loses and saves, and which predictors could stand in for each other. One button opens Model worlds with a smaller model beside the reference model. You record what you decide, with a reason. Nothing is chosen for you, not even the size that projpred suggests.
 
 * `suppose_projection_example()` opens a comparison of submodels made with brms and projpred from synthetic pilot runs, together with the model and one of its submodels. You can plot it, compare the two models and record a decision without installing brms, projpred or Stan.
