@@ -2,15 +2,14 @@
 % Please edit documentation in R/analysis.R
 \name{record_analysis}
 \alias{record_analysis}
-\title{Retain an R execution with its scientific context}
+\title{Retain a code execution with its scientific context}
 \usage{
 record_analysis(x, execution, source_prompt, model, request_id)
 }
 \arguments{
 \item{x}{An elicitation record.}
 
-\item{execution}{Deputy's version 1 \code{extra$deputy_r} execution record.
-Fields that version does not define are not stored.}
+\item{execution}{One execution. See "Execution records".}
 
 \item{source_prompt}{User message that initiated the response.}
 
@@ -22,7 +21,44 @@ Fields that version does not define are not stored.}
 A record with an appended sealed analysis, leaving revisions unchanged.
 }
 \description{
-Stores code, ordered console output and static PNG plots as plain data.
-The context identifies available record inputs; it does not certify that
-generated code used them correctly. Live R objects are never serialized.
+Stores the code of one R, Python or SQL execution with its ordered output
+and static PNG plots, as plain data. The context identifies the record
+inputs that were available; it does not certify that generated code used them
+correctly. Live objects are never stored, and an analysis never changes a
+claim, a commitment or an accepted revision.
 }
+\details{
+The workbench calls this for every execution in a conversation. Call it
+yourself to keep one that was run elsewhere.
+}
+\section{Execution records}{
+
+\code{execution} is a list with these fields.
+\itemize{
+\item \code{schema_version}: \code{2L}.
+\item \code{runtime}: \code{"mcp-console"} or \code{"deputy"}, and \code{runtime_version}, its
+version.
+\item \code{language}: \code{"r"}, \code{"python"} or \code{"sql"}.
+\item \code{sandboxed}: whether an operating-system sandbox limited the code.
+\item \code{code}: the code, as it was run.
+\item \code{session_id} and \code{execution_id}: together they identify the execution.
+\item \code{generation}: counts how often the session has started without earlier
+objects, from 1. \code{fresh} is \code{TRUE} for the first execution of a generation,
+and \code{reset_reason} says why the earlier objects were lost, or is \code{NULL}.
+\item \code{outcome}: how it ended, in the runtime's own terms. Console does not report
+whether code failed, so its executions are \code{"finished"} and an error is in
+the output. They can also be \code{"interrupted"}, \code{"failed"} when Console could
+not run the code, or \code{"running"}.
+\item \code{segments}: the output in order. A plot is \code{list(type = "plot", data = )}
+with the raw bytes of a PNG file. Anything else has a \code{type}, such as
+\code{"output"}, and a \code{text}. Terminal colors are removed from text.
+}
+
+Deputy's own version 1 record, \code{extra$deputy_r}, is also accepted. It is
+stored in the form above, without fields that version 1 does not define.
+
+An execution is stored once. The exception is one that was still
+\code{"running"}: when it is recorded again, its output and outcome are brought up
+to date, and its context stays as it was when the code was sent.
+}
+

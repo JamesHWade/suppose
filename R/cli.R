@@ -31,7 +31,7 @@ record_summary <- function(x) {
     review = plain(e$acceptance),
     observations = plain(x$observations),
     updates = plain(x$updates),
-    analyses = plain(x$analyses),
+    analyses = plain(lapply(x$analyses, analysis_view)),
     commitments = plain(x$commitments),
     assessments = plain(x$assessments),
     sensitivities = plain(x$sensitivities),

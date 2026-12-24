@@ -210,7 +210,7 @@ measurement_import_server <- function(
             "stale"
           )
         }
-        # Rebuild against the live record so concurrent saved R analyses survive.
+        # Rebuild against the live record so concurrent saved analyses survive.
         current(measurement_form_preview(current(), values(), source())$record)
         staged(NULL)
         source(NULL)

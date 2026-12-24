@@ -132,7 +132,7 @@ suppose_app <- function(
     regression_test_ui("regression_test"),
     regression_sensitivity_ui("regression_sensitivity"),
     shiny::tags$details(
-      shiny::tags$summary("Saved R analyses"),
+      shiny::tags$summary("Saved analyses"),
       shiny::uiOutput("analyses")
     ),
     shiny::tags$details(

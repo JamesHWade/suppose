@@ -191,8 +191,13 @@ minute, because Console prepares Python and DuckDB. `?suppose_agent` has the
 details.
 
 **Run R code** runs R with your account's access and no sandbox. It needs nothing
-else to install. **Saved R analyses** retains its code, ordered output, and static
-plots.
+else to install.
+
+**Saved analyses** in the Record drawer keeps the code of both tools, with output
+and static plots in order. Each entry shows the language and whether a sandbox
+limited the code. Console does not say whether code failed, so its entries are
+"finished" and an error is in the output. An analysis is exploratory: it never
+changes a claim, a frozen test or an accepted revision.
 
 Switching or reopening a conversation starts afresh. Saved results remain, but
 variables must be recreated from code. Arbitrary interactive widgets and rich HTML

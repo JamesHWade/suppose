@@ -286,6 +286,19 @@ button[aria-label="Edit message"],
 .tool-capabilities {
   margin-bottom: 1rem;
 }
+.run-badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.5rem;
+  border: 1px solid #b7a0ea;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.run-badge-open {
+  border-color: #b74d08;
+  background: #fff5db;
+}
 .tool-argument {
   margin-bottom: 1rem;
 }

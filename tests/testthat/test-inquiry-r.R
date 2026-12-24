@@ -163,7 +163,13 @@ test_that("an analysis keeps Deputy's version 1 fields and drops later additions
   analyze <- function(e) record_analysis(x, e, "Add", "fixture", "request1")
   added <- analyze(c(list(duration = 0.25), execution))
   expect_identical(added$analyses, analyze(execution)$analyses)
-  expect_named(added$analyses[[1]]$execution, names(execution))
+  stored <- added$analyses[[1]]$execution
+  kept <- setdiff(names(execution), "schema_version")
+  expect_identical(stored[kept], execution[kept])
+  expect_setequal(
+    setdiff(names(stored), names(execution)),
+    c("runtime", "runtime_version", "language", "sandboxed")
+  )
   for (field in names(execution)) {
     expect_error(
       analyze(execution[setdiff(names(execution), field)]),
@@ -171,6 +177,6 @@ test_that("an analysis keeps Deputy's version 1 fields and drops later additions
     )
   }
   expect_snapshot(error = TRUE, analyze(execution[-2]))
-  execution$schema_version <- 2L
+  execution$schema_version <- 3L
   expect_error(analyze(execution), class = "suppose_analysis")
 })
