@@ -161,8 +161,11 @@ console_connect <- function(
       check_console_sandbox(config, results)
       client$tools(config, project = working_dir)
     },
-    suppose_error = function(e) stop(e),
+    # One handler: a second would also catch what the first one signals.
     error = function(e) {
+      if (inherits(e, "suppose_error")) {
+        stop(e)
+      }
       reason <- cli::ansi_strip(conditionMessage(e))
       abort_suppose(
         c(

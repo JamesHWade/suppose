@@ -77,6 +77,17 @@ test_that("Suppose does not start Console with wider access than it asked for", 
   )
 })
 
+test_that("refused settings are not mistaken for a missing program", {
+  client <- fake_console()$client
+  client$load_config <- function(...) list(sandbox = FALSE)
+  error <- expect_error(
+    console_session(tempdir(), client),
+    "did not accept the sandbox settings",
+    class = "suppose_console"
+  )
+  expect_no_match(rlang::cnd_message(error), "mcp-console", fixed = TRUE)
+})
+
 test_that("a missing package or program says what to install", {
   skip_if_no_deputy()
   skip_if_not_installed("ellmer")
