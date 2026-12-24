@@ -269,7 +269,9 @@ forecast_server <- function(
   current,
   guard,
   author = function() "You",
-  open_results = function() NULL
+  open_results = function() NULL,
+  draft = function(step) function() NULL,
+  retained = function(step) NULL
 ) {
   shiny::moduleServer(id, function(input, output, session) {
     # What a form holds now. A blank number or text is a field left alone.
@@ -277,6 +279,9 @@ forecast_server <- function(
       stats::setNames(
         lapply(fields, function(name) {
           value <- input[[paste0(step, "_", name)]]
+          if (inherits(value, "Date")) {
+            value <- as.character(value)
+          }
           if (length(value) == 1L && is.na(value)) NULL else value
         }),
         fields
@@ -303,19 +308,34 @@ forecast_server <- function(
       name <- function(part) paste0(step, "_", part)
       staged <- shiny::reactiveVal(NULL)
       status <- shiny::reactiveVal("")
+      # The chat draft that the form started from, and one that would replace
+      # what the person typed while chat was working.
+      source <- shiny::reactiveVal(NULL)
+      incoming <- shiny::reactiveVal(NULL)
+      clear <- function() {
+        staged(NULL)
+        source(NULL)
+        incoming(NULL)
+      }
       safely <- function(code) {
         tryCatch(force(code), error = function(e) {
           status(cli::ansi_strip(conditionMessage(e)))
         })
       }
       build <- function() {
-        forecast_form_build(current(), step, values(), author())
+        forecast_form_build(current(), step, values(), author(), source())
       }
       shiny::observeEvent(
         input[[name("preview")]],
         safely({
           staged(NULL)
           guard()
+          if (
+            !is.null(source()) &&
+              !identical(source()$base_id, proposal_basis_id(current()))
+          ) {
+            source(NULL)
+          }
           built <- build()
           staged(list(
             built = built,
@@ -356,17 +376,78 @@ forecast_server <- function(
           }
           # Built again, so that it carries the time at which it was kept.
           current(build()$record)
-          staged(NULL)
+          clear()
           status(done)
+          retained(step)
         })
       )
+      apply_draft <- function(d) {
+        check_forecast_draft(d, draft_kinds[[step]])
+        if (!identical(d$base_id, proposal_basis_id(current()))) {
+          abort_suppose(
+            "The record changed since chat prepared this form. Ask chat to prepare it again.",
+            "stale"
+          )
+        }
+        clear()
+        built <- forecast_form_build(current(), step, d$values, author(), d)
+        fill_form(step, d$values)
+        source(d)
+        staged(list(
+          built = built,
+          base = d$base_id,
+          values = object_id(d$values)
+        ))
+        status(
+          "Chat filled in this form. Check every value before you keep it."
+        )
+      }
+      if (step %in% forecast_draft_steps) {
+        delivered <- draft(step)
+        shiny::observeEvent(
+          delivered(),
+          safely({
+            d <- delivered()
+            if (
+              !is.null(d$form_base_id) &&
+                !identical(d$form_base_id, object_id(values()))
+            ) {
+              incoming(d)
+              status(
+                "You changed this form while chat was working. Your changes are kept. You can still use what chat prepared."
+              )
+            } else {
+              apply_draft(d)
+            }
+          })
+        )
+        shiny::observeEvent(
+          input[[name("use_chat")]],
+          safely({
+            guard()
+            shiny::req(incoming())
+            apply_draft(incoming())
+          })
+        )
+      }
       output[[name("status")]] <- shiny::renderText(status())
       output[[name("card")]] <- shiny::renderUI({
         p <- staged()
+        offered <- if (!is.null(incoming())) {
+          shiny::tagList(
+            form_draft_notice(incoming()),
+            shiny::actionButton(
+              session$ns(name("use_chat")),
+              "Use the chat draft instead"
+            )
+          )
+        }
         if (is.null(p)) {
-          return(NULL)
+          return(offered)
         }
         shiny::tagList(
+          offered,
+          form_draft_notice(source()),
           shiny::tags$h4(class = "record-step-heading", "Preview"),
           if (!is.null(p$built$plot)) {
             shiny::plotOutput(session$ns(name("plot")), height = "auto")
@@ -389,7 +470,13 @@ forecast_server <- function(
           shiny::req(staged()$built$plot)
         }
       )
-      list(staged = staged, status = status)
+      list(
+        staged = staged,
+        status = status,
+        incoming = incoming,
+        clear = clear,
+        restore = function(d) safely(apply_draft(d))
+      )
     }
 
     steps <- list(
@@ -449,9 +536,13 @@ forecast_server <- function(
     )
 
     # Choices follow the record. A choice that still exists stays selected.
-    choices <- function(name, labels, latest = TRUE) {
+    choices <- function(
+      name,
+      labels,
+      latest = TRUE,
+      chosen = shiny::isolate(input[[name]])
+    ) {
       ids <- names(labels) %||% character()
-      chosen <- shiny::isolate(input[[name]])
       if (is.null(chosen) || !chosen %in% ids) {
         chosen <- if (latest) utils::tail(ids, 1) else utils::head(ids, 1)
       }
@@ -485,52 +576,69 @@ forecast_server <- function(
       )
     })
     shiny::observe({
-      id <- input$scenario_basis_id
-      entry <- Filter(
-        function(e) identical(e$result$id, id),
-        current()$rates
-      )
-      offers <- vapply(
-        if (length(entry)) entry[[1]]$result$offers,
-        `[[`,
-        character(1),
-        "offer"
-      )
-      choices("scenario_offer", stats::setNames(offers, offers), FALSE)
+      offers <- rate_offer_choices(current(), input$scenario_basis_id)
+      choices("scenario_offer", offers, FALSE)
     })
+    # The basis that a chat draft chose, until the browser reports it.
+    drafted_basis <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$freeze_basis_id, {
-      by_id <- function(x) {
-        Filter(function(e) identical(e$id, input$freeze_basis_id), x)
+      basis <- input$freeze_basis_id
+      drafted <- drafted_basis()
+      if (!is.null(drafted)) {
+        # The draft brought its own scenario and offer.
+        if (identical(basis, drafted)) {
+          drafted_basis(NULL)
+        }
+        return()
       }
-      world <- by_id(current()$model_worlds)
-      scenarios <- if (length(world)) world[[1]]$scenarios
       choices(
         "freeze_world_scenario",
-        if (length(scenarios)) {
-          stats::setNames(
-            vapply(scenarios, condition_text, character(1)),
-            seq_along(scenarios)
-          )
-        } else {
-          stats::setNames("Not needed", "")
-        },
+        world_scenario_choices(current(), basis),
         FALSE
       )
       # A belief already says what is offered. A model does not, so what the
       # last belief said must not stay behind.
-      results <- lapply(current()$rates, `[[`, "result")
-      wording <- function(x) unlist(lapply(x$offers, `[[`, "offer"))
-      belief <- by_id(results)
-      offers <- if (length(belief)) wording(belief[[1]])
+      offers <- rate_offer_choices(current(), basis)
+      said <- lapply(current()$rates, function(e) {
+        rate_offer_choices(current(), e$result$id)
+      })
       if (length(offers) == 1L) {
-        shiny::updateTextInput(session, "freeze_offer", value = offers)
+        shiny::updateTextInput(session, "freeze_offer", value = offers[[1]])
       } else if (
         !isTRUE(input$freeze_offer %in% offers) &&
-          isTRUE(input$freeze_offer %in% unlist(lapply(results, wording)))
+          isTRUE(input$freeze_offer %in% unlist(said))
       ) {
         shiny::updateTextInput(session, "freeze_offer", value = "")
       }
     })
+    # Puts a chat draft into its form. What can be chosen depends on the basis,
+    # so those choices go along with the value.
+    fill_form <- function(step, values) {
+      name <- function(field) paste0(step, "_", field)
+      basis <- values$basis_id
+      if (step == "freeze" && !identical(input$freeze_basis_id, basis)) {
+        drafted_basis(basis)
+      }
+      for (field in names(values)) {
+        value <- values[[field]]
+        if (step == "scenario" && field == "offer") {
+          offers <- rate_offer_choices(current(), basis)
+          choices(name(field), offers, FALSE, value)
+        } else if (field == "world_scenario") {
+          scenarios <- world_scenario_choices(current(), basis)
+          choices(name(field), scenarios, FALSE, value)
+        } else if (field %in% c("basis_id", "planned_ids_are", "replaces")) {
+          shiny::updateSelectInput(session, name(field), selected = value)
+        } else if (field == "deadline") {
+          shiny::updateDateInput(session, name(field), value = value)
+        } else if (field == "cohort_size" || grepl("_percent$", field)) {
+          number <- value %||% NA
+          shiny::updateNumericInput(session, name(field), value = number)
+        } else {
+          shiny::updateTextInput(session, name(field), value = value %||% "")
+        }
+      }
+    }
     chosen_forecast <- shiny::reactive({
       if (rlang::is_string(input$assess_commitment_id)) {
         found <- Filter(
@@ -609,7 +717,7 @@ forecast_server <- function(
       lineage(),
       {
         for (step in steps) {
-          step$staged(NULL)
+          step$clear()
           step$status("")
         }
       },
@@ -646,7 +754,8 @@ forecast_server <- function(
             lapply(rate_update_lines(e$result), shiny::tags$p)
           },
           inquiry_field("Reason", e$reason),
-          inquiry_field("Kept by", e$author)
+          inquiry_field("Kept by", e$author),
+          form_draft_notice(e$form_draft)
         )
       })
       forecasts <- lapply(x$forecasts, function(f) {
@@ -678,6 +787,7 @@ forecast_server <- function(
             shiny::tags$p
           ),
           inquiry_field("Reason", f$reason),
+          form_draft_notice(f$form_draft),
           inquiry_field(
             "Frozen",
             paste(f$created_at, "by", f$author)
@@ -701,9 +811,31 @@ forecast_server <- function(
         )
       }
     })
-    steps
+    list(
+      steps = steps,
+      # What each form that chat can fill in holds now.
+      form_state = function() {
+        states <- lapply(forecast_draft_steps, function(step) {
+          values <- form(step)()
+          list(values = values, version = object_id(values))
+        })
+        stats::setNames(states, forecast_draft_form(forecast_draft_steps))
+      },
+      # Drafts saved with a conversation.
+      restore = function(saved) {
+        for (step in forecast_draft_steps) {
+          d <- saved[[forecast_draft_form(step)]]
+          if (!is.null(d)) {
+            steps[[step]]$restore(d)
+          }
+        }
+      }
+    )
   })
 }
+
+# What a step keeps, named as check_forecast_draft() names it.
+draft_kinds <- c(belief = "belief", scenario = "scenario", freeze = "forecast")
 
 rate_entry_title <- function(e) {
   kind <- switch(

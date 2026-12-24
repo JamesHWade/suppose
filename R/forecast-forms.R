@@ -21,7 +21,7 @@ forecast_form_defaults <- function(record, step) {
       offer = "",
       lower_percent = NULL,
       upper_percent = NULL,
-      probability_percent = 90,
+      probability_percent = NULL,
       answer = "",
       second_offer = "",
       second_lower_percent = NULL,
@@ -71,8 +71,9 @@ forecast_form_defaults <- function(record, step) {
 }
 
 # What a form would add to the record. Returns the new record, the plot that
-# explains it, and lines to read beside the plot.
-forecast_form_build <- function(record, step, values, author) {
+# explains it, and lines to read beside the plot. `draft` is the chat draft that
+# the form started from, if any.
+forecast_form_build <- function(record, step, values, author, draft = NULL) {
   if (is.null(record)) {
     abort_suppose(
       "First keep an interpretation that says what you would observe.",
@@ -81,16 +82,16 @@ forecast_form_build <- function(record, step, values, author) {
   }
   switch(
     step,
-    belief = build_rate_belief(record, values, author),
-    scenario = build_rate_scenario(record, values, author),
+    belief = build_rate_belief(record, values, author, draft),
+    scenario = build_rate_scenario(record, values, author, draft),
     results = build_cohort_results(record, values, author),
     learn = build_rate_update(record, values, author),
-    freeze = build_forecast(record, values, author),
+    freeze = build_forecast(record, values, author, draft),
     assess = build_forecast_assessment(record, values, author)
   )
 }
 
-build_rate_belief <- function(record, v, author) {
+build_rate_belief <- function(record, v, author, draft = NULL) {
   form_need(v$offer, "Say what people are offered.")
   form_need(v$answer, "Write your answer in your own words.")
   form_need(v$reason, "Say why you expect this.")
@@ -135,7 +136,7 @@ build_rate_belief <- function(record, v, author) {
   judgments <- Filter(Negate(is.null), judgments)
   if (any(lengths(lapply(judgments, `[[`, "issues")) > 0)) {
     for (j in judgments) {
-      record <- record_rate(record, j, author, v$reason, reviewed = TRUE)
+      record <- record_rate(record, j, author, v$reason, TRUE, draft)
     }
     return(list(
       record = record,
@@ -168,7 +169,7 @@ build_rate_belief <- function(record, v, author) {
   }
   prior <- rate_prior(claim, judgments)
   list(
-    record = record_rate(record, prior, author, v$reason, reviewed = TRUE),
+    record = record_rate(record, prior, author, v$reason, TRUE, draft),
     plot = plot_rate(predict_rate(prior, v$cohort_size)),
     lines = c(
       vapply(
@@ -190,7 +191,7 @@ build_rate_belief <- function(record, v, author) {
   )
 }
 
-build_rate_scenario <- function(record, v, author) {
+build_rate_scenario <- function(record, v, author, draft = NULL) {
   basis <- find_rate_basis(record, v$basis_id)
   form_need(v$label, "Name the scenario.")
   form_need(v$cohort_size, "Say how many are offered it.")
@@ -207,7 +208,7 @@ build_rate_scenario <- function(record, v, author) {
     assumed_rate = if (!is.null(v$assumed_percent)) v$assumed_percent / 100
   )
   list(
-    record = record_rate(record, scenario, author, v$reason, reviewed = TRUE),
+    record = record_rate(record, scenario, author, v$reason, TRUE, draft),
     plot = plot_rate(scenario),
     lines = unlist(scenario$statement)
   )
@@ -295,7 +296,7 @@ cohort_result_lines <- function(x) {
 
 # The person confirms independence and unseen outcomes beside the button that
 # freezes the forecast. A preview does not ask yet.
-build_forecast <- function(record, v, author) {
+build_forecast <- function(record, v, author, draft = NULL) {
   form_need(v$basis_id, "Keep a belief first, then forecast from it.")
   form_need(v$eligible_population, "Say who is eligible.")
   form_need(v$source, "Say where the results will come from.")
@@ -333,14 +334,24 @@ build_forecast <- function(record, v, author) {
     coverage = v$coverage_percent / 100,
     independent = TRUE,
     outcomes_unseen = TRUE,
-    replaces = if (nzchar(v$replaces %||% "")) v$replaces
+    replaces = if (nzchar(v$replaces %||% "")) v$replaces,
+    form_draft = draft
   )
   forecast <- utils::tail(out$forecasts, 1)[[1]]
   list(
     record = out,
-    plot = plot_forecast(forecast),
+    plot = preview_forecast_plot(forecast),
     lines = forecast_lines(forecast)
   )
+}
+
+# Until it is kept, the description must not say that it was frozen.
+preview_forecast_plot <- function(x) {
+  plot <- plot_forecast(x)
+  alt <- ggplot2::get_alt_text(plot)
+  alt <- sub("Frozen forecast:", "Not frozen yet:", alt, fixed = TRUE)
+  alt <- sub(paste0(" Frozen ", x$created_at, "."), "", alt, fixed = TRUE)
+  plot + ggplot2::labs(alt = alt)
 }
 
 forecast_lines <- function(x) {
@@ -555,4 +566,44 @@ form_conditions <- function(text, call = rlang::caller_env()) {
     trimws(vapply(parts, `[[`, character(1), 2L)),
     trimws(vapply(parts, `[[`, character(1), 1L))
   )
+}
+
+# The offers of a belief or update, named by themselves.
+rate_offer_choices <- function(record, basis_id) {
+  entry <- Filter(function(e) identical(e$result$id, basis_id), record$rates)
+  offers <- if (length(entry)) entry[[1]]$result$offers
+  offers <- vapply(offers, `[[`, character(1), "offer")
+  stats::setNames(offers, offers)
+}
+
+# The scenarios of a model, as labels named by their numbers.
+world_scenario_choices <- function(record, basis_id) {
+  world <- Filter(function(w) identical(w$id, basis_id), record$model_worlds)
+  scenarios <- if (length(world)) world[[1]]$scenarios
+  if (!length(scenarios)) {
+    return(stats::setNames("Not needed", ""))
+  }
+  stats::setNames(
+    vapply(scenarios, condition_text, character(1)),
+    seq_along(scenarios)
+  )
+}
+
+# What the drawer itself fills in once a basis is chosen, so that a draft holds
+# the same values as the form that shows it.
+settle_forecast_form <- function(record, step, values) {
+  offers <- rate_offer_choices(record, values$basis_id)
+  if (step == "scenario" && !nzchar(values$offer %||% "") && length(offers)) {
+    values$offer <- offers[[1]]
+  }
+  if (step == "freeze") {
+    if (length(offers) == 1L && !nzchar(values$offer %||% "")) {
+      values$offer <- offers[[1]]
+    }
+    scenarios <- names(world_scenario_choices(record, values$basis_id))
+    if (identical(scenarios, "")) {
+      values$world_scenario <- ""
+    }
+  }
+  values
 }

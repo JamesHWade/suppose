@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* Chat can fill in the forms for a belief about a rate, a scenario, and a forecast to freeze. It uses only numbers you stated, in your own words, and asks how sure you are instead of assuming it. It cannot keep, freeze or assess anything, or confirm for you that nobody has seen the outcomes. What you keep also holds the original suggestion, through the new `form_draft` argument of `record_rate()` and `commit_forecast()`.
+
 * When chat prepares one form, the workbench no longer offers earlier suggestions for other forms again, or reports edits you did not make while chat was working.
 
 * The workbench has a drawer for rates, opened with `/forecast`. It turns a stated range into a belief, explores scenarios, attaches cohort results from a CSV file, and learns from them. It also freezes a forecast, once you confirm that people decide independently and that nobody has seen the outcomes, and assesses it after the deadline. A CSV to fill in already holds the wording of the forecast. Each step shows a preview, and nothing enters the record until you keep it.

@@ -9,7 +9,10 @@ $(document).on("shiny:connected", function () {
         "import-panel",
         "prospective-panel",
         "forecast-panel",
+        "forecast-belief_step",
+        "forecast-scenario_step",
         "forecast-results_step",
+        "forecast-freeze_step",
         "measurements-panel",
         "sensitivity-panel",
         "extension-panel",
@@ -22,7 +25,9 @@ $(document).on("shiny:connected", function () {
       return;
     const panel = document.getElementById(id);
     if (panel) {
-      panel.open = true;
+      for (let part = panel; part; part = part.parentElement) {
+        if (part.tagName === "DETAILS") part.open = true;
+      }
       setTimeout(function () {
         panel.scrollIntoView({ block: "start" });
       }, 250);

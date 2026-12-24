@@ -22,7 +22,8 @@ commit_forecast(
   coverage = 0.9,
   independent = FALSE,
   outcomes_unseen = FALSE,
-  replaces = NULL
+  replaces = NULL,
+  form_draft = NULL
 )
 }
 \arguments{
@@ -66,6 +67,9 @@ cohorts, that the forecast is about. Supply one or neither.}
 these outcomes.}
 
 \item{replaces}{Optional ID of an earlier forecast that this one corrects.}
+
+\item{form_draft}{Optional chat draft of the form that led to the forecast,
+kept to show what was suggested and what the author changed.}
 }
 \value{
 A schema-17 record with a sealed \code{suppose_forecast} in \code{forecasts}.

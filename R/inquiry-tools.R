@@ -21,6 +21,7 @@ inquiry_tool_choices <- function(tools) {
     draft_research_design = "Prepare Bayesian research design",
     draft_regression_test = "Prepare future regression test",
     draft_regression_sensitivity = "Prepare regression sensitivity",
+    draft_forecast = "Prepare a rate or forecast",
     propose_interpretation = "Draft an interpretation",
     propose_normal_contrast = "Propose a normal mean contrast",
     preview_proposal = "Preview the pending suggestion",
