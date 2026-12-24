@@ -18,7 +18,15 @@ test_that("Suppose decides what the sandbox allows, and ignores a folder's own s
   expect_false("secret" %in% settings$environment)
   expect_identical(settings$environment[["R_ENVIRON_USER"]], nullfile())
   expect_null(console$log$project_file)
+  expect_null(settings$sandbox$filesystem$read_write)
   session$close()
+  # Code can write in one folder, and Console is asked for no other.
+  results <- file.path(normalizePath(folder), "results")
+  console_session(folder, console$client, results = results)$close()
+  expect_identical(
+    console$log$overrides$sandbox$filesystem$read_write,
+    list(results)
+  )
 })
 
 test_that("Suppose does not start Console with wider access than it asked for", {
@@ -38,6 +46,28 @@ test_that("Suppose does not start Console with wider access than it asked for", 
     settings$inherit_environment <- FALSE
     expect_error(check_console_sandbox(settings), class = "suppose_console")
   }
+  writable <- function(...) {
+    list(
+      sandbox = list(
+        profile = "read_only",
+        network = "restricted",
+        filesystem = list(read_write = list(...))
+      ),
+      inherit_environment = FALSE
+    )
+  }
+  results <- file.path(normalizePath(tempdir()), "results")
+  expect_no_error(check_console_sandbox(writable(results), results))
+  for (settings in list(
+    writable(),
+    writable(dirname(results)),
+    writable(results, tempdir())
+  )) {
+    expect_error(
+      check_console_sandbox(settings, results),
+      class = "suppose_console"
+    )
+  }
   expect_error(
     check_console_sandbox(list(
       sandbox = list(profile = "read_only", network = "restricted"),
@@ -45,6 +75,17 @@ test_that("Suppose does not start Console with wider access than it asked for", 
     )),
     class = "suppose_console"
   )
+})
+
+test_that("refused settings are not mistaken for a missing program", {
+  client <- fake_console()$client
+  client$load_config <- function(...) list(sandbox = FALSE)
+  error <- expect_error(
+    console_session(tempdir(), client),
+    "did not accept the sandbox settings",
+    class = "suppose_console"
+  )
+  expect_no_match(rlang::cnd_message(error), "mcp-console", fixed = TRUE)
 })
 
 test_that("a missing package or program says what to install", {
@@ -263,7 +304,11 @@ test_that("the real Console runs R, Python and SQL inside the sandbox", {
   folder <- withr::local_tempdir()
   writeLines("a,b\n1,2", file.path(folder, "table.csv"))
   withr::local_envvar(OPENROUTER_API_KEY = "secret")
-  session <- console_session(normalizePath(folder))
+  dir.create(file.path(folder, "results"))
+  session <- console_session(
+    normalizePath(folder),
+    results = file.path(normalizePath(folder), "results")
+  )
   withr::defer(session$close())
   run <- function(...) {
     result <- session$tool(..., timeout_ms = 300000L)
@@ -278,6 +323,8 @@ test_that("the real Console runs R, Python and SQL inside the sandbox", {
   expect_match(run(r = "Sys.getenv('OPENROUTER_API_KEY')")@value@text, '""')
   run(r = "try(writeLines('x', 'written.txt'), silent = TRUE)")
   expect_false(file.exists(file.path(folder, "written.txt")))
+  run(r = "try(writeLines('x', 'results/written.txt'), silent = TRUE)")
+  expect_identical(readLines(file.path(folder, "results", "written.txt")), "x")
   run(
     r = "try(download.file('https://example.com', tempfile()), silent = TRUE)"
   )

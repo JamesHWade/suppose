@@ -17,7 +17,8 @@ deputy_version <- "0.0.0.9002"
 #' [mcp.console](https://posit-dev.github.io/mcp-console/r/), which starts the
 #' `mcp-console` program from the `PATH`, or gets it with uv.
 #'
-#' * Code can write only to a temporary folder, which is removed when the
+#' * Code can write only to a temporary folder and to one that Suppose makes for
+#'   it under `.suppose/console` in the working folder. Both are removed when the
 #'   conversation closes. It has no network access.
 #' * Code can read the files that your account can read, and what it prints goes
 #'   to your model provider. Suppose blocks the usual places for keys, such as
@@ -158,7 +159,8 @@ inquiry_agent_class <- function(
       inquiry_runtime = NULL,
       inquiry_console = NULL,
       inquiry_record = NULL,
-      inquiry_copy = NULL
+      inquiry_copy = NULL,
+      inquiry_results = NULL
     ),
     public = list(
       inquiry_config = function() config,
@@ -181,17 +183,38 @@ inquiry_agent_class <- function(
         }
         if ("console" %in% config$bundles) {
           if (is.null(private$inquiry_console)) {
-            private$inquiry_copy <- console_record_copy(config$working_dir)
-            private$inquiry_console <- console_session(
+            parent <- console_parent(config$working_dir)
+            private$inquiry_copy <- console_record_copy(
               config$working_dir,
-              prepare = function() {
-                if (is.function(private$inquiry_record)) {
-                  private$inquiry_copy$update(private$inquiry_record())
-                }
+              parent
+            )
+            private$inquiry_results <- console_results(
+              config$working_dir,
+              parent
+            )
+            private$inquiry_console <- tryCatch(
+              console_session(
+                config$working_dir,
+                prepare = function() {
+                  if (is.function(private$inquiry_record)) {
+                    private$inquiry_copy$update(private$inquiry_record())
+                  }
+                },
+                results = private$inquiry_results$path
+              ),
+              error = function(e) {
+                private$inquiry_results$remove()
+                stop(e)
               }
             )
           }
           tool <- private$inquiry_console$tool
+          if (!is.null(private$inquiry_results$folder)) {
+            tool@description <- paste0(
+              tool@description,
+              console_results_text(private$inquiry_results$folder)
+            )
+          }
           if (
             is.function(private$inquiry_record) &&
               !is.null(private$inquiry_record())
@@ -233,6 +256,7 @@ inquiry_agent_class <- function(
           # Kept, so that nothing starts it again after this agent has closed.
           private$inquiry_console$close()
           private$inquiry_copy$remove()
+          private$inquiry_results$remove()
         }
         invisible(NULL)
       },

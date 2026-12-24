@@ -1,6 +1,6 @@
 # Console code reads the data attached to a record from copies in the working
 # folder. The copies go one way: nothing reads them back, so a changed copy
-# cannot change the record.
+# cannot change the record. Beside them is one folder where code can write.
 
 # The part of a record that is copied. Earlier analyses hold plots, are long,
 # and change with every cell.
@@ -99,17 +99,122 @@ console_ignore <- c(
   "*"
 )
 
-# One conversation's copies, in a folder of their own: two conversations can
-# share a working folder. `update()` runs before each cell, so a cell sees the
-# record as it is, and no file changes while a cell runs.
-console_record_copy <- function(working_dir) {
-  parent <- file.path(".suppose", "console")
-  folder <- file.path(parent, basename(tempfile("inquiry-")))
+# Folders that this R session made for a working folder. The first conversation
+# makes them and the last one to close removes them, which can be another.
+console_made <- new.env(parent = emptyenv())
+
+# The folder that holds them all, in the working folder. Conversations can share
+# a working folder, so each has folders of its own inside this one.
+console_parent <- function(working_dir) {
+  folder <- file.path(".suppose", "console")
+  root <- file.path(working_dir, folder)
+  ignore <- file.path(root, ".gitignore")
+  opened <- FALSE
+  list(
+    folder = folder,
+    open = function() {
+      opened <<- TRUE
+      if (!dir.exists(root)) {
+        folders <- file.path(working_dir, c(".suppose", folder))
+        console_made[[root]] <- union(
+          console_made[[root]],
+          folders[!file.exists(folders)]
+        )
+        dir.create(root, recursive = TRUE, mode = "0700")
+      }
+      # A project under version control should not pick up copies of its data.
+      if (!file.exists(ignore)) {
+        writeLines(console_ignore, ignore)
+      }
+    },
+    # Whoever closes last tidies up. Someone else's rules stay, even when
+    # nothing else does, and so does everything that was here before.
+    close = function() {
+      if (!opened) {
+        return(invisible(NULL))
+      }
+      left <- list.files(root, all.files = TRUE, no.. = TRUE)
+      if (
+        identical(left, ".gitignore") &&
+          identical(readLines(ignore, warn = FALSE), console_ignore)
+      ) {
+        unlink(ignore, expand = FALSE)
+      }
+      made <- as.character(rev(console_made[[root]]))
+      suppressWarnings(file.remove(made[dir.exists(made)]))
+      # What comes to stand there later is someone else's.
+      console_made[[root]] <- rev(made[dir.exists(made)])
+      invisible(NULL)
+    }
+  )
+}
+
+# The one folder where sandboxed code can write files for the person. It is made
+# before Console starts, because its sandbox cannot allow a missing folder on
+# every system. Without it, such as in a working folder that nobody can write
+# to, Console runs as before and `path` is NULL.
+console_results <- function(
+  working_dir,
+  parent = console_parent(working_dir)
+) {
+  folder <- file.path(parent$folder, basename(tempfile("results-")))
+  root <- file.path(working_dir, folder)
+  state <- new.env(parent = emptyenv())
+  state$made <- tryCatch(
+    {
+      parent$open()
+      dir.create(root, mode = "0700")
+    },
+    warning = function(w) FALSE,
+    error = function(e) FALSE
+  )
+  remove <- function() {
+    if (state$made) {
+      # Code made these files, so nothing here may follow a link out of the
+      # folder. unlink() removes a link and leaves what it points to, but with
+      # `force` it would first change the permissions there.
+      unlink(root, recursive = TRUE, expand = FALSE)
+      if (dir.exists(root)) {
+        unlock_folders(root)
+        unlink(root, recursive = TRUE, expand = FALSE)
+      }
+      state$made <- dir.exists(root)
+    }
+    parent$close()
+  }
+  if (!state$made) {
+    remove()
+  }
+  reg.finalizer(state, function(e) remove(), onexit = TRUE)
+  list(
+    folder = if (state$made) folder,
+    path = if (state$made) root,
+    remove = remove
+  )
+}
+
+# Code can also leave a folder that nobody may change. Only real folders get
+# their permissions back, never what a link points to.
+unlock_folders <- function(path) {
+  Sys.chmod(path, "0700")
+  entries <- fs::dir_info(path, all = TRUE, fail = FALSE)
+  for (folder in entries$path[entries$type == "directory"]) {
+    unlock_folders(folder)
+  }
+}
+
+# One conversation's copies, in a folder of their own. `update()` runs before
+# each cell, so a cell sees the record as it is, and no file changes while a cell
+# runs.
+console_record_copy <- function(
+  working_dir,
+  parent = console_parent(working_dir)
+) {
+  folder <- file.path(parent$folder, basename(tempfile("inquiry-")))
   root <- file.path(working_dir, folder)
   state <- new.env(parent = emptyenv())
   state$record <- NULL
   state$files <- NULL
-  state$added <- character()
   state$started <- FALSE
 
   stamp <- function(paths) unname(as.list(file.info(paths)[c("size", "mtime")]))
@@ -117,14 +222,8 @@ console_record_copy <- function(working_dir) {
     if (!dir.exists(root)) {
       # Set first, so that closing also removes what a failed write leaves.
       state$started <- TRUE
-      folders <- file.path(working_dir, c(".suppose", parent))
-      state$added <- folders[!dir.exists(folders)]
-      dir.create(root, recursive = TRUE, mode = "0700")
-      # A project under version control should not pick up copies of its data.
-      ignore <- file.path(working_dir, parent, ".gitignore")
-      if (!file.exists(ignore)) {
-        writeLines(console_ignore, ignore)
-      }
+      parent$open()
+      dir.create(root, mode = "0700")
     }
     paths <- file.path(root, names(files))
     unlink(setdiff(
@@ -148,18 +247,7 @@ console_record_copy <- function(working_dir) {
       Sys.chmod(copies, "0600")
       unlink(root, recursive = TRUE)
       state$files <- state$record <- NULL
-      shared <- file.path(working_dir, parent)
-      ignore <- file.path(shared, ".gitignore")
-      left <- list.files(shared, all.files = TRUE, no.. = TRUE)
-      # Someone else's rules stay, even when nothing else does.
-      if (
-        identical(left, ".gitignore") &&
-          identical(readLines(ignore, warn = FALSE), console_ignore)
-      ) {
-        unlink(ignore)
-      }
-      # Only folders made here, and only once nothing is left in them.
-      suppressWarnings(file.remove(rev(state$added)))
+      parent$close()
     }
     invisible(NULL)
   }
@@ -229,5 +317,14 @@ console_record_text <- function(folder) {
     "with their units and sources, and describes the rest of the record. The ",
     "files are read-only copies, brought up to date before each cell. Results ",
     "enter the record only when the person reviews them."
+  )
+}
+
+console_results_text <- function(folder) {
+  paste0(
+    "\n\nCode can write files only in the folder `",
+    folder,
+    "`, under the working directory, and in the temporary folder. The person ",
+    "can open files there until this conversation closes, which removes them."
   )
 }

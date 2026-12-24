@@ -183,7 +183,9 @@ folder until the conversation closes. Results reach the record only when you rev
 them.
 
 Code can read your files but cannot change them, and it has no network access.
-What it prints goes to your model provider, like the rest of the conversation.
+Ask for a file, such as a cleaned table, and it goes in a folder beside the copies.
+Move what you want to keep, because closing the conversation removes that folder.
+What code prints goes to your model provider, like the rest of the conversation.
 Suppose blocks the usual places for keys, such as `~/.Renviron` and `~/.ssh`, but
 other private files stay readable. Console keeps its own recording of all code and
 output, by default under `~/.agents/console/sessions`. The first cell can take a

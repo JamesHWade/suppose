@@ -106,9 +106,10 @@ test_that("closing removes only what Suppose wrote", {
   one$remove()
   expect_false(dir.exists(file.path(folder, one$folder)))
   expect_true(dir.exists(file.path(folder, two$folder)))
+  # The first conversation made the folders, and the last one removes them.
   two$remove()
+  expect_length(list.files(folder, all.files = TRUE, no.. = TRUE), 0)
   one$remove()
-  # The other conversation was first, so its folders go when it is last too.
   kept <- withr::local_tempdir()
   dir.create(file.path(kept, ".suppose", "conversations"), recursive = TRUE)
   copy <- console_record_copy(kept)
@@ -118,6 +119,128 @@ test_that("closing removes only what Suppose wrote", {
     list.files(file.path(kept, ".suppose"), all.files = TRUE, no.. = TRUE),
     "conversations"
   )
+})
+
+test_that("code can write in one folder, which goes with the conversation", {
+  folder <- withr::local_tempdir()
+  parent <- console_parent(folder)
+  copy <- console_record_copy(folder, parent)
+  results <- console_results(folder, parent)
+  expect_identical(results$path, file.path(folder, results$folder))
+  expect_true(dir.exists(results$path))
+  expect_identical(
+    readLines(file.path(folder, ".suppose/console/.gitignore")),
+    console_ignore
+  )
+  copy$update(suppose_example())
+  writeLines("a", file.path(results$path, "made.csv"))
+  # Whichever closes first, nothing is left when both have closed.
+  results$remove()
+  expect_false(dir.exists(results$path))
+  expect_true(dir.exists(file.path(folder, copy$folder)))
+  copy$remove()
+  results$remove()
+  expect_length(list.files(folder, all.files = TRUE, no.. = TRUE), 0)
+})
+
+test_that("closing follows no link that code left behind", {
+  skip_on_os("windows")
+  folder <- withr::local_tempdir()
+  outside <- withr::local_tempdir()
+  writeLines("mine", file.path(outside, "mine.txt"))
+  Sys.chmod(file.path(outside, "mine.txt"), "0400")
+  results <- console_results(folder)
+  file.symlink(outside, file.path(results$path, "folder"))
+  file.symlink(
+    file.path(outside, "mine.txt"),
+    file.path(results$path, "file.txt")
+  )
+  # Folders that code locked, with a link inside.
+  locked <- file.path(results$path, "locked")
+  dir.create(file.path(locked, "deeper"), recursive = TRUE)
+  file.symlink(outside, file.path(locked, "deeper", "folder"))
+  Sys.chmod(file.path(locked, "deeper"), "0500")
+  Sys.chmod(locked, "0000")
+  Sys.chmod(outside, "0750")
+  results$remove()
+  expect_identical(as.character(file.mode(outside)), "750")
+  expect_length(list.files(folder, all.files = TRUE, no.. = TRUE), 0)
+  expect_identical(readLines(file.path(outside, "mine.txt")), "mine")
+  expect_identical(
+    as.character(file.mode(file.path(outside, "mine.txt"))),
+    "400"
+  )
+})
+
+test_that("Console runs without a results folder where none can be made", {
+  skip_if_no_deputy()
+  skip_if_not_installed("ellmer")
+  folder <- withr::local_tempdir()
+  writeLines("", file.path(folder, ".suppose"))
+  results <- console_results(folder)
+  expect_null(results$path)
+  # Closing leaves a file that was in the way.
+  results$remove()
+  expect_true(file.exists(file.path(folder, ".suppose")))
+  console <- fake_console()
+  local_fake_console(console)
+  agent <- fixture_console_agent(folder = folder)
+  tool <- agent$inquiry_extra_tools()[[1]]
+  expect_no_match(tool@description, "write files", fixed = TRUE)
+  expect_null(console$log$overrides$sandbox$filesystem$read_write)
+  expect_match(tool(r = "1")@value@text, "[done]", fixed = TRUE)
+  agent$inquiry_close()
+  expect_identical(
+    list.files(folder, all.files = TRUE, no.. = TRUE),
+    ".suppose"
+  )
+})
+
+test_that("what a person puts in place of a removed folder stays", {
+  folder <- withr::local_tempdir()
+  place <- file.path(folder, ".suppose")
+  console_results(folder)$remove()
+  expect_false(file.exists(place))
+  writeLines("mine", place)
+  console_results(folder)$remove()
+  expect_identical(readLines(place), "mine")
+  # Their own folder stays as well, even when it is empty.
+  unlink(place)
+  dir.create(place)
+  console_results(folder)$remove()
+  expect_true(dir.exists(place))
+  expect_length(list.files(place, all.files = TRUE, no.. = TRUE), 0)
+})
+
+test_that("the assistant is told where to write, and a failed start leaves nothing", {
+  skip_if_no_deputy()
+  skip_if_not_installed("ellmer")
+  folder <- normalizePath(withr::local_tempdir())
+  console <- fake_console()
+  local_fake_console(console)
+  agent <- fixture_console_agent(folder = folder)
+  tool <- agent$inquiry_extra_tools()[[1]]
+  results <- list.files(file.path(folder, ".suppose/console"))
+  expect_match(results, "^results-")
+  expect_match(
+    tool@description,
+    paste0("only in the folder `.suppose/console/", results, "`"),
+    fixed = TRUE
+  )
+  expect_identical(
+    console$log$overrides$sandbox$filesystem$read_write,
+    list(file.path(folder, ".suppose/console", results))
+  )
+  agent$inquiry_close()
+  expect_length(list.files(folder, all.files = TRUE, no.. = TRUE), 0)
+  local_mocked_bindings(console_connect = function(...) {
+    abort_suppose("The sandboxed Console could not start.", "console")
+  })
+  expect_error(
+    fixture_console_agent(folder = folder),
+    class = "suppose_console"
+  )
+  expect_length(list.files(folder, all.files = TRUE, no.. = TRUE), 0)
 })
 
 test_that("closing keeps an ignore file that someone else wrote", {

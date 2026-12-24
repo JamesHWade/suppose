@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* Code in the sandboxed Console can now make files for you, such as a cleaned table. It writes them to one new folder under `.suppose/console` in the working folder. Your other files stay read-only. Closing the conversation removes the folder.
+
 * Chat shows the output and plots of code that ran in the sandboxed Console, in order, with the code under **Details**. Until now it only said that code had run.
 
 * **Saved analyses** in the workbench now keeps everything that chat runs in the sandboxed Console, in R, Python or SQL, beside what it runs with Deputy. Each entry shows the language, whether a sandbox limited the code, the code, and its output and plots in order. A cell that takes several calls is one entry. `record_analysis()` accepts these executions too, and records with earlier analyses still open.

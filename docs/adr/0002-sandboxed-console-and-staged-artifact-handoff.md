@@ -11,5 +11,6 @@ Suppose integrates `posit-dev/mcp-console` as an optional, OS-sandboxed persiste
 ## Consequences
 
 - `record_analysis()` adopts a runtime-agnostic execution schema covering `mcp-console` and `deputy` across R, Python, and SQL while preserving portable JSON round-trips.
+- Console code can write to its own temporary folder and to one folder that Suppose makes in the session `working_dir`. Suppose treats every file there as untrusted: it follows no link, and removes the folder with the conversation.
 - Current record observations and predictors are mirrored read-only into a regenerated subfolder of the session `working_dir` so agents can inspect attached data immediately without mutating Suppose state.
 - Core Suppose APIs, `R CMD check`, and bundled examples remain 100% runnable without `mcp.console` or the `mcp-console` binary installed.
