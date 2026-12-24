@@ -62,6 +62,13 @@ inquiry_forms_server <- function(
     saved[[name]] <- NULL
     forms(saved)
   }
+  # The draft of one form, passed on once. Read from `forms()` directly, a change
+  # to any other draft would offer this one again.
+  form_draft <- function(name) {
+    latest <- shiny::reactiveVal(NULL)
+    shiny::observe(latest(forms()[[name]]), priority = 10)
+    latest
+  }
   output$form_notice <- shiny::renderUI({
     if (!length(forms())) {
       return(NULL)
@@ -81,7 +88,7 @@ inquiry_forms_server <- function(
         )
       }
     },
-    draft = shiny::reactive(forms()$import),
+    draft = form_draft("import"),
     retained = function() clear_form("import")
   )
   design_controller <- research_design_server(
@@ -95,7 +102,7 @@ inquiry_forms_server <- function(
         )
       }
     },
-    draft = shiny::reactive(forms()$design),
+    draft = form_draft("design"),
     author = function() input$author %||% "You",
     retained = function() clear_form("design")
   )
@@ -110,7 +117,7 @@ inquiry_forms_server <- function(
         )
       }
     },
-    draft = shiny::reactive(forms()$regression),
+    draft = form_draft("regression"),
     author = function() input$author %||% "You",
     retained = function() clear_form("regression")
   )
@@ -125,7 +132,7 @@ inquiry_forms_server <- function(
         )
       }
     },
-    draft = shiny::reactive(forms()$extension),
+    draft = form_draft("extension"),
     author = function() input$author %||% "You",
     retained = function() clear_form("extension")
   )
@@ -140,7 +147,7 @@ inquiry_forms_server <- function(
         )
       }
     },
-    draft = shiny::reactive(forms()$sensitivity),
+    draft = form_draft("sensitivity"),
     retained = function() clear_form("sensitivity"),
     followup = function(message) {
       shinychat::update_chat_user_input(
@@ -181,7 +188,7 @@ inquiry_forms_server <- function(
     current,
     research_guard,
     "regression_test",
-    draft = shiny::reactive(forms()$regression_test),
+    draft = form_draft("regression_test"),
     author = function() input$author %||% "You",
     retained = function() clear_form("regression_test")
   )
@@ -190,7 +197,7 @@ inquiry_forms_server <- function(
     current,
     research_guard,
     "regression_sensitivity",
-    draft = shiny::reactive(forms()$regression_sensitivity),
+    draft = form_draft("regression_sensitivity"),
     author = function() input$author %||% "You",
     retained = function() clear_form("regression_sensitivity")
   )
