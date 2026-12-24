@@ -418,33 +418,16 @@ rate_interval_plot <- function(
   spans <- rows[!is.na(rows$lower), ]
   capped <- rows[!is.na(rows$lower) & is.na(rows$value), ]
   points <- rows[!is.na(rows$value), ]
-  background <- "#fbf8ff"
-  # Text sits on the background color, so that no line runs through it. The
-  # argument that hides its border changed in ggplot2 4.0.0.
-  no_border <- if (utils::packageVersion("ggplot2") >= "4.0.0") {
-    list(border.colour = NA)
-  } else {
-    list(label.size = 0)
-  }
   text <- function(field, nudge, color) {
-    do.call(
-      ggplot2::geom_label,
-      c(
-        list(
-          ggplot2::aes(
-            x = .data$middle,
-            label = .data[[field]],
-            hjust = .data$lean
-          ),
-          data = rows[nzchar(rows[[field]]), ],
-          nudge_y = nudge,
-          size = 3.3,
-          colour = color,
-          fill = background,
-          label.padding = ggplot2::unit(0.1, "lines")
-        ),
-        no_border
-      )
+    plot_label(
+      ggplot2::aes(
+        x = .data$middle,
+        label = .data[[field]],
+        hjust = .data$lean
+      ),
+      data = rows[nzchar(rows[[field]]), ],
+      nudge_y = nudge,
+      colour = color
     )
   }
   intervals <- sprintf("Central %s%% intervals.", format(100 * coverage))
@@ -487,7 +470,7 @@ rate_interval_plot <- function(
       ggplot2::aes(x = .data$value, shape = .data$drawn),
       size = 3.4,
       stroke = 1.1,
-      fill = background
+      fill = plot_background
     ) +
     ggplot2::scale_colour_manual(values = colors) +
     ggplot2::scale_linetype_manual(values = lines) +
@@ -508,19 +491,7 @@ rate_interval_plot <- function(
       caption = rate_plot_wrap(caption),
       alt = rate_plot_alt(rows, title, intervals, threshold, caption)
     ) +
-    ggplot2::theme_minimal(base_size = 11) +
-    ggplot2::theme(
-      legend.position = "none",
-      panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major.y = ggplot2::element_blank(),
-      plot.background = ggplot2::element_rect(fill = background, colour = NA),
-      plot.title = ggplot2::element_text(face = "bold", colour = "#633b83"),
-      plot.title.position = "plot",
-      plot.subtitle = ggplot2::element_text(colour = ink),
-      plot.caption = ggplot2::element_text(hjust = 0, colour = muted),
-      plot.caption.position = "plot",
-      strip.text = ggplot2::element_text(hjust = 0, face = "bold", colour = ink)
-    )
+    plot_theme()
   if (nlevels(rows$offer) > 1L) {
     plot <- plot +
       ggplot2::facet_wrap(

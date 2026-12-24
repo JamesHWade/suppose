@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `plot_projection()` draws a comparison of submodels in three ways: how much each size loses, whether the folds agree on the order of the predictors, and what the predictors cost to measure. Each plot has a text description of everything it shows.
+
 * `project_submodel()` shows what a smaller version of a brms model predicts. You choose its terms from a comparison made by `compare_submodels()`. The result is a snapshot of the same scenarios, so `plot_model_world()` can draw it beside the reference model and `record_model_implication()` can review it. It lists what the submodel leaves out and what that does to its predictions.
 
 * Long captions under model-world plots now wrap instead of running off the page.

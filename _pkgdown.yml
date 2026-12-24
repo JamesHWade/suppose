@@ -71,6 +71,7 @@ reference:
   - record_model_implication
   - record_model_world
   - compare_submodels
+  - plot_projection
   - project_submodel
   - record_projection
 - title: Express and revise

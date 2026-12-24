@@ -880,22 +880,20 @@ print.suppose_projection <- function(x, ...) {
   cli::cli_text(
     "Scores leave out {basis}{if (is.null(v$fold_rows)) '' else sprintf(' (%d folds)', length(v$fold_rows))}, and the search was repeated each time."
   )
-  path <- x$path
+  rows <- projection_rows(x)
   shown <- data.frame(
-    size = path$size,
-    adds = path$term,
-    elpd_diff = sprintf("%.1f", path$elpd_diff),
-    se = sprintf("%.1f", path$elpd_diff_se)
+    size = rows$size,
+    adds = rows$adds,
+    elpd_diff = sprintf("%.1f", rows$difference),
+    se = sprintf("%.1f", rows$se)
   )
   if (!is.null(x$costs)) {
-    shown$cost <- format(path$cumulative_cost, trim = TRUE)
+    shown$cost <- format(rows$cost, trim = TRUE)
   }
-  shares <- stats::setNames(fold_shares(x), x$ranking$terms)[path$term]
-  # Every fold finds every term once all of them are in, which says nothing.
   shown$found_by <- ifelse(
-    is.na(shares) | path$size %in% x$reference_size,
+    is.na(rows$found_by),
     "",
-    paste0(floor(100 * shares + 1e-9), "% of folds")
+    paste0(floor(100 * rows$found_by + 1e-9), "% of folds")
   )
   cli::cli_verbatim(utils::capture.output(print(shown, row.names = FALSE)))
   if (!is.null(x$reference_size)) {
@@ -909,7 +907,7 @@ print.suppose_projection <- function(x, ...) {
     )
   }
   if (!is.null(x$suggested_size)) {
-    chosen <- path$term[path$size > 0 & path$size <= x$suggested_size]
+    chosen <- rows$adds[rows$size > 0 & rows$size <= x$suggested_size]
     cli::cli_text(
       "projpred suggests size {x$suggested_size}{if (length(chosen)) paste0(': ', paste(chosen, collapse = ', ')) else ' (no predictors)'}. That is a rule of thumb, not a decision."
     )
