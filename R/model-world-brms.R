@@ -198,6 +198,11 @@ brms_normalize_censor_status <- function(x) {
   out
 }
 
+# The arguments of a response addition, matched by name and position as brms does.
+brms_addition_args <- function(form, fn) {
+  as.list(match.call(getExportedValue("brms", fn), form[[length(form)]]))[-1]
+}
+
 brms_parse_cens <- function(adforms, data, call = rlang::caller_env()) {
   cens_form <- adforms$cens
   if (is.null(cens_form)) {
@@ -208,18 +213,18 @@ brms_parse_cens <- function(adforms, data, call = rlang::caller_env()) {
       y2 = NULL
     ))
   }
-  args <- as.list(cens_form[[length(cens_form)]])[-1]
-  indicator <- brms_eval_addition(args[[1]], data, call = call)
+  args <- brms_addition_args(cens_form, "resp_cens")
+  indicator <- brms_eval_addition(args$x, data, call = call)
   status <- brms_normalize_censor_status(indicator)
   if (anyNA(status)) {
     abort_suppose(
-      "Unrecognized values in {.code cens({rlang::as_label(args[[1]])})}; expected brms censoring codes (none/0, right/1, left/-1, interval/2).",
+      "Unrecognized values in {.code cens({rlang::as_label(args$x)})}; expected brms censoring codes (none/0, right/1, left/-1, interval/2).",
       "data",
       call = call
     )
   }
-  y2 <- if (length(args) >= 2L) {
-    as.numeric(brms_eval_addition(args[[2]], data, call = call))
+  y2 <- if (!is.null(args$y2)) {
+    as.numeric(brms_eval_addition(args$y2, data, call = call))
   }
   if (any(status == "interval") && is.null(y2)) {
     abort_suppose(
@@ -241,23 +246,7 @@ brms_parse_trunc <- function(adforms, call = rlang::caller_env()) {
   if (is.null(trunc_form)) {
     return(list(present = FALSE, vars = character(), lb = NULL, ub = NULL))
   }
-  expr <- trunc_form[[length(trunc_form)]]
-  args <- if (is.call(expr)) as.list(expr)[-1] else list()
-  arg_names <- names(args) %||% rep("", length(args))
-  lb_expr <- if ("lb" %in% arg_names) {
-    args[["lb"]]
-  } else if (length(args) >= 1L && !nzchar(arg_names[1])) {
-    args[[1]]
-  } else {
-    NULL
-  }
-  ub_expr <- if ("ub" %in% arg_names) {
-    args[["ub"]]
-  } else if (length(args) >= 2L && !nzchar(arg_names[2])) {
-    args[[2]]
-  } else {
-    NULL
-  }
+  args <- brms_addition_args(trunc_form, "resp_trunc")
   eval_bound <- function(e, name) {
     if (is.null(e)) {
       return(NULL)
@@ -279,8 +268,8 @@ brms_parse_trunc <- function(adforms, call = rlang::caller_env()) {
     }
     if (is.infinite(val)) NULL else unname(as.numeric(val))
   }
-  lb <- eval_bound(lb_expr, "lb")
-  ub <- eval_bound(ub_expr, "ub")
+  lb <- eval_bound(args$lb, "lb")
+  ub <- eval_bound(args$ub, "ub")
   if (!is.null(lb) && !is.null(ub) && lb >= ub) {
     abort_suppose(
       "Truncation lower bound ({lb}) must be less than upper bound ({ub}).",

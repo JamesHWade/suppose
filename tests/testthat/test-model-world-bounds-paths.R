@@ -297,6 +297,32 @@ test_that("an interval of counts is shown on the scale of the outcome", {
   expect_equal(vapply(shown[1:2], `[[`, 0, "y_upper"), c(1, 1))
 })
 
+test_that("cens() and trunc() arguments may be named, in any order", {
+  skip_if_not_installed("brms")
+  d <- data.frame(low = c(1, 2, 3), high = c(4, 2, 3), seen = c(2, 0, 1))
+  adforms <- function(formula) {
+    brms::brmsterms(brms::bf(formula))$adforms
+  }
+  for (formula in list(
+    low | cens(seen, high) ~ 1,
+    low | cens(y2 = high, x = seen) ~ 1,
+    low | cens(y2 = high, seen) ~ 1
+  )) {
+    cens <- brms_parse_cens(adforms(formula), d)
+    expect_identical(cens$status, c("interval", "exact", "right"))
+    expect_identical(cens$y2, d$high)
+  }
+  for (formula in list(
+    low | trunc(0, 5) ~ 1,
+    low | trunc(ub = 5, lb = 0) ~ 1,
+    low | trunc(ub = 5, 0) ~ 1
+  )) {
+    trunc <- brms_parse_trunc(adforms(formula))
+    expect_identical(c(trunc$lb, trunc$ub), c(0, 5))
+  }
+  expect_null(brms_parse_trunc(adforms(low | trunc(ub = 5) ~ 1))$lb)
+})
+
 test_that("a column that marks censoring can also be a predictor", {
   skip_if_not_installed("brms")
   d <- data.frame(x = 1:6, time = 1:6, event = c(1, 1, 1, 1, 0, 0))
