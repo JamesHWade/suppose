@@ -77,7 +77,7 @@ test_that("a long cell leaves R free, and its output comes back as one result", 
   expect_length(result@value, 2)
   expect_identical(result@value[[1]]@text, "step 1\nstep 2\nend")
   expect_s3_class(result@value[[2]], "ellmer::ContentImageInline")
-  expect_identical(result@extra$server, "mcp-console")
+  expect_identical(names(result@extra)[1], "io.modelcontextprotocol/serverInfo")
   expect_identical(
     console$log$calls,
     c(

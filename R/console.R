@@ -193,6 +193,7 @@ console_session <- function(
 ) {
   connection <- console_connect(working_dir, client)
   tool <- console_tool(connection, send = function(arguments) send(arguments))
+  journal <- console_journal()
   controller <- NULL
   busy <- FALSE
 
@@ -203,6 +204,16 @@ console_session <- function(
     console_reply(do.call(connection, arguments))
   }
   stopped <- function() isTRUE(controller$cancelled)
+  # The result of a call, with what it ran for the record's journal.
+  answer <- function(arguments, replies, stopped = FALSE) {
+    result <- console_result(replies)
+    result@extra$suppose_executions <- journal$record(
+      arguments,
+      replies,
+      stopped
+    )
+    result
+  }
 
   send <- function(arguments) {
     if (busy) {
@@ -214,15 +225,17 @@ console_session <- function(
     if (any(c("r", "python", "sql") %in% names(arguments))) {
       prepare()
     }
+    asked <- arguments
     wait <- console_wait_ms(arguments$timeout_ms)
     arguments$timeout_ms <- as.integer(min(wait, console_first_wait_ms))
     deadline <- Sys.time() + wait / 1000
     reply <- request(arguments)
     if (!reply$running || Sys.time() >= deadline) {
-      return(console_result(list(reply)))
+      return(answer(asked, list(reply)))
     }
     busy <<- TRUE
     replies <- list(reply)
+    stopping <- FALSE
     promises::promise(function(resolve, reject) {
       settle <- function(expr) {
         tryCatch(
@@ -230,7 +243,7 @@ console_session <- function(
             finished <- force(expr)
             if (finished) {
               busy <<- FALSE
-              resolve(console_result(replies))
+              resolve(answer(asked, replies, stopping))
             }
           },
           error = function(e) {
@@ -241,7 +254,7 @@ console_session <- function(
       }
       check <- function(count) {
         settle({
-          stopping <- stopped()
+          stopping <<- stopped()
           replies[[length(replies) + 1L]] <<- request(
             if (stopping) {
               list(control = "interrupt", timeout_ms = 0L)

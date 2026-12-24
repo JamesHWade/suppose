@@ -434,6 +434,7 @@ host_state <- function(
       ))),
       cohorts = length(x$cohorts),
       rates = length(x$rates),
+      analyses = length(x$analyses),
       forecasts = length(x$forecasts),
       forecasts_assessed = length(unique(vapply(
         x$forecast_assessments,
@@ -571,7 +572,8 @@ host_read_sections <- c(
   "model_references",
   "cohorts",
   "rates",
-  "forecasts"
+  "forecasts",
+  "analyses"
 )
 
 # The smallest page a section is read in: a line of JSON, and more than the six
@@ -681,7 +683,8 @@ host_read_inquiry <- function(
         model_references = plain(x$model_references),
         cohorts = cohort_inventory(x),
         rates = rate_inventory(x),
-        forecasts = forecast_inventory(x)
+        forecasts = forecast_inventory(x),
+        analyses = analysis_inventory(x)
       )
     }
   }

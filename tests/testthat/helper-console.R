@@ -38,7 +38,16 @@ fake_console_tool <- function(answer, log) {
     log$calls <- c(log$calls, list(given))
     answer(given)
   }
-  fields <- c("r", "python", "sql", "timeout_ms", "control", "stdin")
+  fields <- c(
+    "r",
+    "python",
+    "sql",
+    "note",
+    "timeout_ms",
+    "control",
+    "stdin",
+    "requirements"
+  )
   call <- function() NULL
   formals(call) <- stats::setNames(rep(list(omitted), length(fields)), fields)
   values <- stats::setNames(lapply(fields, as.name), fields)
@@ -46,6 +55,8 @@ fake_console_tool <- function(answer, log) {
   types <- lapply(stats::setNames(fields, fields), function(field) {
     if (field == "timeout_ms") {
       ellmer::type_integer(field, required = FALSE)
+    } else if (field == "requirements") {
+      ellmer::type_object(field, .required = FALSE)
     } else {
       ellmer::type_string(field, required = FALSE)
     }
@@ -65,7 +76,12 @@ console_says <- function(...) {
   })
   ellmer::ContentToolResult(
     value = if (length(contents) == 1L) contents[[1]] else contents,
-    extra = list(server = "mcp-console")
+    extra = list(
+      "io.modelcontextprotocol/serverInfo" = list(
+        name = "mcp-console",
+        version = "0.4.0"
+      )
+    )
   )
 }
 

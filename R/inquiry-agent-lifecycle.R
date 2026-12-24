@@ -1,5 +1,5 @@
 # The Deputy agent behind the conversation: creating it, switching or
-# rebuilding it, recording R analyses from its runs, and closing it. `agent`
+# rebuilding it, recording the code it runs, and closing it. `agent`
 # is an environment holding the current `client` and its `chat` binding.
 
 inquiry_new_agent <- function(chat_factory, agent_factory) {
@@ -129,9 +129,12 @@ inquiry_agent_lifecycle <- function(
     base <- assistant$request$base
     prompt <- utils::tail(assistant$messages, 1)[[1]]$text
     remove_analysis_observer <<- owner$on_tool_result(function(result) {
-      execution <- result@extra$deputy_r
+      executions <- c(
+        if (!is.null(result@extra$deputy_r)) list(result@extra$deputy_r),
+        result@extra$suppose_executions
+      )
       if (
-        is.null(execution) ||
+        !length(executions) ||
           !identical(owner, agent$client) ||
           !identical(assistant$request$id, id) ||
           !identical(
@@ -141,13 +144,17 @@ inquiry_agent_lifecycle <- function(
       ) {
         return(invisible(NULL))
       }
-      current(record_analysis(
-        shiny::isolate(current()),
-        execution,
-        source_prompt = prompt,
-        model = owner$get_model(),
-        request_id = id
-      ))
+      record <- shiny::isolate(current())
+      for (execution in executions) {
+        record <- record_analysis(
+          record,
+          execution,
+          source_prompt = prompt,
+          model = owner$get_model(),
+          request_id = id
+        )
+      }
+      current(record)
     })
   }
   session$onSessionEnded(function() {
