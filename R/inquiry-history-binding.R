@@ -167,6 +167,8 @@ inquiry_history_binding <- function(
         status(
           if (question_cards$waiting(assistant$request$id)) {
             "Answer the questions in the chat to continue, or reply in your own words."
+          } else if (length(artifact_drafts(assistant$request$form_drafts))) {
+            "Chat has something from the sandbox for your record. Review it in the open Record panel. Nothing is added until you add it."
           } else if (length(assistant$request$form_drafts)) {
             "Chat prepared form values and a preview. Review the suggested assumptions in the open Record panel."
           } else if (is.null(proposal())) {

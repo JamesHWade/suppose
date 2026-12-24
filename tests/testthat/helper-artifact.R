@@ -23,3 +23,71 @@ fixture_artifact <- function(kind, ...) {
     list(...)
   )
 }
+
+# A folder where code left files, as the agent describes it to chat.
+fixture_workspace <- function(
+  running = FALSE,
+  running_at = function(time) NULL,
+  env = parent.frame()
+) {
+  working_dir <- normalizePath(withr::local_tempdir(.local_envir = env))
+  folder <- ".suppose/console/results-1"
+  dir.create(file.path(working_dir, folder), recursive = TRUE)
+  list(
+    working_dir = working_dir,
+    folder = folder,
+    is_running = function() running,
+    running_at = running_at
+  )
+}
+
+# Writes `x` where code would, and returns its path in the working folder.
+workspace_file <- function(workspace, x, name = "made.json") {
+  artifact_file(file.path(workspace$working_dir, workspace$folder), x, name)
+  file.path(workspace$folder, name)
+}
+
+# One response in which chat may offer files. `existing` is what waits already.
+offer_session <- function(x, workspace, existing = NULL) {
+  published <- new.env(parent = emptyenv())
+  published$drafts <- list()
+  session <- new_proposal_session(
+    function() x,
+    general = TRUE,
+    get_form_state = function() list(artifacts = existing),
+    publish_form = function(d) published$drafts[[d$form]] <- d,
+    get_workspace = function() workspace
+  )
+  id <- session$begin("Keep the curved model.")
+  tool <- artifact_tool(session, id)
+  list(
+    session = session,
+    id = id,
+    published = published,
+    offer = function(
+      path,
+      kind = "model_world",
+      quote = "Keep the curved model."
+    ) {
+      jsonlite::fromJSON(tool(path, kind, quote, "It fits better"))
+    }
+  )
+}
+
+# What chat offers in one response, as the workbench keeps it. `offers` are paths,
+# named by their kind.
+offer_artifacts <- function(x, workspace, offers) {
+  s <- offer_session(x, workspace)
+  for (i in seq_along(offers)) {
+    s$offer(offers[[i]], names(offers)[[i]])
+  }
+  s$session$finish(s$id, "Offered.")
+  s$published$drafts
+}
+
+artifact_tool <- function(session, id) {
+  Find(
+    function(tool) tool@name == "stage_console_artifact",
+    session$tools(id)
+  )
+}

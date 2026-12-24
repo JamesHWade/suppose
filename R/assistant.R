@@ -307,7 +307,8 @@ new_proposal_session <- function(
   general = FALSE,
   result_display = NULL,
   publish_form = function(draft) NULL,
-  get_form_state = function() list()
+  get_form_state = function() list(),
+  get_workspace = function() NULL
 ) {
   compile <- function(record, changes, context) {
     compile_proposal(record, changes, context, general = general)
@@ -511,7 +512,8 @@ new_proposal_session <- function(
           measurement_form_tools(id, guard, state, receipt),
           list(research_design_tool(id, guard, state, receipt)),
           regression_research_tools(id, guard, state, receipt),
-          list(forecast_form_tool(id, guard, state, receipt))
+          list(forecast_form_tool(id, guard, state, receipt)),
+          artifact_form_tools(id, guard, state, receipt, get_workspace)
         ),
         compact_inquiry_tool
       ))

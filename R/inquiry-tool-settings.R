@@ -24,8 +24,8 @@ inquiry_tool_bundles <- function() {
     ),
     console = list(
       label = "Run R, Python and SQL in a sandbox",
-      detail = "Run calculations, queries and simulations, create plots, and revise them in conversation. Code can read local files, but cannot change them or use the network.",
-      tools = "send"
+      detail = "Run calculations, queries and simulations, create plots, and revise them in conversation. Code can read local files, but cannot change them or use the network. Chat can offer you files that the code makes, to add to your record.",
+      tools = c("send", "stage_console_artifact")
     ),
     r = list(
       label = "Run R code",

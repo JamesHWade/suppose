@@ -2,7 +2,9 @@
 # that is not answering a tool gets one call to `tool_name`; a request that
 # carries the tool's result gets a short text reply. Deputy then runs a real
 # turn, so its permission checks apply as they do in the workbench. `more`
-# holds the arguments of further calls to make in the same response.
+# holds the arguments of further calls to make in the same response, and
+# `tool_name` can then name one tool for each. "<results>" in an argument
+# becomes the folder that the description of Console's tool names.
 local_scripted_provider <- function(
   tool_name,
   arguments,
@@ -23,6 +25,18 @@ local_scripted_provider <- function(
         total_tokens = 15L
       )
       reply <- function(body) {
+        about <- unlist(lapply(body$tools, function(t) {
+          t$`function`$description
+        }))
+        found <- regexpr("[^`]*/console/results-[^`]*", about)
+        folder <- regmatches(about, found)[1]
+        arguments <- function(call) {
+          if (is.na(folder)) {
+            json(call)
+          } else {
+            gsub("<results>", folder, json(call))
+          }
+        }
         # ellmer puts a result made of text and images in a further message.
         roles <- vapply(body$messages, function(m) m$role, character(1))
         answering <- "tool" %in% roles
@@ -31,7 +45,10 @@ local_scripted_provider <- function(
             index = i - 1L,
             id = paste0("scripted_call_", i),
             type = "function",
-            `function` = list(name = tool_name, arguments = json(calls[[i]]))
+            `function` = list(
+              name = rep_len(tool_name, length(calls))[[i]],
+              arguments = arguments(calls[[i]])
+            )
           )
         })
         finish <- if (answering) "stop" else "tool_calls"

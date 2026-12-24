@@ -6,6 +6,7 @@ $(document).on("shiny:connected", function () {
   Shiny.addCustomMessageHandler("suppose-open-section", function (id) {
     if (
       ![
+        "artifact-panel",
         "import-panel",
         "prospective-panel",
         "forecast-panel",

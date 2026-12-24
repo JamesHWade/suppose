@@ -277,11 +277,42 @@ inquiry_forms_server <- function(
     author = function() input$author %||% "You",
     open_worlds = open_worlds
   )
+  artifact_controller <- artifact_server(
+    "artifact",
+    current,
+    forms,
+    function() {
+      busy()
+      if (!is.null(proposal())) {
+        abort_suppose(
+          "Apply or decline the pending interpretation before adding this file."
+        )
+      }
+    },
+    author = function() input$author %||% "You",
+    followup = function(message) {
+      shinychat::update_chat_user_input(
+        "inquiry",
+        value = message,
+        focus = TRUE,
+        session = session
+      )
+      shinychat::chat_drawer_hide("inquiry", session = session)
+    },
+    open_attached = function(kind, id) {
+      if (kind == "model_world") {
+        open_worlds(id, NULL)
+      } else {
+        session$sendCustomMessage("suppose-open-section", "projection-panel")
+      }
+    }
+  )
   list(
     # What chat drafts start from, so a draft keeps values the person entered.
     form_state = function() {
       c(
         list(
+          artifacts = artifact_controller$form_state(),
           extension = extension_controller$form_state(),
           sensitivity = sensitivity_controller$form_state(),
           import = import_controller$form_state(),
