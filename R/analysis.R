@@ -369,10 +369,15 @@ execution_code_ui <- function(e) {
 }
 
 execution_output_ui <- function(e, alt = "Saved plot from the displayed") {
-  if (!length(e$segments)) {
+  # Blank lines between two plots, or alone, would show as empty boxes.
+  shown <- Filter(
+    function(s) identical(s$type, "plot") || nzchar(trimws(s$text)),
+    e$segments
+  )
+  if (!length(shown)) {
     return(shiny::tags$p("No output."))
   }
-  lapply(e$segments, function(s) {
+  lapply(shown, function(s) {
     if (identical(s$type, "plot")) {
       shiny::tags$img(
         src = paste0("data:image/png;base64,", s$data),

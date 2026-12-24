@@ -339,6 +339,7 @@ test_that("chat shows the code of each cell with its output and plots in order",
     console_says("a <b>\n", fake_console_image(), "\033[31mc\033[0m\n"),
     console_still_running("partly\n"),
     console_says("\n[1] \"next\"\n[done]"),
+    console_says("\n"),
     console_says("\n[idle]"),
     ellmer::ContentText("only one language at a time")
   )
@@ -354,6 +355,10 @@ test_that("chat shows the code of each cell with its output and plots in order",
   both <- display(session$tool(control = "interrupt", r = "'next'"))
   expect_identical(both$title, "Python and R in the sandbox")
   expect_match(both$html, "partly.*next")
+
+  blank <- display(session$tool(control = "interrupt", r = "Sys.sleep(9)"))
+  expect_match(blank$html, "No output.", fixed = TRUE)
+  expect_no_match(blank$html, "<pre>\\s*</pre>")
 
   # Nothing ran: the reply itself, and chat's own view of a failed call.
   idle <- display(session$tool())
