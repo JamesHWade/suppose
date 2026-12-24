@@ -46,7 +46,10 @@ missing while it is not known.
 on the legacy plan", and \code{offer} says what they were offered. Times use UTC
 ISO 8601, for example \verb{2026-09-08T12:00:00Z}, or \code{unknown}.
 
-Missing results are kept and listed. They are never counted as 0.
+\code{observed_at} is when the outcome was settled, not when the file was made.
+
+Missing results are kept and listed. They are never counted as 0. Once such a
+result is known, import the same ID again, and it replaces the missing one.
 }
 \section{What people did and what they said}{
 

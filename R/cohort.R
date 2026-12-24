@@ -36,7 +36,10 @@ cohort_columns <- list(
 #' on the legacy plan", and `offer` says what they were offered. Times use UTC
 #' ISO 8601, for example `2026-09-08T12:00:00Z`, or `unknown`.
 #'
-#' Missing results are kept and listed. They are never counted as 0.
+#' `observed_at` is when the outcome was settled, not when the file was made.
+#'
+#' Missing results are kept and listed. They are never counted as 0. Once such a
+#' result is known, import the same ID again, and it replaces the missing one.
 #' @section What people did and what they said:
 #' `evidence_kind = "behavioral_observation"` is for what people actually did.
 #' `"interview_or_survey"` is for what they said, including "I would buy this".
@@ -234,9 +237,9 @@ cohort_offer_totals <- function(layout, rows) {
 #' Attach cohort results to the current claim
 #'
 #' Keeps the results with the exact claim they were gathered for. Earlier
-#' revisions are unchanged. A cohort or unit that is already attached from the
-#' same source is refused, even under another role, so it cannot be counted
-#' twice.
+#' revisions are unchanged. A cohort or unit whose result is already attached from
+#' the same source is refused, even under another role, so it cannot be counted
+#' twice. One that was attached without a result can be attached again with it.
 #' @param x A local record.
 #' @param cohorts An object from [import_cohorts()].
 #' @param reason Why these results belong with this claim.
@@ -302,6 +305,33 @@ cohort_keys <- function(x) {
   paste(object_id(list(x$source, x$layout)), id)
 }
 
+cohort_known <- function(x) {
+  !is.na(if (x$layout == "cohort") x$rows$events else x$rows$outcome)
+}
+
+# Takes the results in the order they were attached. A result that is known may
+# not appear again. A row without one gives way to a later row with the same ID.
+# Returns the rows of each result that still count.
+settle_cohorts <- function(cohorts, message, call = rlang::caller_env()) {
+  known <- character()
+  for (o in cohorts) {
+    keys <- cohort_keys(o)
+    if (any(keys %in% known)) {
+      abort_suppose(message, "duplicate", call = call)
+    }
+    known <- c(known, keys[cohort_known(o)])
+  }
+  later <- character()
+  for (i in rev(seq_along(cohorts))) {
+    o <- cohorts[[i]]
+    keys <- cohort_keys(o)
+    keep <- !keys %in% later
+    later <- c(later, keys)
+    cohorts[[i]]$rows <- lapply(o$rows, `[`, keep)
+  }
+  cohorts
+}
+
 validate_cohort_evidence <- function(x) {
   if (is.null(x$cohorts)) {
     return(invisible(x))
@@ -309,7 +339,6 @@ validate_cohort_evidence <- function(x) {
   if (x$schema_version < 16L || !is.list(x$cohorts)) {
     abort_suppose("Invalid cohort collection.", "record")
   }
-  keys <- character()
   for (a in x$cohorts) {
     check_seal(a, "suppose_cohort_evidence")
     validate_cohorts(a$data)
@@ -318,15 +347,11 @@ validate_cohort_evidence <- function(x) {
     if (!identical(x$revisions[[a$revision]]$claim$id, a$claim_id)) {
       abort_suppose("Cohort results reference a different claim.", "revision")
     }
-    added <- cohort_keys(a$data)
-    if (any(added %in% keys)) {
-      abort_suppose(
-        "Some of these cohorts or units are already attached from the same source. Attaching them again would count them twice.",
-        "duplicate"
-      )
-    }
-    keys <- c(keys, added)
   }
+  settle_cohorts(
+    lapply(x$cohorts, `[[`, "data"),
+    "Some of these results are already attached from the same source. Attaching them again would count them twice."
+  )
   invisible(x)
 }
 

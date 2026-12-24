@@ -18,7 +18,7 @@ A schema-16 record with the results in a separate collection.
 }
 \description{
 Keeps the results with the exact claim they were gathered for. Earlier
-revisions are unchanged. A cohort or unit that is already attached from the
-same source is refused, even under another role, so it cannot be counted
-twice.
+revisions are unchanged. A cohort or unit whose result is already attached from
+the same source is refused, even under another role, so it cannot be counted
+twice. One that was attached without a result can be attached again with it.
 }

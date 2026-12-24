@@ -15,8 +15,8 @@ update_rate(
 \arguments{
 \item{x}{A result of \code{\link[=rate_prior]{rate_prior()}}.}
 
-\item{cohorts}{One \code{\link[=import_cohorts]{import_cohorts()}} result, or a list of them. All must be
-behavioral observations with the role \code{update}.}
+\item{cohorts}{One \code{\link[=import_cohorts]{import_cohorts()}} result, or a list of them in the order
+they arrived. All must be behavioral observations with the role \code{update}.}
 
 \item{offers}{Named character vector matching the offers in the data to those
 in the belief, such as \code{c(standard = "Migration service at $5,000")}. Not

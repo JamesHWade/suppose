@@ -156,6 +156,51 @@ test_that("outcomes that are not known yet are left out and reported", {
   expect_error(look(unit_rows(c(NA, NA))), class = "suppose_incomplete")
 })
 
+test_that("a result that arrives later replaces the missing one", {
+  prior <- adoption_prior()
+  first <- cohort_import(cohort_rows(c(4, NA), c(10, 30)))
+  second <- cohort_import(transform(
+    cohort_rows(6, 30),
+    cohort_id = "c2"
+  ))
+  u <- update_rate(prior, list(first, second), independent = TRUE)
+  expect_equal(
+    unlist(u$offers[[1]][c("events", "trials", "missing", "cohorts")]),
+    c(events = 10, trials = 40, missing = 0, cohorts = 2)
+  )
+  expect_length(u$notes, 0)
+
+  # The same for single accounts, even when every early row gives way.
+  waiting <- cohort_import(unit_rows(c(NA, NA)))
+  known <- cohort_import(unit_rows(c(1, 0)))
+  u <- update_rate(prior, list(waiting, known), independent = TRUE)
+  expect_equal(u$offers[[1]]$trials, 2)
+  expect_equal(u$offers[[1]]$missing, 0)
+  # A row that is still waiting counts once.
+  u <- update_rate(
+    prior,
+    list(waiting, cohort_import(unit_rows(c(NA, 1)))),
+    independent = TRUE
+  )
+  expect_equal(u$offers[[1]]$missing, 1)
+
+  x <- elicitation_record(prior$claim) |>
+    record_cohorts(first, "One cohort is still open") |>
+    record_cohorts(second, "It closed")
+  expect_length(x$cohorts, 2)
+  # A known result cannot be replaced, or withdrawn.
+  for (events in c(7, NA)) {
+    changed <- cohort_import(transform(
+      cohort_rows(events, 30),
+      cohort_id = "c2"
+    ))
+    expect_error(
+      record_cohorts(x, changed, "Correction"),
+      class = "suppose_duplicate"
+    )
+  }
+})
+
 test_that("results from more than one population are pointed out", {
   rows <- cohort_rows(population = c("Legacy plan", "Partner accounts"))
   u <- update_rate(adoption_prior(), cohort_import(rows), independent = TRUE)

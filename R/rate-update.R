@@ -20,8 +20,8 @@
 #'   cohort, or when the expected counts are too small for the test: any below
 #'   1, or more than a fifth below 5.
 #' @param x A result of [rate_prior()].
-#' @param cohorts One [import_cohorts()] result, or a list of them. All must be
-#'   behavioral observations with the role `update`.
+#' @param cohorts One [import_cohorts()] result, or a list of them in the order
+#'   they arrived. All must be behavioral observations with the role `update`.
 #' @param offers Named character vector matching the offers in the data to those
 #'   in the belief, such as `c(standard = "Migration service at $5,000")`. Not
 #'   needed when they are written the same way.
@@ -97,11 +97,11 @@ update_rate <- function(
   if (!is.list(cohorts) || !length(cohorts)) {
     abort_suppose("Supply the results of {.fn import_cohorts}.")
   }
-  check_update_cohorts(cohorts)
+  settled <- check_update_cohorts(cohorts)
   known_offers <- vapply(x$offers, `[[`, character(1), "offer")
   groups <- do.call(
     rbind,
-    lapply(cohorts, function(o) cohort_groups(o$layout, o$rows))
+    lapply(settled, function(o) cohort_groups(o$layout, o$rows))
   )
   offers <- match_rate_offers(unique(groups$offer), known_offers, offers)
   groups$offer <- unname(offers[groups$offer])
@@ -191,7 +191,6 @@ update_rate <- function(
 }
 
 check_update_cohorts <- function(cohorts, call = rlang::caller_env()) {
-  keys <- character()
   layouts <- character()
   for (o in cohorts) {
     validate_cohorts(o)
@@ -215,15 +214,6 @@ check_update_cohorts <- function(cohorts, call = rlang::caller_env()) {
         call = call
       )
     }
-    added <- cohort_keys(o)
-    if (any(added %in% keys)) {
-      abort_suppose(
-        "The same cohort or unit was supplied more than once.",
-        "duplicate",
-        call = call
-      )
-    }
-    keys <- c(keys, added)
     # Totals and single units from one source describe the same people.
     if (o$source %in% names(layouts) && layouts[[o$source]] != o$layout) {
       abort_suppose(
@@ -237,6 +227,11 @@ check_update_cohorts <- function(cohorts, call = rlang::caller_env()) {
     }
     layouts[[o$source]] <- o$layout
   }
+  settle_cohorts(
+    cohorts,
+    "The same result was supplied more than once.",
+    call = call
+  )
 }
 
 match_rate_offers <- function(
