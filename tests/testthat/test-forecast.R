@@ -143,6 +143,23 @@ test_that("results that already exist cannot be designated", {
   expect_error(freeze(c("001", "007")), "001", class = "suppose_exposure")
   # Account 002 has no result yet.
   expect_length(freeze(c("002", "007"))$forecasts, 1)
+  # What account 001 said does not settle what it will do.
+  said <- cohort_import(
+    unit_rows(c(1, 0)),
+    evidence_kind = "interview_or_survey",
+    role = "exploration",
+    source = "June orders"
+  )
+  x <- record_cohorts(f$before, said, "Interviews")
+  f$record <- freeze(c("001", "002"))
+  f$clock$now <- "2026-08-02T00:00:00Z"
+  did <- june_orders(transform(
+    unit_rows(c(0, 0)),
+    observed_at = "2026-07-20T00:00:00Z"
+  ))
+  a <- last_assessment(assess_june(f, did))
+  expect_identical(a$status, "completed")
+  expect_equal(a$observed$events, 0)
 })
 
 test_that("later work never rewrites a frozen forecast", {

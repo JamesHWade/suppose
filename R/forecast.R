@@ -398,7 +398,12 @@ check_forecast_unseen <- function(
   }
   known <- unlist(lapply(x$cohorts, function(a) {
     d <- a$data
-    if (identical(d$source, source) && identical(d$layout, cohort$named_by)) {
+    # What someone said they would do is not yet an outcome.
+    if (
+      d$evidence_kind == "behavioral_observation" &&
+        identical(d$source, source) &&
+        identical(d$layout, cohort$named_by)
+    ) {
       d$rows[[1]][cohort_known(d)]
     }
   }))
