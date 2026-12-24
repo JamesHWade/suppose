@@ -123,6 +123,7 @@ suppose_app <- function(
     observations_ui("measurements"),
     updates_ui("learning"),
     prospective_ui("prospective"),
+    forecast_ui("forecast"),
     sensitivity_ui("sensitivity"),
     extension_ui("extension"),
     regression_ui("regression"),
@@ -638,6 +639,10 @@ inquiry_server <- function(
     open_design = function() {
       shinychat::chat_drawer_show("inquiry", session = session)
       session$sendCustomMessage("suppose-open-section", "design-panel")
+    },
+    open_forecast = function() {
+      shinychat::chat_drawer_show("inquiry", session = session)
+      session$sendCustomMessage("suppose-open-section", "forecast-panel")
     },
     open_regression = function() {
       shinychat::chat_drawer_show("inquiry", session = session)

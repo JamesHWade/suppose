@@ -237,6 +237,19 @@ inquiry_forms_server <- function(
       )
     }
   )
+  forecast_server(
+    "forecast",
+    current,
+    function() {
+      busy()
+      if (!is.null(proposal())) {
+        abort_suppose(
+          "Apply or decline the pending interpretation before working with rates."
+        )
+      }
+    },
+    author = function() input$author %||% "You"
+  )
   list(
     # What chat drafts start from, so a draft keeps values the person entered.
     form_state = function() {

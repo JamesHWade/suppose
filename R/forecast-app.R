@@ -1,0 +1,513 @@
+# The drawer for a rate, such as the share of accounts that buy. Each step has a
+# form, a preview that changes nothing, and a button that keeps the result.
+forecast_ui <- function(id) {
+  ns <- shiny::NS(id)
+  text <- function(name, label) {
+    shiny::textInput(ns(name), label, width = "100%")
+  }
+  area <- function(name, label, rows = 2) {
+    shiny::textAreaInput(ns(name), label, width = "100%", rows = rows)
+  }
+  number <- function(name, label, value = NA, ...) {
+    shiny::numericInput(ns(name), label, value, ..., width = "100%")
+  }
+  choose <- function(name, label, choices = character()) {
+    shiny::selectInput(
+      ns(name),
+      label,
+      choices,
+      selectize = FALSE,
+      width = "100%"
+    )
+  }
+  shiny::tags$details(
+    id = ns("panel"),
+    shiny::tags$summary("Rates and forecasts"),
+    shiny::tags$p(
+      "For the share of people or accounts that do something, such as buy. Every step shows a preview first. Only you can keep a result."
+    ),
+    shiny::uiOutput(ns("kept")),
+    forecast_step_ui(
+      ns,
+      "belief",
+      "What do you expect?",
+      "Preview this belief",
+      shiny::tags$p(
+        "Give a range you find plausible and how sure you are of it. Without numbers, your answer is kept in words."
+      ),
+      text("belief_offer", "What are people offered?"),
+      number(
+        "belief_lower_percent",
+        "Lowest plausible rate (%)",
+        min = 0,
+        max = 100
+      ),
+      number(
+        "belief_upper_percent",
+        "Highest plausible rate (%)",
+        min = 0,
+        max = 100
+      ),
+      number(
+        "belief_probability_percent",
+        "How sure are you that the rate is between them? (%)",
+        90,
+        min = 0,
+        max = 100
+      ),
+      area("belief_answer", "Your answer, in your own words"),
+      area(
+        "belief_observed",
+        "What have you already seen? (one per line; blank means unknown)"
+      ),
+      number(
+        "belief_threshold_percent",
+        "Which rate matters to you? (%)",
+        min = 0,
+        max = 100
+      ),
+      number("belief_cohort_size", "Show it for a cohort of", 100, min = 1),
+      shiny::tags$details(
+        shiny::tags$summary("Compare a second offer"),
+        text("belief_second_offer", "Second offer"),
+        number(
+          "belief_second_lower_percent",
+          "Lowest plausible rate (%)",
+          min = 0,
+          max = 100
+        ),
+        number(
+          "belief_second_upper_percent",
+          "Highest plausible rate (%)",
+          min = 0,
+          max = 100
+        ),
+        area("belief_second_answer", "Your answer about it, in your own words")
+      ),
+      text("belief_reason", "Why do you expect this?")
+    ),
+    forecast_step_ui(
+      ns,
+      "scenario",
+      "What if things were different?",
+      "Preview this scenario",
+      shiny::tags$p(
+        "A scenario is not a forecast. The model does not know what a new price or region would do to the rate, so state the rate you assume, or see the offer's rate unchanged."
+      ),
+      choose("scenario_basis_id", "Start from"),
+      choose("scenario_offer", "Offer"),
+      text("scenario_label", "Name of the scenario"),
+      area(
+        "scenario_conditions",
+        "What differs? (one per line, as in: price = $6,500)"
+      ),
+      number(
+        "scenario_assumed_percent",
+        "Rate you assume under it (%, optional)",
+        min = 0,
+        max = 100
+      ),
+      number("scenario_cohort_size", "How many are offered it?", 100, min = 1),
+      text("scenario_reason", "Why look at this scenario?")
+    ),
+    forecast_step_ui(
+      ns,
+      "results",
+      "Attach what happened",
+      "Preview these results",
+      shiny::tags$p(
+        "Use one row for each cohort (cohort_id, events, trials) or one for each person or account (unit_id, outcome as 1 or 0). Both also need eligible_population, offer and observed_at. Leave a result blank if it is not known yet."
+      ),
+      shiny::fileInput(ns("results_csv"), "Results CSV", accept = ".csv"),
+      choose(
+        "results_evidence_kind",
+        "What does it hold?",
+        c(
+          "What people did" = "behavioral_observation",
+          "What people said, in interviews or surveys" = "interview_or_survey"
+        )
+      ),
+      choose(
+        "results_role",
+        "What will you use it for?",
+        c(
+          "Exploration" = "exploration",
+          "Learning about the rate" = "update",
+          "Testing a forecast" = "assessment"
+        )
+      ),
+      choose(
+        "results_exposure",
+        "Had you seen these results when you formed the belief?",
+        c(
+          "Not sure" = "unknown",
+          "No" = "unseen",
+          "Yes, I had looked at them" = "explored",
+          "Yes, the belief is based on them" = "prior"
+        )
+      ),
+      text("results_source", "Where do they come from?"),
+      text("results_protocol", "How were they collected?"),
+      text("results_reason", "Why attach them?")
+    ),
+    forecast_step_ui(
+      ns,
+      "learn",
+      "Learn from the results",
+      "Preview what changes",
+      shiny::tags$p(
+        "The original belief is kept. All results go in together, so nothing is counted twice."
+      ),
+      choose("learn_basis_id", "Original belief"),
+      shiny::checkboxGroupInput(
+        ns("learn_cohort_ids"),
+        "Results to learn from"
+      ),
+      shiny::checkboxInput(
+        ns("learn_independent"),
+        "People decided independently of each other",
+        FALSE,
+        width = "100%"
+      ),
+      text("learn_reason", "Why learn from these results?")
+    )
+  )
+}
+
+forecast_step_ui <- function(ns, step, title, preview, ...) {
+  name <- function(part) ns(paste0(step, "_", part))
+  shiny::tags$details(
+    id = name("step"),
+    class = "record-step",
+    shiny::tags$summary(title),
+    ...,
+    shiny::actionButton(name("preview"), preview),
+    shiny::tags$div(
+      role = "status",
+      `aria-live` = "polite",
+      shiny::textOutput(name("status"))
+    ),
+    shiny::uiOutput(name("card"))
+  )
+}
+
+forecast_server <- function(
+  id,
+  current,
+  guard,
+  author = function() "You"
+) {
+  shiny::moduleServer(id, function(input, output, session) {
+    # What a form holds now. A blank number or text is a field left alone.
+    read_form <- function(step, fields) {
+      stats::setNames(
+        lapply(fields, function(name) {
+          value <- input[[paste0(step, "_", name)]]
+          if (length(value) == 1L && is.na(value)) NULL else value
+        }),
+        fields
+      )
+    }
+    form <- function(step) {
+      shiny::reactive({
+        if (is.null(current())) {
+          return(list())
+        }
+        read_form(step, names(forecast_form_defaults(current(), step)))
+      })
+    }
+    show_plot <- function(name, plot) {
+      output[[name]] <- shiny::renderPlot(
+        print(forecast_drawer_plot(plot())),
+        height = function() forecast_plot_height(plot()),
+        res = 90,
+        alt = shiny::reactive(ggplot2::get_alt_text(plot()))
+      )
+    }
+    add_step <- function(step, values, keep, done) {
+      name <- function(part) paste0(step, "_", part)
+      staged <- shiny::reactiveVal(NULL)
+      status <- shiny::reactiveVal("")
+      safely <- function(code) {
+        tryCatch(force(code), error = function(e) {
+          status(cli::ansi_strip(conditionMessage(e)))
+        })
+      }
+      build <- function() {
+        forecast_form_build(current(), step, values(), author())
+      }
+      shiny::observeEvent(
+        input[[name("preview")]],
+        safely({
+          staged(NULL)
+          guard()
+          built <- build()
+          staged(list(
+            built = built,
+            base = proposal_basis_id(current()),
+            values = object_id(values())
+          ))
+          status("Review the preview. Nothing has been kept yet.")
+        })
+      )
+      shiny::observeEvent(
+        input[[name("keep")]],
+        safely({
+          guard()
+          p <- staged()
+          if (is.null(p)) {
+            abort_suppose("Preview it first.")
+          }
+          if (
+            !identical(p$base, proposal_basis_id(current())) ||
+              !identical(p$values, object_id(values()))
+          ) {
+            staged(NULL)
+            abort_suppose(
+              "The record or the form changed. Preview again before keeping it.",
+              "stale"
+            )
+          }
+          # Built again, so that it carries the time at which it was kept.
+          current(build()$record)
+          staged(NULL)
+          status(done)
+        })
+      )
+      output[[name("status")]] <- shiny::renderText(status())
+      output[[name("card")]] <- shiny::renderUI({
+        p <- staged()
+        if (is.null(p)) {
+          return(NULL)
+        }
+        shiny::tagList(
+          shiny::tags$h4(class = "record-step-heading", "Preview"),
+          if (!is.null(p$built$plot)) {
+            shiny::plotOutput(session$ns(name("plot")), height = "auto")
+          },
+          lapply(p$built$lines, shiny::tags$p),
+          shiny::actionButton(session$ns(name("keep")), keep)
+        )
+      })
+      show_plot(
+        name("plot"),
+        function() {
+          shiny::req(staged()$built$plot)
+        }
+      )
+      list(staged = staged, status = status)
+    }
+
+    steps <- list(
+      belief = add_step(
+        "belief",
+        form("belief"),
+        "Keep this",
+        "Kept in the record."
+      ),
+      scenario = add_step(
+        "scenario",
+        form("scenario"),
+        "Keep this scenario",
+        "Scenario kept. It is not a forecast."
+      ),
+      results = add_step(
+        "results",
+        shiny::reactive(c(
+          list(path = input$results_csv$datapath),
+          read_form(
+            "results",
+            c(
+              "source",
+              "protocol",
+              "evidence_kind",
+              "role",
+              "exposure",
+              "reason"
+            )
+          )
+        )),
+        "Attach these results",
+        "Results attached. Nothing has been updated yet."
+      ),
+      learn = add_step(
+        "learn",
+        form("learn"),
+        "Keep this update",
+        "Update kept beside the original belief."
+      )
+    )
+
+    # Choices follow the record. A choice that still exists stays selected.
+    choices <- function(name, labels, latest = TRUE) {
+      ids <- names(labels) %||% character()
+      chosen <- shiny::isolate(input[[name]])
+      if (is.null(chosen) || !chosen %in% ids) {
+        chosen <- if (latest) utils::tail(ids, 1) else utils::head(ids, 1)
+      }
+      shiny::updateSelectInput(
+        session,
+        name,
+        choices = stats::setNames(ids, labels),
+        selected = chosen
+      )
+    }
+    shiny::observe({
+      x <- current()
+      choices("scenario_basis_id", rate_basis_choices(x))
+      choices("learn_basis_id", rate_basis_choices(x, "belief"))
+      usable <- rate_update_cohorts(x)
+      shiny::updateCheckboxGroupInput(
+        session,
+        "learn_cohort_ids",
+        choices = stats::setNames(names(usable), usable),
+        selected = intersect(
+          shiny::isolate(input$learn_cohort_ids),
+          names(usable)
+        )
+      )
+    })
+    shiny::observe({
+      id <- input$scenario_basis_id
+      entry <- Filter(
+        function(e) identical(e$result$id, id),
+        current()$rates
+      )
+      offers <- vapply(
+        if (length(entry)) entry[[1]]$result$offers,
+        `[[`,
+        character(1),
+        "offer"
+      )
+      choices("scenario_offer", stats::setNames(offers, offers), FALSE)
+    })
+    # A record change invalidates everything read from it, even what stays the
+    # same. This passes on only a new value.
+    distinct <- function(read) {
+      value <- shiny::reactiveVal(shiny::isolate(read()))
+      shiny::observe(value(read()), priority = 10)
+      value
+    }
+    # The claim's own threshold, until the person types another.
+    claim_id <- distinct(function() {
+      utils::tail(current()$revisions, 1)[[1]]$claim$id
+    })
+    shiny::observeEvent(claim_id(), {
+      threshold <- forecast_form_defaults(current(), "belief")$threshold_percent
+      if (!is.null(threshold)) {
+        shiny::updateNumericInput(
+          session,
+          "belief_threshold_percent",
+          value = threshold
+        )
+      }
+    })
+    # Another conversation or record starts with empty previews.
+    lineage <- distinct(function() current()$revisions[[1]]$claim$id)
+    shiny::observeEvent(
+      lineage(),
+      {
+        for (step in steps) {
+          step$staged(NULL)
+          step$status("")
+        }
+      },
+      ignoreInit = TRUE,
+      ignoreNULL = FALSE
+    )
+
+    output$kept <- shiny::renderUI({
+      x <- current()
+      results <- lapply(x$cohorts, function(a) {
+        shiny::tags$details(
+          shiny::tags$summary(paste("Results:", a$data$source)),
+          lapply(cohort_result_lines(a$data), shiny::tags$p),
+          inquiry_field("Collected by", a$data$protocol),
+          inquiry_field("Reason", a$reason)
+        )
+      })
+      rates <- lapply(x$rates, function(e) {
+        key <- paste0("kept_", substr(e$id, 1, 16))
+        plot <- rate_entry_plot(e)
+        if (!is.null(plot)) {
+          show_plot(key, function() plot)
+        }
+        shiny::tags$details(
+          shiny::tags$summary(rate_entry_title(e)),
+          if (e$kind == "judgment") shiny::tags$blockquote(e$result$answer),
+          if (!is.null(plot)) {
+            shiny::plotOutput(session$ns(key), height = "auto")
+          },
+          if (e$kind == "scenario") {
+            lapply(e$result$statement, shiny::tags$p)
+          },
+          if (e$kind == "update") {
+            lapply(rate_update_lines(e$result), shiny::tags$p)
+          },
+          inquiry_field("Reason", e$reason),
+          inquiry_field("Kept by", e$author)
+        )
+      })
+      if (length(rates) || length(results)) {
+        shiny::tagList(
+          shiny::tags$h4(class = "record-step-heading", "Kept in the record"),
+          rates,
+          results
+        )
+      }
+    })
+    steps
+  })
+}
+
+rate_entry_title <- function(e) {
+  kind <- switch(
+    e$kind,
+    judgment = "Answer in words",
+    belief = "Belief",
+    update = "Update",
+    scenario = "Scenario, not a forecast"
+  )
+  detail <- if (e$kind == "scenario") e$result$label else e$reason
+  sprintf("%s: %s (revision %d)", kind, detail, e$revision)
+}
+
+rate_entry_plot <- function(e, cohort_size = 100) {
+  switch(
+    e$kind,
+    belief = plot_rate(predict_rate(e$result, cohort_size)),
+    update = ,
+    scenario = plot_rate(e$result)
+  )
+}
+
+# Behavior attached for learning about the current claim, as labels named by ID.
+rate_update_cohorts <- function(record) {
+  current <- utils::tail(record$revisions, 1)
+  usable <- Filter(
+    function(a) {
+      identical(a$claim_id, current[[1]]$claim$id) &&
+        a$data$role == "update" &&
+        a$data$evidence_kind == "behavioral_observation"
+    },
+    record$cohorts
+  )
+  stats::setNames(
+    vapply(
+      usable,
+      function(a) paste0(a$data$source, ": ", a$reason),
+      character(1)
+    ),
+    vapply(usable, function(a) a$data$id, character(1))
+  )
+}
+
+# The drawer is narrow, and its own text already says what a title and caption
+# would.
+forecast_drawer_plot <- function(plot) {
+  plot + ggplot2::labs(title = NULL, caption = NULL)
+}
+
+forecast_plot_height <- function(plot) {
+  80 + 88 * nrow(plot$data) + 28 * (nlevels(plot$data$offer) - 1)
+}
