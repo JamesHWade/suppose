@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `plot_rate()` shows what a belief, an update or a scenario implies: how well the underlying rate is known, and how far one cohort could fall from it by chance. `plot_forecast()` shows a frozen forecast with what happened. Unknown outcomes appear as the range from the worst to the best case, and a different cohort is marked as not compared. Every kind of result differs in shape or line as well as in color.
+
 * `commit_forecast()` freezes a forecast of a cohort before its outcomes exist: who, what offer, how many, by when, and how it will be judged. It can rest on a belief, an update, or a model world of a yes-or-no outcome. A rate scenario cannot be frozen.
 
 * `assess_forecast()` compares a frozen forecast with every result its source has provided, once the deadline has passed. If some outcomes are not known, it gives the exact worst and best case, and says whether the answer already holds either way. Results about a different population, offer or period are flagged, and count neither for nor against the forecast. Interviews and results seen before cannot be used. Records that hold forecasts use schema 17, which earlier versions of Suppose cannot read.

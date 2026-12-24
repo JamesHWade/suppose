@@ -55,7 +55,7 @@
       -- Forecast assessment --
       
       Not the cohort that was forecast: 12 of 40.
-      offer: forecast for Migration at $5,000; results say Migration at $4,000.
+      Offer: forecast for Migration at $5,000; results say Migration at $4,000.
       These results are not about the cohort that was forecast. They neither support
       nor contradict the forecast.
     Code
