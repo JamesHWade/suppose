@@ -204,10 +204,10 @@ validate_record <- function(x) {
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
       !x$schema_version %in%
-        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 17.",
+      "Unsupported bundle schema; this version reads schemas 1 through 18.",
       "schema"
     )
   }
@@ -237,7 +237,8 @@ validate_record <- function(x) {
           "cohorts",
           "rates",
           "forecasts",
-          "forecast_assessments"
+          "forecast_assessments",
+          "projections"
         )
       ),
       c("schema_version", "record_id", "revisions")
@@ -303,6 +304,7 @@ validate_record <- function(x) {
   validate_cohort_evidence(x)
   validate_rates(x)
   validate_forecasts(x)
+  validate_projections(x)
   invisible(x)
 }
 
@@ -450,7 +452,8 @@ restore_record_types <- function(z) {
           "suppose_rate_scenario",
           "suppose_rate_entry",
           "suppose_forecast",
-          "suppose_forecast_assessment"
+          "suppose_forecast_assessment",
+          "suppose_projection"
         )
   ) {
     fields <- switch(
@@ -494,6 +497,7 @@ restore_record_types <- function(z) {
       suppose_rate_judgment = c("observed", "issues"),
       suppose_rate_prior = "notes",
       suppose_rate_update = "notes",
+      suppose_projection = c("concerns", "warnings"),
       character()
     )
     for (field in fields) {
@@ -556,6 +560,15 @@ print.suppose_record <- function(x, ...) {
           cli::cli_text("{a$assessed_at}: {forecast_status_text(a)}")
         }
       }
+    }
+  }
+  if (length(x$projections)) {
+    cli::cli_h3("Comparisons of submodels")
+    for (p in x$projections) {
+      size <- p$suggested_size %||% "none"
+      cli::cli_text(
+        "{p$reference$title}: {length(p$path$size) - 1L} predictor term{?s} searched, suggested size {size}. No submodel is chosen here."
+      )
     }
   }
   if (length(x$model_extensions)) {

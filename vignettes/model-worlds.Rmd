@@ -239,6 +239,91 @@ With `cens()`, predictions describe the outcome itself rather than its censored
 record, and the plot marks censored observations. With `trunc()`, predictions
 stay inside the stated bounds.
 
+## Ask whether fewer predictors would do
+
+`compare_submodels()` asks how much a checked model loses when it uses fewer
+predictors. It needs the live fit, its snapshot, and
+[projpred](https://mc-stan.org/projpred/) 3.1 or later. You choose what is left
+out when the submodels are scored. Here each synthetic site is left out in turn,
+because the aim is to predict for a new one:
+
+```{r submodels, eval=FALSE}
+set.seed(12)
+runs <- data.frame(
+  site = factor(rep(letters[1:8], each = 8)),
+  oven = rnorm(64),
+  flow = rnorm(64)
+)
+runs$probe <- runs$oven + rnorm(64, sd = 0.2)
+runs$yield <- 50 + 3 * runs$oven + 0.3 * runs$flow +
+  rnorm(8, sd = 2)[runs$site] + rnorm(64, sd = 1.5)
+fit <- brms::brm(
+  yield ~ oven + flow + probe + (1 | site),
+  data = runs,
+  control = list(adapt_delta = 0.99),
+  seed = 1
+)
+world <- inspect_model(
+  fit,
+  scenarios = data.frame(oven = -1:1, flow = 0, probe = 0, site = 'new'),
+  varying = 'oven',
+  units = c(oven = 'sd', flow = 'sd', probe = 'sd', site = 'site'),
+  outcome_units = 'grams',
+  threshold = 50,
+  group_scope = 'new_group',
+  title = 'Pilot yield',
+  scope = 'Synthetic pilot runs',
+  source = 'Synthetic data',
+  assumptions = 'Sites differ only in their average yield.'
+)
+compare_submodels(
+  fit,
+  world,
+  validation_scheme = 'kfold',
+  group = 'site',
+  k = 8,
+  predictor_costs = c(oven = 40, flow = 5, probe = 2, site = 0),
+  cost_units = 'USD for each run'
+)
+```
+
+```
+── Smaller versions of Pilot yield ──
+
+Reference model: `yield ~ oven + flow + probe + (1 | site)` (gaussian), 64
+observations.
+Scores leave out whole groups (8 folds), and the search was repeated each time.
+ size        adds elpd_diff  se cost      found_by
+    0 (Intercept)     -15.3 6.0    0
+    1        oven      -3.3 3.6   40  62% of folds
+    2  (1 | site)      -4.7 3.0   40 100% of folds
+    3        flow      -3.4 1.2   45 100% of folds
+    4       probe       0.0 0.0   47
+Size 4 has every term, so it is the reference model itself.
+Cost is counted in USD for each run, once for each predictor.
+projpred suggests size 1: oven. That is a rule of thumb, not a decision.
+oven and probe move together (correlation 0.97).
+Predictors in a pair can stand in for each other in these data. Selecting one
+does not show that it is the cause.
+```
+
+`elpd_diff` is the difference from the reference model in expected log predictive
+density: below zero, the submodel predicts worse. `se` is its standard error.
+`found_by` counts the folds whose own search had the term by that size.
+
+The oven reading alone predicts a new site about as well as the whole model.
+But it came first in only 62% of the folds, and it moves with the probe, which
+costs $2 instead of $40. The probe may serve as well. The comparison cannot say
+which of them drives the yield.
+
+With `validation_scheme = 'loo'`, single runs would be left out and their site
+would still be known. That is a different question, so `compare_submodels()`
+asks you to give a reason before it answers it.
+
+Use `record_projection()` to keep the result in a record beside the model's
+snapshot. The record then uses schema 18. Keeping a comparison does not choose a
+submodel.
+
 ## Rebuild the examples
 
 The full data-generating and brms fitting script is shipped with the package and
@@ -267,6 +352,8 @@ multi-membership terms, Gaussian processes, other response additions, prior-only
 fits, custom families or Stan code, and fits not made by MCMC sampling require
 additional contracts. A response computed inside the formula, such as `log(y)`,
 is also refused, because its predictions would not be in the outcome's own
-units. Stan and tidymodels adapters are not implemented yet. Neither model
-refitting, generalized sensitivity analysis nor external-model experiment design
+units. `compare_submodels()` accepts fewer families than `inspect_model()`; its
+help page lists them. Stan and tidymodels adapters are not implemented yet. Apart
+from the folds of `compare_submodels()`, neither model refitting, generalized
+sensitivity analysis nor external-model experiment design
 is implied by being able to inspect a snapshot.

@@ -12,6 +12,7 @@ Roxygen: list(markdown = TRUE)
 Suggests: 
     brms,
     alloptr,
+    projpred (>= 3.1.0),
     ggplot2,
     patchwork,
     ggdist,

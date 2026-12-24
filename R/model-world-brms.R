@@ -1007,6 +1007,12 @@ plain_formula <- function(x) {
   )
 }
 
+# The outcome and the predictors a snapshot uses, so snapshots of different models
+# of the same data can be compared.
+brms_data_hash <- function(model, response, predictors) {
+  digest::digest(lapply(model$data[c(response, sort(predictors))], unname))
+}
+
 brms_extract_diagnostics <- function(model) {
   s <- tryCatch(summary(model), error = function(e) NULL)
   pull_col <- function(obj, col) {
