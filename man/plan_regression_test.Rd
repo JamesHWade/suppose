@@ -57,6 +57,9 @@ The joint-outcome rule uses one multivariate Student-t prediction region:
 the squared Mahalanobis distance divided by the number of outcomes is compared
 with an F quantile. This handles dependence and multiplicity jointly, rather
 than treating marginal intervals as simultaneous intervals.
+With a square-root or Box-Cox outcome, the cutoff instead holds the stated
+coverage among modeled values that a positive outcome can produce, because
+an observed cohort can only be one of those.
 The mean-difference rule compares the future sample mean in B minus A with one
 exact Student-t interval; its variance includes future measurement noise.
 Both rules require every planned measurement and do not permit partial tests.

@@ -8,9 +8,73 @@ regression_matrix_rows <- function(x) {
   lapply(seq_len(nrow(x)), function(i) unname(x[i, ]))
 }
 
+# The squared joint distance that holds `coverage` of the predictions. Without a
+# transform, or with a log, it is an F quantile. Any other power leaves some
+# modeled values that no positive outcome can produce. An observed cohort is
+# never one of those, so counting them would make the region too small.
+#
+# In one direction from the location, the distance has a known distribution and
+# the reachable values form one interval. Averaging over directions is exact for
+# one outcome and needs simulated directions for more.
+regression_joint_cutoff <- function(
+  location,
+  scale,
+  df,
+  coverage,
+  lambda = 0,
+  directions = 10000L
+) {
+  k <- length(location)
+  if (abs(lambda) <= 1e-7) {
+    return(list(cutoff = k * stats::qf(coverage, k, df), reachable = 1))
+  }
+  unit <- if (k == 1L) {
+    matrix(c(1, -1))
+  } else {
+    withr::with_seed(1L, {
+      u <- matrix(stats::rnorm(directions * k), directions, k)
+    })
+    u <- u / sqrt(rowSums(u^2))
+    rbind(u, -u)
+  }
+  # An outcome is reachable where room + distance * step is above zero.
+  room <- sign(lambda) * (location + 1 / lambda)
+  step <- sign(lambda) * unit %*% chol(scale)
+  crossing <- -sweep(1 / step, 2, room, "*")
+  from <- apply(ifelse(step > 0, crossing, 0), 1, max, 0)
+  # A negative crossing lies behind, so nothing ahead is reachable.
+  to <- pmax(0, apply(ifelse(step < 0, crossing, Inf), 1, min))
+  beyond <- function(distance) {
+    stats::pf(distance^2 / k, k, df, lower.tail = FALSE)
+  }
+  nearer <- beyond(from)
+  farther <- pmin(beyond(to), nearer)
+  share <- function(tail) pmax(0, nearer - pmax(tail, farther))
+  reachable <- mean(share(0))
+  # Below this the prediction itself is in doubt, and too few directions reach
+  # any outcome to place the region well.
+  if (reachable < 0.01) {
+    abort_suppose(
+      "Under 1% of this joint prediction matches positive outcomes, too little to set a prediction region. Review the outcome transform or the planned settings.",
+      "domain"
+    )
+  }
+  tail <- stats::uniroot(
+    function(tail) mean(share(tail)) - coverage * reachable,
+    c(0, 1),
+    tol = reachable * 1e-9
+  )$root
+  list(
+    cutoff = k * stats::qf(tail, k, df, lower.tail = FALSE),
+    reachable = reachable
+  )
+}
+
 regression_joint_prediction <- function(entry, settings, coverage) {
   check_number(coverage, "coverage", 0.01, 0.999)
   f <- regression_selected_fit(entry)
+  ot <- regression_fit_outcome_transform(f)
+  has_ot <- outcome_transform_is_active(ot)
   p <- f$posterior
   marginal <- predict_regression(entry$result, settings, entry$choice)
   design <- regression_design_matrix(
@@ -29,6 +93,13 @@ regression_joint_prediction <- function(entry, settings, coverage) {
     )
   }
   chol(scale)
+  joint <- regression_joint_cutoff(
+    location,
+    scale,
+    2 * p$shape,
+    coverage,
+    if (has_ot) ot$lambda else 0
+  )
   list(
     location = location,
     scale = regression_matrix_rows(scale),
@@ -36,15 +107,22 @@ regression_joint_prediction <- function(entry, settings, coverage) {
     df = 2 * p$shape,
     coverage = coverage,
     units = entry$result$spec$units,
-    joint_cutoff = nrow(settings) *
-      stats::qf(coverage, nrow(settings), 2 * p$shape),
+    outcome_transform = ot,
+    original_scale_predictions = if (has_ot) marginal$rows else NULL,
+    domain_warning = if (has_ot) marginal$domain_warning else NULL,
+    joint_cutoff = joint$cutoff,
+    joint_reachable = if (has_ot) joint$reachable else NULL,
     outside_observed_range = vapply(
       marginal$rows,
       `[[`,
       logical(1),
       "outside_observed_range"
     ),
-    method = "joint-multivariate-student-t-v1"
+    method = if (has_ot) {
+      "joint-multivariate-student-t-box-cox-v1"
+    } else {
+      "joint-multivariate-student-t-v1"
+    }
   )
 }
 
@@ -103,6 +181,9 @@ regression_future_ids <- function(x, source) {
 #' the squared Mahalanobis distance divided by the number of outcomes is compared
 #' with an F quantile. This handles dependence and multiplicity jointly, rather
 #' than treating marginal intervals as simultaneous intervals.
+#' With a square-root or Box-Cox outcome, the cutoff instead holds the stated
+#' coverage among modeled values that a positive outcome can produce, because
+#' an observed cohort can only be one of those.
 #' The mean-difference rule compares the future sample mean in B minus A with one
 #' exact Student-t interval; its variance includes future measurement noise.
 #' Both rules require every planned measurement and do not permit partial tests.
@@ -189,6 +270,8 @@ plan_regression_test <- function(
     }
   }
   f <- regression_selected_fit(entry)
+  ot <- regression_fit_outcome_transform(f)
+  has_ot <- outcome_transform_is_active(ot)
   fields <- regression_fit_source_predictors(f)
   prediction <- regression_joint_prediction(
     entry,
@@ -201,24 +284,81 @@ plan_regression_test <- function(
       1 / sum(planned$condition == "B"),
       -1 / sum(planned$condition == "A")
     )
-    mean <- sum(weights * prediction$location)
-    scale <- sqrt(drop(
-      t(weights) %*% do.call(rbind, prediction$scale) %*% weights
-    ))
-    latent_scale <- sqrt(max(
-      0,
-      drop(t(weights) %*% do.call(rbind, prediction$mean_scale) %*% weights)
-    ))
-    q <- stats::qt((1 + coverage) / 2, prediction$df)
-    prediction$contrast <- list(
-      weights = weights,
-      mean = mean,
-      scale = scale,
-      lower = mean - q * scale,
-      upper = mean + q * scale,
-      population_mean_scale = latent_scale,
-      interpretation = "The assessed statistic is the future sample mean difference, not the unobserved population mean difference."
-    )
+    if (has_ot) {
+      # Simulate exact joint multivariate Student-t draws on the frozen
+      # transformed scale and back-transform to original outcome units.
+      bt_contrast <- withr::with_seed(1L, {
+        n_draws <- 4000L
+        k <- length(prediction$location)
+        chol_scale <- chol(do.call(rbind, prediction$scale))
+        chi <- stats::rchisq(n_draws, df = prediction$df)
+        z_sim <- sweep(
+          (matrix(stats::rnorm(n_draws * k), n_draws, k) %*% chol_scale) /
+            sqrt(chi / prediction$df),
+          2,
+          prediction$location,
+          "+"
+        )
+        inv <- box_cox_inverse(as.numeric(z_sim), ot$lambda)
+        y_mat <- matrix(inv$values, n_draws, k)
+        valid_rows <- apply(
+          matrix(inv$valid, n_draws, k),
+          1,
+          all
+        )
+        if (!any(valid_rows)) {
+          abort_suppose(
+            "All simulated future draws crossed the Box-Cox domain boundary (lambda * z + 1 <= 0); cannot form an original-unit mean-difference interval.",
+            "domain"
+          )
+        }
+        diffs <- drop(y_mat[valid_rows, , drop = FALSE] %*% weights)
+        alpha <- (1 - coverage) / 2
+        qs <- unname(stats::quantile(diffs, c(alpha, 0.5, 1 - alpha)))
+        list(
+          mean = qs[2],
+          lower = qs[1],
+          upper = qs[3],
+          scale = stats::sd(diffs),
+          domain_violation_rate = mean(!valid_rows)
+        )
+      })
+      prediction$contrast <- list(
+        weights = weights,
+        mean = bt_contrast$mean,
+        scale = bt_contrast$scale,
+        lower = bt_contrast$lower,
+        upper = bt_contrast$upper,
+        population_mean_scale = NA_real_,
+        backtransformed = TRUE,
+        domain_violation_rate = bt_contrast$domain_violation_rate,
+        interpretation = sprintf(
+          "The assessed statistic is the future sample mean difference in original units (%s), compared against an interval simulated under the frozen outcome transform (lambda = %.4g%s; never re-estimated on future outcomes).",
+          prediction$units,
+          ot$lambda,
+          if (isTRUE(ot$learned)) ", learned at fit time" else ", fixed"
+        )
+      )
+    } else {
+      mean <- sum(weights * prediction$location)
+      scale <- sqrt(drop(
+        t(weights) %*% do.call(rbind, prediction$scale) %*% weights
+      ))
+      latent_scale <- sqrt(max(
+        0,
+        drop(t(weights) %*% do.call(rbind, prediction$mean_scale) %*% weights)
+      ))
+      q <- stats::qt((1 + coverage) / 2, prediction$df)
+      prediction$contrast <- list(
+        weights = weights,
+        mean = mean,
+        scale = scale,
+        lower = mean - q * scale,
+        upper = mean + q * scale,
+        population_mean_scale = latent_scale,
+        interpretation = "The assessed statistic is the future sample mean difference, not the unobserved population mean difference."
+      )
+    }
   }
   seal(
     list(
@@ -248,6 +388,18 @@ plan_regression_test <- function(
       replaces = replaces,
       assumptions = c(
         entry$result$spec$assumptions,
+        if (has_ot) {
+          sprintf(
+            "Frozen outcome transform (%s, lambda = %.4g%s): future outcomes must be strictly positive (y > 0) and lambda is never re-estimated from future outcomes.",
+            ot$kind,
+            ot$lambda,
+            if (isTRUE(ot$learned)) {
+              ", learned from training data"
+            } else {
+              ", fixed a priori"
+            }
+          )
+        },
         "Unknown common noise and joint coefficient uncertainty are integrated out. All planned outcomes are required; no optional stopping or partial comparison.",
         "Sources, unseen outcomes, settings and protocol adherence are declarations, not authenticated proof or causal identification."
       ),
@@ -403,6 +555,18 @@ record_regression_test_data <- function(
   for (n in fields) {
     if (!is.numeric(data[[n]]) || !all(is.finite(data[[n]]))) {
       abort_suppose("Actual predictor settings must be finite numbers.", "data")
+    }
+  }
+  ot <- c$prediction$outcome_transform %||% outcome_transform("none")
+  if (outcome_transform_is_active(ot)) {
+    non_missing <- data$outcome[!is.na(data$outcome)]
+    if (
+      length(non_missing) && any(!is.finite(non_missing) | non_missing <= 0)
+    ) {
+      abort_suppose(
+        "Frozen outcome transform ({ot$label}) requires strictly positive future outcomes ({.code outcome > 0}).",
+        "domain"
+      )
     }
   }
   check_strings(predictor_units, "predictor_units")
@@ -594,7 +758,12 @@ regression_test_evaluation <- function(
   observed <- NULL
   if (status == "ready") {
     p <- commitment$prediction
-    if (commitment$rule == "mean_difference") {
+    ot <- p$outcome_transform %||% outcome_transform("none")
+    has_ot <- outcome_transform_is_active(ot)
+    if (has_ot && any(!is.finite(values) | values <= 0)) {
+      issues <- c(issues, "non_positive_outcome_for_transform")
+      status <- "inconclusive"
+    } else if (commitment$rule == "mean_difference") {
       value <- sum(p$contrast$weights * values)
       within <- value >= p$contrast$lower && value <= p$contrast$upper
       observed <- list(
@@ -604,7 +773,8 @@ regression_test_evaluation <- function(
         upper = p$contrast$upper
       )
     } else {
-      difference <- values - p$location
+      eval_values <- if (has_ot) box_cox_forward(values, ot$lambda) else values
+      difference <- eval_values - p$location
       # Cholesky solve avoids forming an inverse of the joint predictive scale.
       z <- backsolve(
         chol(do.call(rbind, p$scale)),
@@ -614,17 +784,23 @@ regression_test_evaluation <- function(
       value <- sum(z^2)
       within <- value <= p$joint_cutoff
       observed <- list(
-        statistic = "joint_squared_mahalanobis_distance",
+        statistic = if (has_ot) {
+          "joint_squared_mahalanobis_distance_transformed"
+        } else {
+          "joint_squared_mahalanobis_distance"
+        },
         value = value,
         cutoff = p$joint_cutoff
       )
     }
-    if (!is.finite(value)) {
-      issues <- c(issues, "computation_failure")
-      status <- "inconclusive"
-      observed <- NULL
-    } else {
-      status <- if (within) "within_prediction" else "outside_prediction"
+    if (status == "ready") {
+      if (!is.finite(value)) {
+        issues <- c(issues, "computation_failure")
+        status <- "inconclusive"
+        observed <- NULL
+      } else {
+        status <- if (within) "within_prediction" else "outside_prediction"
+      }
     }
   }
   list(

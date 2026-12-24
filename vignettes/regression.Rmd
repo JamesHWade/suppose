@@ -245,6 +245,23 @@ The fit also counts earlier reviews of the same measurements:
 interacting$search_history$warning
 ```
 
+## Model a skewed positive outcome
+
+If a positive outcome varies more as it grows, a log scale may suit it better:
+
+```{r log-outcome}
+regression_model("temperature", outcome_transform = "log")
+```
+
+Priors then apply on the log scale. The leave-one-out score includes the
+transform's Jacobian, so it stays comparable with an untransformed model, and
+predictions come back in the original units.
+
+`outcome_transform("box_cox_learned")` estimates the power from the outcomes. Its
+prior has to be written before that scale is known, and a poor match can decide
+the comparison by itself; the fit warns when this happens. Prefer a fixed
+transform when the science suggests one.
+
 ## Use the result
 
 Both retained reviews remain in the record. Use `predict_regression()` for new

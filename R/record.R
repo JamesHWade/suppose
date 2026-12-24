@@ -421,6 +421,7 @@ restore_record_types <- function(z) {
           "suppose_form_draft",
           "suppose_predictors",
           "suppose_derived_feature",
+          "suppose_outcome_transform",
           "suppose_regression_model",
           "suppose_regression_spec",
           "suppose_regression",

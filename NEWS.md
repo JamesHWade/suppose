@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `outcome_transform()` fits a regression to a log, square-root or Box-Cox transform of a strictly positive outcome. Leave-one-out scores stay on the original outcome scale, so transformed and untransformed models can be compared, and predictions are reported in original units. A learned Box-Cox power is estimated again inside every leave-one-out fold.
+
+* A fit with a learned power warns when its prior was written for another scale, because such a prior can decide the comparison by itself.
+
 * `plan_regression_test()`, `sensitivity_regression()` and `design_regression()` accept models with derived features. Planned settings, contrasts and candidates use the original measured columns, and a setting outside a feature's domain is refused before anything is frozen.
 
 * The regression drawer and the assistant can propose, compare and retain models with derived features, including one that replaces a predictor, such as log(duration) in place of duration.

@@ -282,10 +282,17 @@ check_derived_feature <- function(x, call = rlang::caller_env()) {
 #'   supplied (for example, replacing `time` with `feature_log("time", ...)`).
 #' @param derived Optional list of `suppose_derived_feature` objects (or a
 #'   single `suppose_derived_feature`).
+#' @param outcome_transform Optional outcome transformation: `"none"` (default),
+#'   `"log"`, `"sqrt"`, `"box_cox_learned"`, or an [outcome_transform()] object
+#'   (including fixed Box-Cox `lambda`).
 #' @return An object of class `suppose_regression_model` for use as `baseline`
 #'   or `extended` in [regression_prior()].
 #' @export
-regression_model <- function(predictors = character(), derived = list()) {
+regression_model <- function(
+  predictors = character(),
+  derived = list(),
+  outcome_transform = "none"
+) {
   if (is.null(predictors)) {
     predictors <- character()
   }
@@ -366,6 +373,7 @@ regression_model <- function(predictors = character(), derived = list()) {
       "design"
     )
   }
+  ot <- as_outcome_transform(outcome_transform)
   derived_terms <- vapply(derived, `[[`, character(1), "term")
   model_terms <- c(predictors, derived_terms)
   structure(
@@ -374,7 +382,8 @@ regression_model <- function(predictors = character(), derived = list()) {
       predictors = unname(predictors),
       derived = unname(derived),
       source_predictors = unname(source_predictors),
-      model_terms = unname(model_terms)
+      model_terms = unname(model_terms),
+      outcome_transform = ot
     ),
     class = c("suppose_regression_model", "list")
   )
@@ -385,7 +394,10 @@ print.suppose_regression_model <- function(x, ...) {
   cli::cli_h3("Regression model specification")
   cli::cli_bullets(c(
     "*" = "Source predictors: {.val {x$source_predictors}}",
-    "*" = "Model terms: {.val {x$model_terms}}"
+    "*" = "Model terms: {.val {x$model_terms}}",
+    if (outcome_transform_is_active(x$outcome_transform)) {
+      c("*" = "Outcome transform: {.field {x$outcome_transform$label}}")
+    }
   ))
   for (feat in x$derived) {
     cli::cli_bullets(c(
@@ -405,7 +417,8 @@ check_regression_model <- function(x, arg, call = rlang::caller_env()) {
   }
   regression_model(
     predictors = x$predictors %||% character(),
-    derived = x$derived %||% list()
+    derived = x$derived %||% list(),
+    outcome_transform = x$outcome_transform %||% "none"
   )
 }
 
@@ -930,8 +943,13 @@ regression_comparison_type <- function(frozen_models) {
   }
   base_sigs <- term_sigs(base)
   ext_sigs <- term_sigs(ext)
+  same_ot <- identical(
+    outcome_transform_signature(base$outcome_transform),
+    outcome_transform_signature(ext$outcome_transform)
+  )
   if (
-    setequal(names(base_sigs), names(ext_sigs)) &&
+    same_ot &&
+      setequal(names(base_sigs), names(ext_sigs)) &&
       identical(
         unname(base_sigs[sort(names(base_sigs))]),
         unname(ext_sigs[sort(names(ext_sigs))])
@@ -941,6 +959,9 @@ regression_comparison_type <- function(frozen_models) {
       "The extended model must differ from the baseline model.",
       "design"
     )
+  }
+  if (!same_ot) {
+    return("non_nested")
   }
   base_in_ext <- all(names(base_sigs) %in% names(ext_sigs)) &&
     all(vapply(
@@ -1027,5 +1048,9 @@ as_regression_model_from_form <- function(spec) {
     raw_derived <- list(raw_derived)
   }
   derived <- lapply(raw_derived, as_derived_feature)
-  regression_model(predictors = preds, derived = derived)
+  regression_model(
+    predictors = preds,
+    derived = derived,
+    outcome_transform = spec$outcome_transform %||% "none"
+  )
 }

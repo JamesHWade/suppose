@@ -16,7 +16,8 @@ regression_prior(
   noise_sd = 5,
   noise_shape = 3,
   centers = NULL,
-  scales = NULL
+  scales = NULL,
+  outcome_transform = NULL
 )
 }
 \arguments{
@@ -47,6 +48,12 @@ suggestion.}
 selected source predictors. Defaults use predictor midranges and
 half-ranges only, without looking at outcomes. These are recorded
 reference values, not learned effects.}
+
+\item{outcome_transform}{Optional \code{\link[=outcome_transform]{outcome_transform()}} (or \code{"none"},
+\code{"log"}, \code{"sqrt"}, \code{"box_cox_learned"}). When supplied, applies to models
+that did not already declare their own outcome transform. Priors
+(\code{location}, \code{intercept_sd}, \code{effect_sd}, \code{derived_sd}, \code{noise_sd}) are
+validated on the \strong{modeled (transformed) scale}.}
 }
 \value{
 A sealed \code{suppose_regression_spec} with frozen predictor-only

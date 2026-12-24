@@ -4,7 +4,11 @@
 \alias{regression_model}
 \title{Specify a candidate regression model with predictors and derived features}
 \usage{
-regression_model(predictors = character(), derived = list())
+regression_model(
+  predictors = character(),
+  derived = list(),
+  outcome_transform = "none"
+)
 }
 \arguments{
 \item{predictors}{Character vector of raw measured predictor names included
@@ -13,6 +17,10 @@ supplied (for example, replacing \code{time} with \code{feature_log("time", ...)
 
 \item{derived}{Optional list of \code{suppose_derived_feature} objects (or a
 single \code{suppose_derived_feature}).}
+
+\item{outcome_transform}{Optional outcome transformation: \code{"none"} (default),
+\code{"log"}, \code{"sqrt"}, \code{"box_cox_learned"}, or an \code{\link[=outcome_transform]{outcome_transform()}} object
+(including fixed Box-Cox \code{lambda}).}
 }
 \value{
 An object of class \code{suppose_regression_model} for use as \code{baseline}

@@ -138,6 +138,54 @@ plot_regression <- function(
   }
   spec <- if (is_prior) x else x$spec
   search_note <- if (is_prior) NULL else regression_search_caption(x)
+  ot_notes <- if (is_prior) {
+    unlist(lapply(spec$models, function(m) {
+      ot <- m$outcome_transform %||% outcome_transform("none")
+      if (!outcome_transform_is_active(ot)) {
+        return(NULL)
+      }
+      if (isTRUE(ot$learned)) {
+        sprintf(
+          "%s: %s (modeled scale before lambda is estimated at fit time).",
+          m$label,
+          ot$label
+        )
+      } else {
+        sprintf(
+          "%s: %s (back-transformed to %s via draws).",
+          m$label,
+          ot$label,
+          spec$units
+        )
+      }
+    }))
+  } else {
+    unlist(lapply(x$fits, function(f) {
+      ot <- regression_fit_outcome_transform(f)
+      if (!outcome_transform_is_active(ot)) {
+        return(NULL)
+      }
+      paste(
+        c(
+          sprintf(
+            "%s: %s (original units: %s).",
+            f$label,
+            ot$label,
+            spec$units
+          ),
+          f$domain_warning,
+          f$prior_scale_warning
+        ),
+        collapse = " "
+      )
+    }))
+  }
+  ot_note <- if (length(ot_notes)) paste(ot_notes, collapse = " ") else NULL
+  prior_domain_note <- if (is_prior && length(spec$prior_domain_warnings)) {
+    paste(unlist(spec$prior_domain_warnings), collapse = " ")
+  } else {
+    NULL
+  }
   join_caption <- function(...) {
     parts <- Filter(function(s) !is.null(s) && nzchar(s), list(...))
     paste(vapply(parts, wrap_label, "", width = 100), collapse = "\n")
@@ -148,6 +196,12 @@ plot_regression <- function(
     } else {
       lapply(x$fits, `[[`, "predictions")
     }
+    any_modeled_only <- is_prior &&
+      any(vapply(
+        spec$models,
+        function(m) isTRUE((m$outcome_transform %||% list())$learned),
+        logical(1)
+      ))
     data <- do.call(
       rbind,
       lapply(seq_along(predictions), function(k) {
@@ -177,17 +231,31 @@ plot_regression <- function(
       ggplot2::geom_linerange(
         ggplot2::aes(ymin = .data$lower, ymax = .data$upper),
         color = "#94aaa7",
-        linewidth = 1.5
+        linewidth = 1.5,
+        na.rm = TRUE
       ) +
       ggplot2::geom_linerange(
         ggplot2::aes(ymin = .data$mean_lower, ymax = .data$mean_upper),
         color = "#245b55",
-        linewidth = 3
+        linewidth = 3,
+        na.rm = TRUE
       ) +
-      ggplot2::facet_wrap(~model, ncol = 1) +
+      ggplot2::facet_wrap(
+        ~model,
+        ncol = 1,
+        scales = if (any_modeled_only) "free_y" else "fixed"
+      ) +
       ggplot2::labs(
         x = "Measurement row (using its recorded predictor values)",
-        y = paste("Outcome", spec$units),
+        y = if (any_modeled_only) {
+          paste(
+            "Outcome (original",
+            spec$units,
+            "or modeled scale for learned Box-Cox)"
+          )
+        } else {
+          paste("Outcome", spec$units)
+        },
         title = if (view == "prior") {
           "Review predictions before fitting"
         } else {
@@ -200,12 +268,18 @@ plot_regression <- function(
           } else {
             "Points are fitted data, not held-out validation. Measurement noise remains uncertain."
           },
+          ot_note,
+          prior_domain_note,
           search_note
         )
       )
     if (view == "prediction") {
       plot <- plot +
-        ggplot2::geom_point(ggplot2::aes(y = .data$observed), shape = 4)
+        ggplot2::geom_point(
+          ggplot2::aes(y = .data$observed),
+          shape = 4,
+          na.rm = TRUE
+        )
     }
   } else if (view == "checks") {
     rows <- do.call(
@@ -276,7 +350,7 @@ plot_regression <- function(
         linetype = "dashed",
         color = "grey50"
       ) +
-      ggplot2::geom_point(color = "#245b55") +
+      ggplot2::geom_point(color = "#245b55", na.rm = TRUE) +
       ggplot2::facet_grid(model ~ predictor, scales = "free_x") +
       ggplot2::labs(
         x = "Recorded predictor value",
@@ -284,6 +358,7 @@ plot_regression <- function(
         title = "Look for residual patterns, curvature, or omitted predictors",
         caption = join_caption(
           "Uses fitted observations across all recorded predictors; residual patterns guide model criticism, not causal identification.",
+          ot_note,
           search_note
         )
       )
@@ -394,7 +469,16 @@ plot_regression <- function(
     ext_lo <- vapply(pred_ext$rows, `[[`, numeric(1), "mean_lower")
     ext_hi <- vapply(pred_ext$rows, `[[`, numeric(1), "mean_upper")
     diff_mean <- ext_mean - base_mean
-    peak_i <- which.max(abs(diff_mean))
+    disagree_domain_note <- join_caption(
+      pred_base$domain_warning,
+      pred_ext$domain_warning
+    )
+    finite_diff <- which(is.finite(diff_mean))
+    peak_i <- if (length(finite_diff)) {
+      finite_diff[which.max(abs(diff_mean[finite_diff]))]
+    } else {
+      1L
+    }
     if (length(focal) == 1L) {
       f1 <- focal[1]
       u1 <- spec$predictor_units[[f1]]
@@ -453,6 +537,8 @@ plot_regression <- function(
           ),
           caption = join_caption(
             held_note,
+            ot_note,
+            disagree_domain_note,
             "Disagreement highlights where future measurements distinguish models; it does not establish a true mechanism.",
             search_note
           )
@@ -523,6 +609,8 @@ plot_regression <- function(
           ),
           caption = join_caption(
             held_note,
+            ot_note,
+            disagree_domain_note,
             "Disagreement highlights where future measurements distinguish models; it does not establish a true mechanism.",
             search_note
           )
