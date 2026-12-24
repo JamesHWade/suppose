@@ -196,6 +196,22 @@ test_that("Console runs without a results folder where none can be made", {
   )
 })
 
+test_that("what a person puts in place of a removed folder stays", {
+  folder <- withr::local_tempdir()
+  place <- file.path(folder, ".suppose")
+  console_results(folder)$remove()
+  expect_false(file.exists(place))
+  writeLines("mine", place)
+  console_results(folder)$remove()
+  expect_identical(readLines(place), "mine")
+  # Their own folder stays as well, even when it is empty.
+  unlink(place)
+  dir.create(place)
+  console_results(folder)$remove()
+  expect_true(dir.exists(place))
+  expect_length(list.files(place, all.files = TRUE, no.. = TRUE), 0)
+})
+
 test_that("the assistant is told where to write, and a failed start leaves nothing", {
   skip_if_no_deputy()
   skip_if_not_installed("ellmer")

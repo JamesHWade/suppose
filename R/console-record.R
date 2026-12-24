@@ -141,7 +141,9 @@ console_parent <- function(working_dir) {
         unlink(ignore, expand = FALSE)
       }
       made <- as.character(rev(console_made[[root]]))
-      suppressWarnings(file.remove(made))
+      suppressWarnings(file.remove(made[dir.exists(made)]))
+      # What comes to stand there later is someone else's.
+      console_made[[root]] <- rev(made[dir.exists(made)])
       invisible(NULL)
     }
   )
