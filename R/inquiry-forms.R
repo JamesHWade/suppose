@@ -248,7 +248,10 @@ inquiry_forms_server <- function(
         )
       }
     },
-    author = function() input$author %||% "You"
+    author = function() input$author %||% "You",
+    open_results = function() {
+      session$sendCustomMessage("suppose-open-section", "forecast-results_step")
+    }
   )
   list(
     # What chat drafts start from, so a draft keeps values the person entered.

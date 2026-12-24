@@ -4,12 +4,13 @@
 
 forecast_form_defaults <- function(record, step) {
   claim <- utils::tail(record$revisions, 1)[[1]]$claim
-  known <- c("belief", "scenario", "learn")
+  known <- c("belief", "scenario", "learn", "freeze", "assess")
   if (!rlang::is_string(step, known)) {
     abort_suppose("{.arg step} must be one of {.val {known}}.")
   }
   threshold <- claim$threshold
   is_rate <- !is.null(threshold) && threshold > 0 && threshold < 1
+  threshold_percent <- if (is_rate) signif(100 * threshold, 12)
   basis <- names(rate_basis_choices(
     record,
     if (step == "learn") "belief" else c("belief", "update")
@@ -27,7 +28,7 @@ forecast_form_defaults <- function(record, step) {
       second_upper_percent = NULL,
       second_answer = "",
       observed = "",
-      threshold_percent = if (is_rate) signif(100 * threshold, 12),
+      threshold_percent = threshold_percent,
       cohort_size = 100,
       reason = ""
     ),
@@ -44,6 +45,26 @@ forecast_form_defaults <- function(record, step) {
       basis_id = utils::tail(basis, 1),
       cohort_ids = character(),
       independent = FALSE,
+      reason = ""
+    ),
+    freeze = list(
+      basis_id = utils::tail(names(forecast_basis_choices(record)), 1),
+      world_scenario = NULL,
+      offer = "",
+      eligible_population = "",
+      cohort_size = 100,
+      planned_ids = "",
+      planned_ids_are = "unit",
+      source = "",
+      protocol = "",
+      deadline = format(Sys.Date() + 30),
+      threshold_percent = threshold_percent,
+      coverage_percent = 90,
+      replaces = "",
+      reason = ""
+    ),
+    assess = list(
+      commitment_id = utils::tail(names(forecast_choices(record)), 1),
       reason = ""
     )
   )
@@ -63,7 +84,9 @@ forecast_form_build <- function(record, step, values, author) {
     belief = build_rate_belief(record, values, author),
     scenario = build_rate_scenario(record, values, author),
     results = build_cohort_results(record, values, author),
-    learn = build_rate_update(record, values, author)
+    learn = build_rate_update(record, values, author),
+    freeze = build_forecast(record, values, author),
+    assess = build_forecast_assessment(record, values, author)
   )
 }
 
@@ -267,6 +290,184 @@ cohort_result_lines <- function(x) {
       },
       character(1)
     )
+  )
+}
+
+# The person confirms independence and unseen outcomes beside the button that
+# freezes the forecast. A preview does not ask yet.
+build_forecast <- function(record, v, author) {
+  form_need(v$basis_id, "Keep a belief first, then forecast from it.")
+  form_need(v$eligible_population, "Say who is eligible.")
+  form_need(v$source, "Say where the results will come from.")
+  form_need(v$protocol, "Say how the results will be collected.")
+  form_need(v$threshold_percent, "Say which rate matters to you, in percent.")
+  form_need(v$coverage_percent, "Say how sure the interval should be.")
+  form_need(v$reason, "Say why this forecast is worth testing.")
+  check_percent(v$threshold_percent, "The rate that matters")
+  check_percent(v$coverage_percent, "The probability of the interval")
+  day <- as.character(v$deadline)
+  if (!rlang::is_string(day) || !grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", day)) {
+    abort_suppose("Choose the day by which the results settle.", "time")
+  }
+  ids <- form_lines(v$planned_ids)
+  units <- !is.null(ids) && identical(v$planned_ids_are, "unit")
+  out <- commit_forecast(
+    record,
+    v$basis_id,
+    eligible_population = v$eligible_population,
+    offer = if (nzchar(v$offer %||% "")) v$offer,
+    cohort_size = if (!units) v$cohort_size,
+    source = v$source,
+    protocol = v$protocol,
+    horizon = paste0(day, "T23:59:59Z"),
+    author = author,
+    reason = v$reason,
+    unit_ids = if (units) ids,
+    cohort_ids = if (!units) ids,
+    scenario = if (
+      length(v$world_scenario) && !identical(v$world_scenario, "")
+    ) {
+      as.numeric(v$world_scenario)
+    },
+    threshold = v$threshold_percent / 100,
+    coverage = v$coverage_percent / 100,
+    independent = TRUE,
+    outcomes_unseen = TRUE,
+    replaces = if (nzchar(v$replaces %||% "")) v$replaces
+  )
+  forecast <- utils::tail(out$forecasts, 1)[[1]]
+  list(
+    record = out,
+    plot = plot_forecast(forecast),
+    lines = forecast_lines(forecast)
+  )
+}
+
+forecast_lines <- function(x) {
+  c(
+    sprintf(
+      "%s, for %s from: %s.",
+      x$offer,
+      format_count(x$cohort$size),
+      x$eligible_population
+    ),
+    sprintf(
+      "The results must settle by %s.",
+      # What this drawer writes for a whole day.
+      sub("^(.{10})T23:59:59Z$", "the end of \\1 (UTC)", x$horizon)
+    ),
+    if (x$basis$kind == "model_world") {
+      sprintf(
+        "Based on the model %s, at %s.",
+        x$basis$title,
+        condition_text(x$basis$conditions)
+      )
+    },
+    sprintf(
+      "Every result attached from %s for testing a forecast will count. %s",
+      x$source,
+      switch(
+        x$cohort$named_by %||% "none",
+        none = "None can be left out.",
+        unit = "Only the named people or accounts are part of it.",
+        cohort = "Only the named cohorts are part of it."
+      )
+    )
+  )
+}
+
+build_forecast_assessment <- function(record, v, author) {
+  form_need(v$commitment_id, "Freeze a forecast first.")
+  form_need(v$reason, "Say why you record this assessment.")
+  out <- assess_forecast(record, v$commitment_id, author, v$reason)
+  a <- utils::tail(out$forecast_assessments, 1)[[1]]
+  list(
+    record = out,
+    plot = plot_forecast(find_forecast(out, a$commitment_id), a),
+    lines = forecast_assessment_lines(a)
+  )
+}
+
+forecast_assessment_lines <- function(a) {
+  c(
+    paste0(forecast_status_text(a), "."),
+    forecast_verdict_text(a),
+    if (length(a$changes)) paste0(forecast_change_text(a), "."),
+    vapply(
+      a$excluded,
+      function(e) paste("One set of results was left out.", e$reason),
+      character(1)
+    ),
+    a$interpretation
+  )
+}
+
+# A CSV to fill in once the results are known. The wording already matches the
+# forecast, so that no result looks like it came from another cohort.
+forecast_template <- function(x) {
+  cohort <- x$cohort
+  shared <- list(
+    eligible_population = x$eligible_population,
+    offer = x$offer,
+    observed_at = ""
+  )
+  rows <- if (identical(cohort$named_by, "unit")) {
+    list(unit_id = unlist(cohort$ids), outcome = "")
+  } else {
+    ids <- unlist(cohort$ids) %||% "cohort-1"
+    list(
+      cohort_id = ids,
+      events = "",
+      trials = if (length(ids) == 1L) cohort$size else ""
+    )
+  }
+  as.data.frame(c(rows, shared), stringsAsFactors = FALSE)
+}
+
+condition_text <- function(x) {
+  paste(names(x), unlist(x), sep = " = ", collapse = ", ")
+}
+
+# What a forecast can rest on, as labels named by ID.
+forecast_basis_choices <- function(record) {
+  worlds <- Filter(world_has_rate, record$model_worlds)
+  c(
+    stats::setNames(
+      vapply(worlds, function(w) paste("Model:", w$title), character(1)),
+      vapply(worlds, `[[`, character(1), "id")
+    ),
+    rate_basis_choices(record)
+  )
+}
+
+# Forecasts that were not replaced, as labels named by ID.
+forecast_choices <- function(record, open = FALSE) {
+  done <- replaced_forecasts(record)
+  if (open) {
+    done <- c(
+      done,
+      vapply(
+        record$forecast_assessments,
+        `[[`,
+        character(1),
+        "commitment_id"
+      )
+    )
+  }
+  kept <- Filter(function(f) !f$id %in% done, record$forecasts)
+  stats::setNames(
+    vapply(kept, forecast_title, character(1)),
+    vapply(kept, `[[`, character(1), "id")
+  )
+}
+
+forecast_title <- function(x) {
+  sprintf(
+    "%s, %s from %s, by %s",
+    x$offer,
+    format_count(x$cohort$size),
+    x$source,
+    substr(x$horizon, 1, 10)
   )
 }
 
