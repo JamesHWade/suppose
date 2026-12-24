@@ -4,7 +4,7 @@
       inquiry_extra_tools("unknown")
     Condition
       Error in `inquiry_extra_tools()`:
-      ! Choose supported Deputy tool bundles.
+      ! Choose supported tool bundles.
 
 # tool forms preserve typed arguments and exact source words
 

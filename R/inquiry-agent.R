@@ -7,17 +7,46 @@ deputy_version <- "0.0.0.9002"
 #' The returned Deputy Agent is passed directly to `shinychat::chat_server()`.
 #' Suppose attaches its four session-bound inquiry tools. Deputy owns model
 #' execution, permissions, usage limits, streaming and cancellation. Optional
-#' Deputy bundles are disabled by default and can be enabled in the Tools modal.
+#' bundles of tools are disabled by default and can be enabled in the Tools modal.
+#'
+#' @section Running code:
+#' Two bundles run code, and both keep its objects for one conversation.
+#'
+#' `console` runs R, Python and SQL (through DuckDB) in an operating-system
+#' sandbox. It needs
+#' [mcp.console](https://posit-dev.github.io/mcp-console/r/), which starts the
+#' `mcp-console` program from the `PATH`, or gets it with uv.
+#'
+#' * Code can write only to a temporary folder, which is removed when the
+#'   conversation closes. It has no network access.
+#' * Code can read the files that your account can read, and what it prints goes
+#'   to your model provider. Suppose blocks the usual places for keys, such as
+#'   `~/.Renviron` and `~/.ssh`, and passes on none of your environment
+#'   variables except ordinary system ones. Other private files stay readable.
+#' * If code needs a package that is missing, Console can download and install
+#'   it into its own cache. That is a separate step with its own sandbox.
+#' * Console keeps a recording of all code and output, by default under
+#'   `~/.agents/console/sessions`. Nothing is removed from it, and it stays
+#'   after the conversation closes.
+#'
+#' Suppose sets these limits itself. Your global Console settings still apply to
+#' the rest, such as languages, packages and caches. Settings inside the working
+#' folder are ignored, because they can choose which programs to run.
+#'
+#' `r` runs R in a separate process without a sandbox, with your account's
+#' access. It needs nothing beyond Deputy.
 #' @param chat An ellmer Chat, defaulting to [suppose_muse()].
 #' @param usage_limits Optional Deputy UsageLimits. Defaults to eight model
 #'   requests and sixteen tool calls per response, failing on limit exhaustion.
 #' @param context_policy Optional Deputy ContextPolicy.
-#' @param bundles Optional Deputy bundles: `files`, `write`, `web`, `r`, `shell`.
+#' @param bundles Optional bundles of tools: `files`, `write`, `web`, `console`,
+#'   `r`, `shell`. See "Running code" for `console` and `r`.
 #' @param working_dir Existing working folder. File writes are restricted to this
 #'   folder. File reads and trusted R/shell execution use the local account's access;
-#'   the working folder is not an OS sandbox.
+#'   the working folder is not an OS sandbox. `console` starts in this folder.
 #' @param conversation_id Immutable identity for this open conversation.
-#'   Defaults to a fresh local identifier. Reopening creates a new R process.
+#'   Defaults to a fresh local identifier. Reopening starts R and Console again,
+#'   without earlier objects.
 #' @return A fresh `deputy::Agent` for one workbench session.
 #' @export
 suppose_agent <- function(
@@ -30,6 +59,9 @@ suppose_agent <- function(
 ) {
   rlang::check_installed("deputy", version = deputy_version)
   extras <- inquiry_extra_tools(bundles)
+  if ("console" %in% bundles) {
+    check_console_installed()
+  }
   check_text(working_dir, "working_dir")
   if (!dir.exists(working_dir)) {
     abort_suppose("Choose an existing working folder.", "tools")
@@ -105,31 +137,57 @@ deputy_run_receipt <- function(agent) {
   )
 }
 
-# Deputy's Agent with the inquiry's R session and tool settings. Streaming is
-# Deputy's own: it takes shinychat's spliced input and resets a reused
-# cancelled controller once a run is accepted.
+# Deputy's Agent with the inquiry's R session, Console and tool settings.
+# Streaming is Deputy's own: it takes shinychat's spliced input and resets a
+# reused cancelled controller once a run is accepted.
 inquiry_agent_class <- function(
   rebuild = NULL,
   config = NULL,
   extras = list()
 ) {
-  self <- private <- NULL # R6 supplies these bindings.
+  self <- private <- super <- NULL # R6 supplies these bindings.
   R6::R6Class(
     "SupposeAgent",
     inherit = deputy::Agent,
-    private = list(inquiry_runtime = NULL),
+    private = list(inquiry_runtime = NULL, inquiry_console = NULL),
     public = list(
       inquiry_config = function() config,
       inquiry_extra_tools = function() {
-        if (!"r" %in% config$bundles) {
-          return(extras)
+        tools <- extras
+        if ("r" %in% config$bundles) {
+          if (is.null(private$inquiry_runtime)) {
+            private$inquiry_runtime <- deputy::RSession$new(self)
+          }
+          tools <- c(
+            Filter(function(tool) tool@name != "run_r_code", tools),
+            private$inquiry_runtime$tools()
+          )
         }
-        if (is.null(private$inquiry_runtime)) {
-          private$inquiry_runtime <- deputy::RSession$new(self)
+        if ("console" %in% config$bundles) {
+          if (is.null(private$inquiry_console)) {
+            private$inquiry_console <- console_session(config$working_dir)
+          }
+          tools <- c(tools, list(private$inquiry_console$tool))
         }
-        c(
-          Filter(function(tool) tool@name != "run_r_code", extras),
-          private$inquiry_runtime$tools()
+        tools
+      },
+      # A cell can use what the cell before it made, so Console's calls run in
+      # order. The controller is how Stop reaches a cell that is running.
+      stream_async = function(
+        ...,
+        tool_mode = c("concurrent", "sequential"),
+        controller = NULL
+      ) {
+        tool_mode <- match.arg(tool_mode)
+        if (!is.null(private$inquiry_console)) {
+          tool_mode <- "sequential"
+          controller <- controller %||% ellmer::stream_controller()
+          private$inquiry_console$watch(controller)
+        }
+        super$stream_async(
+          ...,
+          tool_mode = tool_mode,
+          controller = controller
         )
       },
       inquiry_close = function() {
@@ -137,6 +195,10 @@ inquiry_agent_class <- function(
           private$inquiry_runtime$close()
         }
         private$inquiry_runtime <- NULL
+        if (!is.null(private$inquiry_console)) {
+          # Kept, so that nothing starts it again after this agent has closed.
+          private$inquiry_console$close()
+        }
         invisible(NULL)
       },
       inquiry_r_status = function() {

@@ -1,4 +1,4 @@
-await_r <- function(p) {
+await_r <- function(p, seconds = 10) {
   done <- FALSE
   value <- NULL
   promises::then(
@@ -12,7 +12,7 @@ await_r <- function(p) {
       done <<- TRUE
     }
   )
-  deadline <- Sys.time() + 10
+  deadline <- Sys.time() + seconds
   while (!done && Sys.time() < deadline) {
     later::run_now(0.05)
   }
@@ -24,6 +24,16 @@ await_r <- function(p) {
   }
   value
 }
+
+# Read a stream to its end, as shinychat does. Its last value is coro's marker.
+drain_stream <- function(stream) {
+  repeat {
+    if (identical(await_r(stream()), quote(.__exhausted__.))) {
+      return(invisible(NULL))
+    }
+  }
+}
+
 r_text <- function(x) {
   paste(
     vapply(

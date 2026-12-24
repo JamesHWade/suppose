@@ -21,14 +21,16 @@ requests and sixteen tool calls per response, failing on limit exhaustion.}
 
 \item{context_policy}{Optional Deputy ContextPolicy.}
 
-\item{bundles}{Optional Deputy bundles: \code{files}, \code{write}, \code{web}, \code{r}, \code{shell}.}
+\item{bundles}{Optional bundles of tools: \code{files}, \code{write}, \code{web}, \code{console},
+\code{r}, \code{shell}. See "Running code" for \code{console} and \code{r}.}
 
 \item{working_dir}{Existing working folder. File writes are restricted to this
 folder. File reads and trusted R/shell execution use the local account's access;
-the working folder is not an OS sandbox.}
+the working folder is not an OS sandbox. \code{console} starts in this folder.}
 
 \item{conversation_id}{Immutable identity for this open conversation.
-Defaults to a fresh local identifier. Reopening creates a new R process.}
+Defaults to a fresh local identifier. Reopening starts R and Console again,
+without earlier objects.}
 }
 \value{
 A fresh \code{deputy::Agent} for one workbench session.
@@ -37,5 +39,35 @@ A fresh \code{deputy::Agent} for one workbench session.
 The returned Deputy Agent is passed directly to \code{shinychat::chat_server()}.
 Suppose attaches its four session-bound inquiry tools. Deputy owns model
 execution, permissions, usage limits, streaming and cancellation. Optional
-Deputy bundles are disabled by default and can be enabled in the Tools modal.
+bundles of tools are disabled by default and can be enabled in the Tools modal.
 }
+\section{Running code}{
+
+Two bundles run code, and both keep its objects for one conversation.
+
+\code{console} runs R, Python and SQL (through DuckDB) in an operating-system
+sandbox. It needs
+\href{https://posit-dev.github.io/mcp-console/r/}{mcp.console}, which starts the
+\code{mcp-console} program from the \code{PATH}, or gets it with uv.
+\itemize{
+\item Code can write only to a temporary folder, which is removed when the
+conversation closes. It has no network access.
+\item Code can read the files that your account can read, and what it prints goes
+to your model provider. Suppose blocks the usual places for keys, such as
+\verb{~/.Renviron} and \verb{~/.ssh}, and passes on none of your environment
+variables except ordinary system ones. Other private files stay readable.
+\item If code needs a package that is missing, Console can download and install
+it into its own cache. That is a separate step with its own sandbox.
+\item Console keeps a recording of all code and output, by default under
+\verb{~/.agents/console/sessions}. Nothing is removed from it, and it stays
+after the conversation closes.
+}
+
+Suppose sets these limits itself. Your global Console settings still apply to
+the rest, such as languages, packages and caches. Settings inside the working
+folder are ignored, because they can choose which programs to run.
+
+\code{r} runs R in a separate process without a sandbox, with your account's
+access. It needs nothing beyond Deputy.
+}
+

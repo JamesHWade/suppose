@@ -150,17 +150,43 @@ a review does not require declaring a winner.
 
 ## Run and retain calculations
 
-Enable **Run R code** under **Tools** when you need calculations or static plots.
-One persistent R process supports follow-up requests in the open conversation.
-**Saved R analyses** retains code, ordered output, and static plots.
+Two tools run code when you need calculations or static plots. Both keep their
+objects for follow-up requests in the open conversation.
 
-Switching or reopening a conversation starts a fresh process. Saved results
-remain, but variables must be recreated from code. Arbitrary interactive widgets
-and rich HTML tables are not supported by this runtime.
+**Run R, Python and SQL in a sandbox** uses
+[Console](https://posit-dev.github.io/mcp-console/), which you install once:
+
+```{r console, eval=FALSE}
+pak::pak("posit-dev/mcp-console/r@v0.4.0")
+```
+
+It also needs the `mcp-console` program. Suppose looks for it on the `PATH`, then
+asks [uv](https://docs.astral.sh/uv/) for it. Turn the tool on under **Tools**, or
+for every session:
+
+```{r console-agent, eval=FALSE}
+suppose_app(agent_factory = function() suppose_agent(bundles = "console"))
+```
+
+Code can read your files but cannot change them, and it has no network access.
+What it prints goes to your model provider, like the rest of the conversation.
+Suppose blocks the usual places for keys, such as `~/.Renviron` and `~/.ssh`, but
+other private files stay readable. Console keeps its own recording of all code and
+output, by default under `~/.agents/console/sessions`. The first cell can take a
+minute, because Console prepares Python and DuckDB. `?suppose_agent` has the
+details.
+
+**Run R code** runs R with your account's access and no sandbox. It needs nothing
+else to install. **Saved R analyses** retains its code, ordered output, and static
+plots.
+
+Switching or reopening a conversation starts afresh. Saved results remain, but
+variables must be recreated from code. Arbitrary interactive widgets and rich HTML
+tables are not supported by either tool.
 
 Optional tool bundles start disabled. File writes use the chosen working folder;
-R and shell run with the local account's access and can write or use the network.
-They are trusted execution capabilities, not an operating-system sandbox.
+**Run R code** and **Run shell commands** use the local account's access and can
+write or use the network. Turn them on only for work you trust.
 **Settings** controls request, tool, token, and estimated-cost limits; token and
 cost limits can overshoot by one response. **Activity** shows usage and outcomes.
 

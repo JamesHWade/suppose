@@ -22,6 +22,11 @@ inquiry_tool_bundles <- function() {
       detail = "Find information online and read web pages.",
       tools = c("web_search", "web_fetch")
     ),
+    console = list(
+      label = "Run R, Python and SQL in a sandbox",
+      detail = "Run calculations, queries and simulations, create plots, and revise them in conversation. Code can read local files, but cannot change them or use the network.",
+      tools = "send"
+    ),
     r = list(
       label = "Run R code",
       detail = "Run calculations and simulations, create plots, and revise them in conversation. Can also change files and access the network.",
@@ -41,14 +46,17 @@ inquiry_extra_tools <- function(bundles) {
       anyNA(bundles) ||
       !all(bundles %in% names(inquiry_tool_bundles()))
   ) {
-    abort_suppose("Choose supported Deputy tool bundles.", "tools")
+    abort_suppose("Choose supported tool bundles.", "tools")
   }
-  names <- unlist(lapply(
-    inquiry_tool_bundles()[unique(bundles)],
-    `[[`,
-    "tools"
-  ))
+  names <- inquiry_bundle_tool_names(bundles)
   Filter(function(tool) tool@name %in% names, deputy::tools_all())
+}
+
+inquiry_bundle_tool_names <- function(bundles) {
+  unlist(
+    lapply(inquiry_tool_bundles()[unique(bundles)], `[[`, "tools"),
+    use.names = FALSE
+  )
 }
 
 # Deputy decides from a tool's annotations whether a policy allows it, and
@@ -92,11 +100,6 @@ inquiry_permissions <- function(bundles, working_dir) {
     "ask_user",
     "deputy_read_tool_result"
   )
-  extra <- vapply(
-    inquiry_extra_tools(bundles),
-    function(tool) tool@name,
-    character(1)
-  )
   deputy::Permissions(
     mode = "standard",
     file_read = "files" %in% bundles,
@@ -105,7 +108,7 @@ inquiry_permissions <- function(bundles, working_dir) {
     r_code = "r" %in% bundles,
     web = "web" %in% bundles,
     install_packages = FALSE,
-    tool_allowlist = c(core, extra)
+    tool_allowlist = c(core, inquiry_bundle_tool_names(bundles))
   )
 }
 

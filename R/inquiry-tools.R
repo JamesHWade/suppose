@@ -35,6 +35,7 @@ inquiry_tool_choices <- function(tools) {
     write_file = "Write a file",
     edit_file = "Edit a file",
     multi_edit = "Make multiple file edits",
+    send = "Run R, Python or SQL in the sandbox",
     run_r_code = "Run R code",
     run_bash = "Run a shell command",
     web_fetch = "Read a web page",

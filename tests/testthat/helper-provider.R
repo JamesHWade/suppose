@@ -1,17 +1,19 @@
 # A scripted OpenAI-compatible provider in a background R process. A request
 # that is not answering a tool gets one call to `tool_name`; a request that
 # carries the tool's result gets a short text reply. Deputy then runs a real
-# turn, so its permission checks apply as they do in the workbench.
+# turn, so its permission checks apply as they do in the workbench. `more`
+# holds the arguments of further calls to make in the same response.
 local_scripted_provider <- function(
   tool_name,
   arguments,
+  more = list(),
   env = parent.frame()
 ) {
   skip_if_not_installed("callr")
   skip_if_not_installed("httpuv")
   port <- httpuv::randomPort()
   process <- callr::r_bg(
-    function(port, tool_name, arguments) {
+    function(port, tool_name, calls) {
       json <- function(x) {
         as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"))
       }
@@ -21,19 +23,23 @@ local_scripted_provider <- function(
         total_tokens = 15L
       )
       reply <- function(body) {
-        messages <- body$messages
-        answering <- identical(messages[[length(messages)]]$role, "tool")
-        call <- list(
-          id = "scripted_call",
-          type = "function",
-          `function` = list(name = tool_name, arguments = json(arguments))
-        )
+        # ellmer puts a result made of text and images in a further message.
+        roles <- vapply(body$messages, function(m) m$role, character(1))
+        answering <- "tool" %in% roles
+        calls <- lapply(seq_along(calls), function(i) {
+          list(
+            index = i - 1L,
+            id = paste0("scripted_call_", i),
+            type = "function",
+            `function` = list(name = tool_name, arguments = json(calls[[i]]))
+          )
+        })
         finish <- if (answering) "stop" else "tool_calls"
         if (!isTRUE(body$stream)) {
           message <- if (answering) {
             list(role = "assistant", content = "Scripted reply.")
           } else {
-            list(role = "assistant", content = NULL, tool_calls = list(call))
+            list(role = "assistant", content = NULL, tool_calls = calls)
           }
           return(list(
             type = "application/json",
@@ -53,7 +59,7 @@ local_scripted_provider <- function(
         delta <- if (answering) {
           list(role = "assistant", content = "Scripted reply.")
         } else {
-          list(role = "assistant", tool_calls = list(c(list(index = 0L), call)))
+          list(role = "assistant", tool_calls = calls)
         }
         chunk <- function(choices, extra = list()) {
           paste0(
@@ -101,7 +107,11 @@ local_scripted_provider <- function(
         })
       )
     },
-    args = list(port = port, tool_name = tool_name, arguments = arguments)
+    args = list(
+      port = port,
+      tool_name = tool_name,
+      calls = c(list(arguments), more)
+    )
   )
   withr::defer(process$kill(), envir = env)
   deadline <- Sys.time() + 20

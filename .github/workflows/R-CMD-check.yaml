@@ -22,7 +22,8 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
-      # alloptr has no public source. The tests that need it skip.
+      # alloptr has no public source, and mcp.console would bring development
+      # versions of ellmer and S7. The tests that need either one skip.
       _R_CHECK_FORCE_SUGGESTS_: false
 
     steps:
@@ -35,7 +36,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck, alloptr=?ignore
+          extra-packages: any::rcmdcheck, alloptr=?ignore, mcp.console=?ignore
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
