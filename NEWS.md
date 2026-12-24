@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `import_cohorts()` reads results from people or accounts, as totals for each cohort or one row for each unit, with no laboratory columns. It keeps what people did apart from what they said: interviews and surveys stay in the record but can never update a rate or test a claim about behavior.
+
+* `update_rate()` learns from cohort results exactly and leaves the original belief unchanged. It reports results that surprise the belief, cohorts that differ by more than chance, and outcomes that are not known yet. `record_cohorts()` and `record_rate()` keep results, beliefs, updates and scenarios in the record. Records that hold them use schema 16, which earlier versions of Suppose cannot read.
+
 * `rate_judgment()` and `rate_prior()` turn what someone expects of a rate, such as the share of accounts that buy, into a Beta distribution, and report how well it matches the answer. `predict_rate()` shows what the belief implies for a cohort of any size. It separates doubt about the rate from chance variation in the cohort, and compares two offers by difference and by relative lift. `rate_scenario()` answers a what-if question, which is kept apart from a forecast. Nothing is sampled, so results do not vary between runs.
 
 * `inspect_model()` accepts models of several outcome categories: `cumulative()` for ordered ones and `categorical()` for unordered ones. The workbench plots each category's probability and summarizes the chance of reaching a category, or of a chosen one. `suppose_model_example("ordinal")` is an example.

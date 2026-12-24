@@ -471,7 +471,7 @@ commit_regression_test <- function(
     x$regression_commitments,
     list(seal(unclass(plan), "suppose_regression_commitment"))
   )
-  x$schema_version <- 13L
+  x$schema_version <- max(x$schema_version, 13L)
   validate_record(x)
   x
 }
@@ -627,7 +627,7 @@ record_regression_test_data <- function(
     "suppose_regression_test_data"
   )
   x$regression_test_data <- c(x$regression_test_data, list(attachment))
-  x$schema_version <- 13L
+  x$schema_version <- max(x$schema_version, 13L)
   validate_record(x)
   x
 }
@@ -871,7 +871,7 @@ assess_regression_test <- function(
     x$regression_assessments,
     list(seal(result, "suppose_regression_assessment"))
   )
-  x$schema_version <- 13L
+  x$schema_version <- max(x$schema_version, 13L)
   validate_record(x)
   x
 }

@@ -196,8 +196,8 @@ fit_beta_quantiles <- function(probabilities, values) {
 #'   rate. The default, `0.01`, is one percentage point.
 #' @return A proposed `suppose_rate_prior` with each offer's distribution and how
 #'   well it matches what was said.
-#' @seealso [predict_rate()] to see what the belief implies, and
-#'   [rate_scenario()] to explore other conditions.
+#' @seealso [predict_rate()] to see what the belief implies, [rate_scenario()] to
+#'   explore other conditions, and [update_rate()] to learn from results.
 #' @export
 #' @examples
 #' adoption <- claim(
@@ -491,17 +491,19 @@ compare_rates <- function(first, second, sizes, minimum_difference) {
 }
 
 rate_basis <- function(x, call = rlang::caller_env()) {
-  if (!is.list(x) || !identical(x$type, "suppose_rate_prior")) {
+  type <- if (is.list(x)) x$type
+  if (!rlang::is_string(type, c("suppose_rate_prior", "suppose_rate_update"))) {
     abort_suppose(
-      "{.arg x} must come from {.fn rate_prior}.",
+      "{.arg x} must come from {.fn rate_prior} or {.fn update_rate}.",
       call = call
     )
   }
-  check_seal(x, x$type)
+  check_seal(x, type)
+  prior <- type == "suppose_rate_prior"
   list(
     id = x$id,
-    claim_id = x$claim$id,
-    threshold = x$claim$threshold,
+    claim_id = if (prior) x$claim$id else x$claim_id,
+    threshold = if (prior) x$claim$threshold else x$threshold,
     offers = lapply(x$offers, `[`, c("offer", "alpha", "beta"))
   )
 }
@@ -551,7 +553,7 @@ rate_cohort_sizes <- function(
 #' a Beta-Binomial one, so cohort results are exact. Two offers are compared by
 #' numerical integration: the difference is the second rate minus the first, and
 #' the relative lift is that difference divided by the first rate.
-#' @param x A result of [rate_prior()].
+#' @param x A result of [rate_prior()] or [update_rate()].
 #' @param cohort_size How many people are offered it. With two offers, one number
 #'   for both or one named number for each.
 #' @param threshold Rate to compare with, by default the claim's own. Changing it
@@ -617,7 +619,7 @@ predict_rate <- function(
 #' region would do to it. When you name `conditions`, either state the rate you
 #' assume under them, or accept that the scenario uses the offer's rate
 #' unchanged. The result says which of the two applies.
-#' @param x A result of [rate_prior()].
+#' @param x A result of [rate_prior()] or [update_rate()].
 #' @param label Short name for the scenario.
 #' @param cohort_size How many people are offered it.
 #' @param offer Which offer the scenario starts from. Needed when there are two.

@@ -316,3 +316,55 @@ test_that("a linked commitment must match an accepted planning choice", {
   )
   expect_identical(x$regression_commitments[[1]]$plan_id, args$plan_id)
 })
+
+test_that("later regression work keeps the record's newer schema", {
+  f <- regression_research_fixture()
+  # Cohort results need schema 16, and may sit beside a regression.
+  f$record <- record_cohorts(f$record, cohort_import(), "Orders")
+  attached <- regression_research_attach(f)
+  assessed <- assess_regression_test(
+    attached,
+    f$id,
+    "Reviewer",
+    "The cohort is complete",
+    TRUE
+  )
+  expect_length(assessed$regression_assessments, 1)
+  # The same plan, frozen in a record that already holds cohort results.
+  planned <- record_cohorts(f$before, cohort_import(), "Orders")
+  f$clock$now <- "2026-01-01T12:00:00Z"
+  plan <- plan_regression_test(
+    planned,
+    f$design$regression_id,
+    f$data[c("observation_id", "condition", "temperature", "duration")],
+    "future:regression",
+    "randomized-v1",
+    "2026-01-03T12:00:00Z",
+    "Temperature mean contrast",
+    "intervention",
+    "Randomized independent preparations at a fixed collection time"
+  )
+  frozen <- commit_regression_test(
+    planned,
+    plan,
+    "Reviewer",
+    "Challenge the fitted predictions",
+    TRUE,
+    TRUE
+  )
+  checked <- record_regression_sensitivity(
+    planned,
+    sensitivity_regression(
+      planned,
+      f$design$regression_id,
+      f$design$contrast,
+      draws = 200
+    ),
+    "Reviewer",
+    "Inspect assumption dependence",
+    TRUE
+  )
+  for (x in list(attached, assessed, frozen, checked)) {
+    expect_equal(x$schema_version, 16)
+  }
+})

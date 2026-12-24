@@ -50,6 +50,6 @@ prior
 predict_rate(prior, cohort_size = 120)
 }
 \seealso{
-\code{\link[=predict_rate]{predict_rate()}} to see what the belief implies, and
-\code{\link[=rate_scenario]{rate_scenario()}} to explore other conditions.
+\code{\link[=predict_rate]{predict_rate()}} to see what the belief implies, \code{\link[=rate_scenario]{rate_scenario()}} to
+explore other conditions, and \code{\link[=update_rate]{update_rate()}} to learn from results.
 }
