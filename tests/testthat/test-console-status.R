@@ -131,12 +131,24 @@ test_that("Console is offered before R, and only when it is installed", {
   page <- open()
   place <- function(id) regexpr(paste0("tools_enable_", id), page)
   expect_lt(place("console"), place("r\""))
-  expect_no_match(page, "fieldset disabled")
+  switches <- function(page) {
+    parts <- strsplit(page, "<fieldset", fixed = TRUE)[[1]][-1]
+    disabled <- startsWith(parts, " disabled")
+    names(disabled) <- sub(
+      '(?s).*?id="tools_enable_([a-z]+)".*',
+      "\\1",
+      parts,
+      perl = TRUE
+    )
+    disabled
+  }
+  expect_false(any(switches(page)))
   # Nothing that runs code is on until the person turns it on.
   expect_no_match(page, "tools_enable_[^>]*checked")
 
   local_mocked_bindings(console_installed = function() FALSE)
-  expect_match(open(), "<fieldset disabled[^>]*>.{0,200}tools_enable_console")
+  page <- open()
+  expect_identical(names(which(switches(page))), "console")
 })
 
 test_that("turning Console on turns unsandboxed R off, once", {
