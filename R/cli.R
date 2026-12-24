@@ -38,6 +38,7 @@ record_summary <- function(x) {
     model_extensions = plain(x$model_extensions),
     predictor_datasets = plain(x$predictors),
     regressions = plain(x$regressions),
+    regression_search_history = plain(regression_search_history(x)),
     research_designs = plain(x$research_designs),
     regression_tests = plain(regression_test_inventory(x)),
     regression_test_data = plain(x$regression_test_data),

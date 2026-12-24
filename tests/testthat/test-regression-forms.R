@@ -7,7 +7,8 @@ test_that("regression form drafts survive native history without fitting", {
   chat$session$tools(id)[[7]](
     request,
     "Inspect predictor effects",
-    predictors = c("temperature", "duration"),
+    baseline = list(predictors = "temperature"),
+    extended = list(predictors = c("temperature", "duration")),
     location = 54
   )
   expect_length(chat$published$drafts, 0)
@@ -22,7 +23,11 @@ test_that("regression form drafts survive native history without fitting", {
   restored <- decode_inquiry_history(encoded)
   expect_identical(restored$forms$regression$id, draft$id)
   expect_identical(
-    restored$forms$regression$values$predictors,
+    restored$forms$regression$values$baseline$predictors,
+    "temperature"
+  )
+  expect_identical(
+    restored$forms$regression$values$extended$predictors,
     c("temperature", "duration")
   )
   expect_length(restored$record$regressions, 0)
@@ -57,62 +62,98 @@ test_that("reopening uses the latest reviewed model settings rather than generic
     list()
   ))$record
   defaults <- regression_form_defaults(restored)
-  expect_identical(defaults$predictors, c("temperature", "duration"))
+  expect_identical(defaults$baseline$predictors, "temperature")
+  expect_identical(defaults$extended$predictors, c("temperature", "duration"))
   expect_equal(defaults$effect_sd, 20)
   expect_equal(defaults$noise_sd, 3)
   expect_equal(defaults$location, 54)
 })
 
-test_that("a reviewed model the form cannot show is not restored as another one", {
+test_that("a reviewed model of any shape is restored whole", {
   f <- regression_fixture(24)
-  review <- function(record, baseline, extended = NULL) {
-    spec <- regression_prior(
-      record,
-      f$design$id,
-      baseline = baseline,
-      extended = extended,
-      location = 54,
-      intercept_sd = 10,
-      effect_sd = 20,
-      noise_sd = 3
-    )
-    record_regression(
-      record,
-      fit_regression(record, spec, TRUE, TRUE, draws = 200),
-      "baseline",
-      "Reviewer",
-      "Keep this model",
-      TRUE
-    )
-  }
   both <- regression_model(c("temperature", "duration"))
   curved <- regression_model(
     "temperature",
     derived = feature_log("duration", "Diminishing returns with time")
   )
-  start <- regression_form_defaults(f$record)
-  notice <- function(record) {
-    shown <- NULL
+  for (model in list(both, curved)) {
+    spec <- regression_prior(
+      f$record,
+      f$design$id,
+      baseline = model,
+      location = 54,
+      intercept_sd = 10,
+      effect_sd = 20,
+      noise_sd = 3
+    )
+    x <- record_regression(
+      f$record,
+      fit_regression(f$record, spec, TRUE, TRUE, draws = 200),
+      "baseline",
+      "Reviewer",
+      "Keep this model",
+      TRUE
+    )
+    defaults <- regression_form_defaults(x)
+    expect_null(defaults$extended)
+    again <- regression_form_preview(x, defaults)
+    expect_identical(again$models, spec$models)
+    expect_identical(again$priors, spec$priors)
+  }
+})
+
+test_that("a draft saved before derived features keeps its models and settings", {
+  f <- regression_fixture(12)
+  models <- function(spec) lapply(spec$models, `[[`, "model_terms")
+  reopen <- function(predictors) {
+    draft <- seal(
+      list(
+        form = "regression",
+        base_id = proposal_basis_id(f$record),
+        values = list(
+          design_id = f$design$id,
+          predictors = predictors,
+          location = 57,
+          intercept_sd = 8,
+          effect_sd = 6,
+          noise_sd = 4,
+          noise_shape = 5
+        )
+      ),
+      "suppose_form_draft"
+    )
+    encoded <- encode_inquiry_history(
+      f$record,
+      NULL,
+      list(),
+      forms = list(regression = draft)
+    )
+    spec <- NULL
     shiny::testServer(
       function(input, output, session) {
-        regression_server("r", shiny::reactiveVal(record), function() NULL)
+        controller <- regression_server(
+          "r",
+          shiny::reactiveVal(f$record),
+          function() NULL
+        )
       },
-      shown <<- output[["r-model_selection"]]$html
+      {
+        controller$restore(decode_inquiry_history(encoded)$forms$regression)
+        session$flushReact()
+        spec <<- controller$prior()$spec
+      }
     )
-    as.character(shown)
-  }
-  for (model in list(both, curved)) {
-    x <- review(f$record, model)
-    expect_identical(regression_form_defaults(x), start)
-    expect_match(notice(x), "cannot show")
+    spec
   }
 
-  # One it can show, reviewed later, is restored as before.
-  x <- review(x, regression_model("duration"), both)
+  both <- reopen(c("temperature", "duration"))
   expect_identical(
-    regression_form_defaults(x)$predictors,
-    c("duration", "temperature")
+    models(both),
+    list("temperature", c("temperature", "duration"))
   )
-  expect_equal(regression_form_defaults(x)$location, 54)
-  expect_no_match(notice(x), "cannot show")
+  expect_equal(
+    both$settings[c("location", "intercept_sd", "effect_sd", "noise_shape")],
+    list(location = 57, intercept_sd = 8, effect_sd = 6, noise_shape = 5)
+  )
+  expect_identical(models(reopen("duration")), list("duration"))
 })

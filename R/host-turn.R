@@ -304,38 +304,51 @@ host_session <- function(store, key, turn, words) {
 # A tool's arguments as the tool declares them. Over MCP they arrive as
 # parsed JSON, where an array is a list; ellmer converts them the same way
 # before it calls a tool.
+host_coerce_type <- function(value, type) {
+  if (S7::S7_inherits(type, ellmer::TypeObject) && is.list(value)) {
+    props <- type@properties
+    for (nm in intersect(names(value), names(props))) {
+      if (!is.null(value[[nm]])) {
+        value[nm] <- list(host_coerce_type(value[[nm]], props[[nm]]))
+      }
+    }
+    return(value)
+  }
+  if (S7::S7_inherits(type, ellmer::TypeArray) && is.list(value)) {
+    items <- type@items
+    if (S7::S7_inherits(items, ellmer::TypeObject)) {
+      return(lapply(value, host_coerce_type, type = items))
+    }
+    scalar <- vapply(
+      value,
+      function(v) is.atomic(v) && length(v) == 1L,
+      logical(1)
+    )
+    if (all(scalar)) {
+      if (!length(value) && S7::S7_inherits(items, ellmer::TypeBasic)) {
+        return(switch(
+          items@type,
+          number = numeric(),
+          integer = integer(),
+          boolean = logical(),
+          character()
+        ))
+      }
+      return(unlist(value, use.names = FALSE))
+    }
+    return(value)
+  }
+  if (is.list(value) && length(value) == 1L && is.atomic(value[[1]])) {
+    return(value[[1]])
+  }
+  value
+}
+
 host_tool_arguments <- function(tool, arguments) {
   types <- tool@arguments@properties
   arguments <- arguments[!vapply(arguments, is.null, logical(1))]
   for (name in intersect(names(arguments), names(types))) {
-    value <- arguments[[name]]
-    type <- types[[name]]
-    if (S7::S7_inherits(type, ellmer::TypeArray) && is.list(value)) {
-      scalar <- vapply(
-        value,
-        function(v) is.atomic(v) && length(v) == 1L,
-        logical(1)
-      )
-      if (all(scalar)) {
-        items <- type@items
-        value <- if (
-          !length(value) && S7::S7_inherits(items, ellmer::TypeBasic)
-        ) {
-          switch(
-            items@type,
-            number = numeric(),
-            integer = integer(),
-            boolean = logical(),
-            character()
-          )
-        } else {
-          unlist(value, use.names = FALSE)
-        }
-      }
-    } else if (is.list(value) && length(value) == 1L && is.atomic(value[[1]])) {
-      value <- value[[1]]
-    }
-    arguments[name] <- list(value)
+    arguments[name] <- list(host_coerce_type(arguments[[name]], types[[name]]))
   }
   arguments
 }

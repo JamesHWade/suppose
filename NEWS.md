@@ -1,5 +1,13 @@
 # suppose (development version)
 
+* The regression drawer and the assistant can propose, compare and retain models with derived features, including one that replaces a predictor, such as log(duration) in place of duration.
+
+* `plot_regression(view = "disagreement")` shows where two fitted models predict different means, and names the values at which any other predictors are held.
+
+* Predictive checks now look for curvature and pairwise interactions that a model leaves out. Residual checks flag only a pattern stronger than the model reproduces.
+
+* Suppose counts the regressions retained on each dataset and warns when repeated leave-one-out comparisons make the best score look better than it is.
+
 * `regression_prior()` now takes a `baseline` model and an optional `extended` model, each built with `regression_model()`, instead of one ordered set of predictors. A model can use one to five measured predictors and up to eight terms.
 
 * Regressions can include reviewed derived features: `feature_interaction()`, `feature_quadratic()`, `feature_log()`, `feature_sqrt()`, `feature_reciprocal()` and `feature_arrhenius()`. Each needs a scientific rationale. Their constants come from predictor values and never from outcomes, and `predict_regression()` still takes the original columns in the original units.

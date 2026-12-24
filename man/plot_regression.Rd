@@ -2,7 +2,7 @@
 % Please edit documentation in R/plot-regression.R
 \name{plot_regression}
 \alias{plot_regression}
-\title{Inspect regression priors, predictions, checks and comparisons}
+\title{Inspect regression priors, predictions, checks, comparisons, and disagreement}
 \usage{
 plot_regression(
   x,
@@ -11,18 +11,34 @@ plot_regression(
  } else {
     
     "prediction"
- }
+ },
+  focal = NULL,
+  grid_n = 20L
 )
 }
 \arguments{
 \item{x}{A result from \code{\link[=regression_prior]{regression_prior()}} or \code{\link[=fit_regression]{fit_regression()}}.}
 
-\item{view}{\code{prior}, \code{prediction}, \code{checks}, \code{residuals}, or \code{comparison}.
-A prior specification supports only \code{prior}.}
+\item{view}{One of \code{"prior"}, \code{"prediction"}, \code{"checks"}, \code{"residuals"},
+\code{"comparison"}, or \code{"disagreement"}. A prior specification supports only
+\code{"prior"}.}
+
+\item{focal}{Optional character vector of 1 or 2 source predictor names for
+\code{"disagreement"} view. Defaults to the extended or interacting predictors
+(up to 2).}
+
+\item{grid_n}{Number of grid points per focal predictor for \code{"disagreement"}
+view (5 to 22 for two focal predictors, 5 to 100 for one; default 20).}
 }
 \value{
-A ggplot. Predictive intervals contain central 90\% probability.
+A ggplot object. Predictive intervals contain central 90\%
+probability.
 }
 \description{
-Inspect regression priors, predictions, checks and comparisons
+Visualizes reviewed regression specifications and fitted results across
+\verb{1–5} predictors and derived features. In \code{"disagreement"} view, compares
+baseline and extended predictions across a feasible grid over 1 or 2 focal
+predictors while holding any remaining predictors in 3–5D models at their
+declared reference values, or at the middle of their measured range when a
+derived feature cannot be computed there, and captioning those settings.
 }

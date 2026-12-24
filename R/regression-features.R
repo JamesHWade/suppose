@@ -950,3 +950,82 @@ regression_comparison_type <- function(frozen_models) {
     ))
   if (base_in_ext) "nested" else "non_nested"
 }
+
+# Build a derived feature from its plain description: a kind, its predictors, a
+# rationale and, for a log ratio, an optional reference value.
+as_derived_feature <- function(x, call = rlang::caller_env()) {
+  if (is.list(x) && identical(x$type, "suppose_derived_feature")) {
+    return(check_derived_feature(x, call = call))
+  }
+  if (!is.list(x) || !is.character(x$kind) || length(x$kind) != 1L) {
+    abort_suppose(
+      "Each derived feature entry must specify {.arg kind}, {.arg predictors}, and {.arg rationale}.",
+      "feature",
+      call = call
+    )
+  }
+  construct <- switch(
+    x$kind,
+    interaction = feature_interaction,
+    log = feature_log,
+    quadratic = feature_quadratic,
+    arrhenius = feature_arrhenius,
+    sqrt = feature_sqrt,
+    reciprocal = feature_reciprocal,
+    abort_suppose(
+      "Unsupported derived feature kind {.val {x$kind}}.",
+      "feature",
+      call = call
+    )
+  )
+  predictors <- as.character(unlist(x$predictors, use.names = FALSE))
+  needed <- if (identical(x$kind, "interaction")) 2L else 1L
+  if (length(predictors) != needed) {
+    abort_suppose(
+      "Derived feature kind {.val {x$kind}} takes {needed} predictor name{?s}, not {length(predictors)}.",
+      "feature",
+      call = call
+    )
+  }
+  if (!is.null(x$ref) && !identical(x$kind, "log")) {
+    abort_suppose(
+      "Only {.fn feature_log} takes a reference value; remove {.arg ref} from the {.val {x$kind}} feature.",
+      "feature",
+      call = call
+    )
+  }
+  do.call(
+    construct,
+    c(
+      as.list(predictors),
+      list(rationale = x$rationale),
+      if (!is.null(x$ref)) list(ref = x$ref)
+    )
+  )
+}
+
+# Build a regression_model() from its form or saved description.
+as_regression_model_from_form <- function(spec) {
+  if (
+    inherits(spec, "suppose_regression_model") ||
+      (is.list(spec) && identical(spec$type, "suppose_regression_model"))
+  ) {
+    return(check_regression_model(spec, "model"))
+  }
+  if (is.character(spec)) {
+    return(regression_model(predictors = spec))
+  }
+  if (!is.list(spec)) {
+    abort_suppose("Malformed model specification in form values.")
+  }
+  preds <- as.character(unlist(
+    spec$predictors %||% character(),
+    use.names = FALSE
+  ))
+  raw_derived <- spec$derived %||% list()
+  if (inherits(raw_derived, "suppose_derived_feature")) {
+    raw_derived <- list(raw_derived)
+  }
+  derived <- lapply(raw_derived, as_derived_feature)
+  regression_model(predictors = preds, derived = derived)
+}

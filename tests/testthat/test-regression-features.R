@@ -680,6 +680,14 @@ test_that("a regression saved before derived features still predicts and continu
     regression_inventory(record)[[1]]$source_predictors,
     c("temperature", "duration")
   )
+  details <- as.character(regression_prior_details(entry$result$spec))
+  expect_match(
+    details,
+    "expected outcome 54 MPa, marginal prior SD 10",
+    fixed = TRUE
+  )
+  expect_match(details, "marginal SD 20 per meaningful change", fixed = TRUE)
+  expect_no_match(details, "derived features use")
   continued <- workbench_form_preview(record, "regression", list())$fit
   expect_identical(
     lapply(continued$models, `[[`, "model_terms"),

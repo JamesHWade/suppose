@@ -665,11 +665,18 @@ fit_regression <- function(
       interpretation = "Positive values favor the extended model for leave-one-out prediction of exchangeable observations. The paired standard error is approximate, especially with small samples or influential points. An improved LOO score is not a discovered mechanism, a posterior model probability, an independent prospective test, or protection against repeated model-search selection bias."
     )
   }
+  search_history <- regression_evidence_search_history(
+    x,
+    spec$evidence_id,
+    adding_models = length(fits),
+    adding_comparison = !is.null(comparison)
+  )
   seal(
     list(
       spec = spec,
       fits = fits,
       comparison = comparison,
+      search_history = search_history,
       observed = as.list(stats::setNames(d$y, d$ids)),
       predictor_values = d$predictors,
       independent = TRUE,
@@ -681,6 +688,15 @@ fit_regression <- function(
     ),
     "suppose_regression"
   )
+}
+
+regression_ppc_contrast <- function(target, basis) {
+  fit <- stats::lm.fit(basis, target)
+  res <- fit$residuals
+  if (!all(is.finite(res)) || stats::sd(res) <= 1e-10) {
+    return(NULL)
+  }
+  res
 }
 
 regression_ppc <- function(d, design, post, draws, seed) {
@@ -713,9 +729,19 @@ regression_ppc <- function(d, design, post, draws, seed) {
         replicated = apply(abs(replicated_residual / noise), 1, max)
       )
     )
-    for (name in names(d$predictors)) {
+    pred_names <- names(d$predictors)
+    z_preds <- stats::setNames(
+      lapply(pred_names, function(name) {
+        vals <- d$predictors[[name]]
+        s <- stats::sd(vals)
+        if (!is.finite(s) || s <= 0) NULL else (vals - mean(vals)) / s
+      }),
+      pred_names
+    )
+    for (name in pred_names) {
       values <- d$predictors[[name]]
       statistics[[paste0("residual_pattern_", name)]] <- list(
+        upper_only = TRUE,
         observed = apply(observed_residual, 1, function(r) {
           abs(stats::cor(r, values))
         }),
@@ -723,6 +749,54 @@ regression_ppc <- function(d, design, post, draws, seed) {
           abs(stats::cor(r, values))
         })
       )
+    }
+    # Omitted curvature checks: residual correlation with orthogonalized z^2.
+    for (name in pred_names) {
+      z <- z_preds[[name]]
+      if (is.null(z)) {
+        next
+      }
+      quad <- regression_ppc_contrast(z^2, cbind(1, z))
+      if (is.null(quad)) {
+        next
+      }
+      statistics[[paste0("residual_curvature_", name)]] <- list(
+        upper_only = TRUE,
+        observed = apply(observed_residual, 1, function(r) {
+          abs(stats::cor(r, quad))
+        }),
+        replicated = apply(replicated_residual, 1, function(r) {
+          abs(stats::cor(r, quad))
+        })
+      )
+    }
+    # Omitted pairwise interaction checks: residual correlation with orthogonalized z1 * z2.
+    if (length(pred_names) >= 2L) {
+      for (i in seq_len(length(pred_names) - 1L)) {
+        for (j in seq.int(i + 1L, length(pred_names))) {
+          a <- pred_names[i]
+          b <- pred_names[j]
+          za <- z_preds[[a]]
+          zb <- z_preds[[b]]
+          if (is.null(za) || is.null(zb)) {
+            next
+          }
+          inter <- regression_ppc_contrast(za * zb, cbind(1, za, zb))
+          if (is.null(inter)) {
+            next
+          }
+          # Predictor names can contain "_" but never ":".
+          statistics[[paste0("residual_interaction_", a, ":", b)]] <- list(
+            upper_only = TRUE,
+            observed = apply(observed_residual, 1, function(r) {
+              abs(stats::cor(r, inter))
+            }),
+            replicated = apply(replicated_residual, 1, function(r) {
+              abs(stats::cor(r, inter))
+            })
+          )
+        }
+      }
     }
     lapply(names(statistics), function(name) {
       s <- statistics[[name]]
@@ -733,6 +807,9 @@ regression_ppc <- function(d, design, post, draws, seed) {
         )
       }
       probability <- mean(s$replicated >= s$observed)
+      # A residual pattern matters when it is stronger than the model
+      # reproduces. One that is weaker does not suggest an omitted effect.
+      bounds <- if (isTRUE(s$upper_only)) 0.025 else c(0.025, 0.975)
       mc_interval <- unname(
         stats::binom.test(
           sum(s$replicated >= s$observed),
@@ -740,7 +817,7 @@ regression_ppc <- function(d, design, post, draws, seed) {
         )$conf.int
       )
       uncertain <- any(vapply(
-        c(0.025, 0.975),
+        bounds,
         function(bound) {
           mc_interval[1] <= bound && mc_interval[2] >= bound
         },
@@ -756,7 +833,10 @@ regression_ppc <- function(d, design, post, draws, seed) {
         resolution = 1 / draws,
         status = if (uncertain) {
           "simulation_uncertain"
-        } else if (probability < 0.025 || probability > 0.975) {
+        } else if (
+          probability < 0.025 ||
+            (!isTRUE(s$upper_only) && probability > 0.975)
+        ) {
           "review_mismatch"
         } else {
           "not_flagged"
@@ -838,11 +918,74 @@ record_regression <- function(
   x
 }
 
+regression_evidence_search_history <- function(
+  x,
+  evidence_id,
+  adding_models = 0L,
+  adding_comparison = FALSE
+) {
+  prior_entries <- Filter(
+    function(e) identical(e$result$spec$evidence_id, evidence_id),
+    x$regressions %||% list()
+  )
+  prior_reviews <- length(prior_entries)
+  prior_comparisons <- sum(vapply(
+    prior_entries,
+    function(e) !is.null(e$result$comparison),
+    logical(1)
+  ))
+  prior_models <- sum(vapply(
+    prior_entries,
+    function(e) length(e$result$fits),
+    integer(1)
+  ))
+  reviews <- prior_reviews + if (adding_models > 0L) 1L else 0L
+  comparisons <- prior_comparisons + if (isTRUE(adding_comparison)) 1L else 0L
+  models_fitted <- prior_models + as.integer(adding_models)
+  repeated_search <- reviews >= 2L || comparisons >= 2L || models_fitted >= 3L
+  warning_text <- if (repeated_search) {
+    sprintf(
+      "Exploratory search warning: %d regression review(s) (%d fitted models, %d LOO comparisons) have accumulated on this dataset. Repeated LOO comparisons on the same observations introduce selection bias; an improved LOO score is neither a discovered mechanism nor independent validation.",
+      reviews,
+      models_fitted,
+      comparisons
+    )
+  } else {
+    NULL
+  }
+  list(
+    evidence_id = evidence_id,
+    prior_reviews = prior_reviews,
+    reviews = reviews,
+    comparisons = comparisons,
+    models_fitted = models_fitted,
+    repeated_search = repeated_search,
+    warning = warning_text
+  )
+}
+
+regression_search_history <- function(x) {
+  evidence_ids <- unique(vapply(
+    x$regressions %||% list(),
+    function(e) e$result$spec$evidence_id,
+    character(1)
+  ))
+  stats::setNames(
+    lapply(evidence_ids, function(id) {
+      regression_evidence_search_history(x, id)
+    }),
+    evidence_ids
+  )
+}
+
 regression_inventory <- function(x) {
+  history_by_evidence <- regression_search_history(x)
   lapply(x$regressions, function(e) {
+    ev_id <- e$result$spec$evidence_id
     list(
       id = e$id,
-      evidence_id = e$result$spec$evidence_id,
+      evidence_id = ev_id,
+      search_history = history_by_evidence[[ev_id]],
       choice = e$choice,
       reason = e$reason,
       author = e$author,

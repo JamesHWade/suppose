@@ -4,12 +4,12 @@ regression_ui <- function(id) {
     id = ns("panel"),
     shiny::tags$summary("Fit and compare models"),
     shiny::tags$p(
-      "Review a regression prior, fit observations with unknown measurement noise, and inspect what changes when a predictor is added. Chat can prepare these controls."
+      "Review a regression prior (1-5 numeric predictors plus optional derived features), fit observations with unknown measurement noise, and inspect what changes between competing models. Chat can prepare these controls."
     ),
     shiny::tags$details(
       shiny::tags$summary("Attach predictor measurements"),
       shiny::tags$p(
-        "First retain outcomes under Measured observations for model updating. Upload one to five numeric predictor columns plus observation_id; IDs must match those outcomes exactly. Predictor measurements have their own source and units."
+        "First retain outcomes under Measured observations for model updating. Upload 1 to 5 numeric predictor columns plus observation_id; IDs must match those outcomes exactly. Predictor measurements have their own source and units."
       ),
       shiny::uiOutput(ns("evidence_selection")),
       shiny::fileInput(
@@ -31,6 +31,45 @@ regression_ui <- function(id) {
     ),
     shiny::uiOutput(ns("selection")),
     shiny::uiOutput(ns("model_selection")),
+    shiny::uiOutput(ns("drop_control")),
+    shiny::uiOutput(ns("model_summary")),
+    shiny::tags$details(
+      shiny::tags$summary("Add or edit derived features"),
+      shiny::tags$p(
+        "Derived features are deterministic modeling choices computed from recorded predictors, never new observations. Interactions require both linear main effects; quadratics require the linear main effect; Arrhenius requires explicit temperature units (K, degC, or degF)."
+      ),
+      shiny::selectInput(
+        ns("derived_target"),
+        "Add derived feature to",
+        c("Extended model" = "extended", "Baseline model" = "baseline")
+      ),
+      shiny::selectInput(
+        ns("derived_kind"),
+        "Derived feature family",
+        c(
+          "Centered interaction (z1:z2)" = "interaction",
+          "Centered quadratic (z^2)" = "quadratic",
+          "Log ratio log(x / ref)" = "log",
+          "Arrhenius 1 / T_K" = "arrhenius",
+          "Square root sqrt(x)" = "sqrt",
+          "Reciprocal 1 / x" = "reciprocal"
+        )
+      ),
+      shiny::uiOutput(ns("derived_predictors_ui")),
+      shiny::numericInput(
+        ns("derived_ref"),
+        "Optional positive reference value for log(x / ref) (blank = predictor midrange)",
+        NA_real_,
+        min = 0.000001
+      ),
+      shiny::textInput(
+        ns("derived_rationale"),
+        "Scientific rationale (required)",
+        placeholder = "e.g. Cure rate may depend on both temperature and duration"
+      ),
+      shiny::actionButton(ns("add_derived"), "Add derived feature"),
+      shiny::actionButton(ns("clear_derived"), "Clear derived features")
+    ),
     shiny::uiOutput(ns("incoming")),
     shiny::tags$details(
       shiny::tags$summary("Adjust regression priors"),
@@ -49,6 +88,12 @@ regression_ui <- function(id) {
         ns("effect_sd"),
         "Effect uncertainty SD per meaningful predictor change",
         5,
+        min = 0.000001
+      ),
+      shiny::numericInput(
+        ns("derived_sd"),
+        "Derived-feature effect SD (blank = effect_sd / 2 suggestion)",
+        NA_real_,
         min = 0.000001
       ),
       shiny::numericInput(
@@ -83,6 +128,7 @@ regression_ui <- function(id) {
       `aria-live` = "polite",
       shiny::textOutput(ns("status"))
     ),
+    shiny::uiOutput(ns("search_ledger")),
     shiny::uiOutput(ns("retained"))
   )
 }
@@ -92,11 +138,26 @@ regression_prior_details <- function(spec) {
   shiny::tagList(
     shiny::tags$h4("New regression assumptions to review"),
     shiny::tags$p(sprintf(
-      "At the reference values: expected outcome %.3g %s, marginal prior SD %.3g. Each coefficient starts at zero with marginal SD %.3g per meaningful change. Prior root expected measurement variance: %.3g %s; inverse-gamma shape %.3g.",
+      "At the reference values: expected outcome %.3g %s, marginal prior SD %.3g. Linear coefficients start at zero with marginal SD %.3g per meaningful change%s. Prior root expected measurement variance: %.3g %s; inverse-gamma shape %.3g.",
       spec$settings$location,
       spec$units,
       spec$settings$intercept_sd,
       spec$settings$effect_sd,
+      # A regression saved before derived features has no such setting, and a
+      # missing value would make sprintf() drop the whole paragraph.
+      if (is.null(spec$settings$derived_sd)) {
+        ""
+      } else {
+        sprintf(
+          "; derived features use marginal SD %.3g%s",
+          spec$settings$derived_sd,
+          if (isTRUE(spec$settings$derived_sd_suggested)) {
+            " (default suggestion: effect_sd / 2)"
+          } else {
+            ""
+          }
+        )
+      },
       spec$settings$noise_sd,
       spec$units,
       spec$settings$noise_shape
@@ -114,18 +175,41 @@ regression_prior_details <- function(spec) {
         ))
       }
     )),
+    if (length(spec$transforms$derived)) {
+      shiny::tagList(
+        shiny::tags$h5(
+          "Derived features (modeling choices, not new measurements)"
+        ),
+        shiny::tags$ul(lapply(spec$transforms$derived, function(f) {
+          shiny::tags$li(sprintf(
+            "%s (%s, %s): %s [Domain: %s]",
+            f$term,
+            f$formula,
+            f$units,
+            f$rationale,
+            f$domain
+          ))
+        }))
+      )
+    },
     if (length(spec$prior_changes)) {
       shiny::tagList(
         shiny::tags$h4("What these priors imply about change"),
         shiny::tags$ul(lapply(spec$prior_changes, function(d) {
+          cond <- if (!is.null(d$conditioning)) {
+            paste0(" [at ", d$conditioning, "]")
+          } else {
+            ""
+          }
           shiny::tags$li(sprintf(
-            "%s%s, %.3g to %.3g %s: central 90%% prior interval for the mean change is %.3g to %.3g %s.",
-            d$predictor,
-            if (is.null(d$conditioning)) {
-              ""
+            "%s%s%s, %.3g to %.3g %s: central 90%% prior interval for the mean change is %.3g to %.3g %s.",
+            if (identical(spec$comparison_type, "non_nested")) {
+              paste0(d$model, ": ")
             } else {
-              paste0(" [at ", d$conditioning, "]")
+              ""
             },
+            d$predictor,
+            cond,
             d$from,
             d$to,
             d$predictor_units,
@@ -143,7 +227,12 @@ regression_prior_details <- function(spec) {
       "Baseline:",
       paste(models[[1]]$model_terms, collapse = " + "),
       if (length(models) == 2L) {
-        paste("; extended:", paste(models[[2]]$model_terms, collapse = " + "))
+        paste0(
+          "; extended (",
+          spec$comparison_type,
+          "): ",
+          paste(models[[2]]$model_terms, collapse = " + ")
+        )
       } else {
         ""
       }
@@ -159,8 +248,24 @@ regression_prior_details <- function(spec) {
 }
 
 regression_result_details <- function(result) {
+  sh <- result$search_history
   shiny::tagList(
     shiny::tags$h4("Posterior results and model criticism"),
+    if (!is.null(sh)) {
+      shiny::tags$p(
+        class = if (isTRUE(sh$repeated_search)) "alert alert-warning" else NULL,
+        if (isTRUE(sh$repeated_search)) {
+          sh$warning
+        } else {
+          sprintf(
+            "Exploratory search ledger: review #%d on this dataset (%d fitted models, %d LOO comparisons).",
+            sh$reviews,
+            sh$models_fitted,
+            sh$comparisons
+          )
+        }
+      )
+    },
     shiny::tags$p(
       "Exact Bayesian regression with unknown common noise. No sampling convergence checks are required. Predictive discrepancy checks use reproducible joint simulations."
     ),
@@ -171,6 +276,17 @@ regression_result_details <- function(result) {
           "\u2014",
           paste(f$terms[-1], collapse = " + ")
         )),
+        if (length(f$derived)) {
+          shiny::tags$ul(lapply(f$derived, function(d) {
+            shiny::tags$li(sprintf(
+              "Derived %s (%s, %s): %s",
+              d$term,
+              d$formula,
+              d$units,
+              d$rationale
+            ))
+          }))
+        },
         shiny::tags$p(sprintf(
           "Measurement noise SD: median %.3g %s; central 90%% interval %.3g to %.3g. Leave-one-out log predictive score: %.2f.",
           f$noise$median,
@@ -241,14 +357,18 @@ regression_result_details <- function(result) {
       )
     }),
     shiny::tags$p(sprintf(
-      "Checks use %d joint replicates (seed %d); tail-area resolution %.3g. The simulation interval describes Monte Carlo uncertainty in the tail area. Checks near the 2.5%% or 97.5%% screening boundaries remain borderline. No flag does not establish adequate fit; these are not probabilities that a model is true.",
+      "Each model has %d checks, so an occasional flag is expected even from an adequate model. Checks use %d joint replicates (seed %d); tail-area resolution %.3g. The simulation interval describes Monte Carlo uncertainty in the tail area. Checks near the 2.5%% or 97.5%% screening boundaries remain borderline. Residual checks flag only a pattern stronger than the model reproduces. No flag does not establish adequate fit; these are not probabilities that a model is true.",
+      length(result$fits[[1]]$checks),
       result$draws,
       result$seed,
       1 / result$draws
     )),
     if (!is.null(result$comparison)) {
       shiny::tagList(
-        shiny::tags$h4("Does the added predictor improve prediction?"),
+        shiny::tags$h4(sprintf(
+          "Does the extended model improve prediction? (%s comparison)",
+          result$comparison$comparison_type %||% "nested"
+        )),
         shiny::tags$p(sprintf(
           "Extended minus baseline leave-one-out log predictive score: %.2f; approximate paired standard error %.2f. Positive favors the extended model.",
           result$comparison$extended_minus_baseline,
@@ -261,6 +381,46 @@ regression_result_details <- function(result) {
       "These results can motivate another revision or retaining neither model. Earlier models and frozen prospective tests keep their original meaning."
     )
   )
+}
+
+regression_optional_number <- function(x) {
+  if (is.null(x) || !length(x) || is.na(x)) NULL else x
+}
+
+# A browser reports an emptied multiple select as NULL. Once a control exists its
+# value therefore stands, even when empty; before that, the default does.
+regression_selected <- function(input, name, default) {
+  selected <- if (name %in% names(input)) input[[name]] else default
+  selected <- as.character(selected %||% character())
+  unname(selected[nzchar(selected)])
+}
+
+# The drawer describes the extended model by how it differs from the baseline.
+# Any pair of models can be written this way, including one that replaces a
+# linear predictor with a derived feature.
+regression_model_controls <- function(baseline, extended) {
+  list(
+    baseline = as.character(baseline$predictors),
+    added = if (is.null(extended)) {
+      character()
+    } else {
+      setdiff(as.character(extended$predictors), baseline$predictors)
+    },
+    left_out = if (is.null(extended)) {
+      character()
+    } else {
+      setdiff(as.character(baseline$predictors), extended$predictors)
+    }
+  )
+}
+
+# The extended model may only take something away from the baseline, such as its
+# squared term. The other controls then look the same as having no extended model.
+regression_only_drops <- function(baseline, extended) {
+  !is.null(extended) &&
+    length(baseline$derived) > 0L &&
+    !length(extended$derived) &&
+    setequal(extended$predictors, baseline$predictors)
 }
 
 regression_server <- function(
@@ -277,6 +437,10 @@ regression_server <- function(
     source <- shiny::reactiveVal(NULL)
     incoming <- shiny::reactiveVal(NULL)
     predictor_preview <- shiny::reactiveVal(NULL)
+    baseline_derived <- shiny::reactiveVal(list())
+    extended_derived <- shiny::reactiveVal(list())
+    only_drops <- shiny::reactiveVal(FALSE)
+    derived_sd_val <- shiny::reactiveVal(NULL)
     status <- shiny::reactiveVal(
       "Attach predictor measurements, then ask chat to prepare a regression or preview the starting priors."
     )
@@ -294,6 +458,10 @@ regression_server <- function(
         source(NULL)
         incoming(NULL)
         predictor_preview(NULL)
+        baseline_derived(list())
+        extended_derived(list())
+        only_drops(FALSE)
+        derived_sd_val(NULL)
         initialized <<- FALSE
       },
       ignoreInit = TRUE,
@@ -311,6 +479,21 @@ regression_server <- function(
         )) {
           shiny::updateNumericInput(session, name, value = defaults[[name]])
         }
+        shiny::updateNumericInput(
+          session,
+          "derived_sd",
+          value = defaults$derived_sd %||% NA_real_
+        )
+        baseline_derived(defaults$baseline$derived %||% list())
+        extended_derived(
+          if (!is.null(defaults$extended)) {
+            defaults$extended$derived %||% list()
+          } else {
+            list()
+          }
+        )
+        only_drops(regression_only_drops(defaults$baseline, defaults$extended))
+        derived_sd_val(defaults$derived_sd)
         initialized <<- TRUE
       }
     })
@@ -420,7 +603,14 @@ regression_server <- function(
         selected = selected
       )
     })
-    # Separate rendering keeps changing a model from resetting its dataset.
+    active_design <- shiny::reactive({
+      designs <- current()$predictors
+      if (!length(designs)) {
+        return(NULL)
+      }
+      d <- Filter(function(d) identical(d$id, input$design_id), designs)
+      if (length(d)) d[[1]] else utils::tail(designs, 1)[[1]]
+    })
     output$incoming <- shiny::renderUI({
       d <- incoming()
       if (is.null(d)) {
@@ -435,57 +625,191 @@ regression_server <- function(
       )
     })
     output$model_selection <- shiny::renderUI({
-      designs <- current()$predictors
-      if (!length(designs)) {
+      d <- active_design()
+      if (is.null(d)) {
         return(NULL)
       }
-      d <- Filter(function(d) identical(d$id, input$design_id), designs)
-      if (!length(d)) {
-        d <- utils::tail(designs, 1)
-      }
-      names <- names(d[[1]]$units)
-      baseline <- shiny::isolate(input$baseline)
-      added <- shiny::isolate(input$added)
-      defaults <- regression_form_defaults(current())
-      if (identical(defaults$design_id, d[[1]]$id)) {
-        baseline <- baseline %||% defaults$predictors[1]
-        added <- added %||%
-          if (length(defaults$predictors) > 1L) defaults$predictors[2] else ""
-      }
-      reviewed <- regression_form_previous(current(), d[[1]]$id)
+      names <- names(d$units)
       saved <- source()
-      if (!is.null(saved) && identical(saved$values$design_id, d[[1]]$id)) {
-        baseline <- saved$values$predictors[1]
-        added <- if (length(saved$values$predictors) > 1L) {
-          saved$values$predictors[2]
-        } else {
-          ""
-        }
+      drafted <- !is.null(saved) && identical(saved$values$design_id, d$id)
+      described <- if (drafted) {
+        saved$values
+      } else {
+        regression_form_defaults(current())
       }
-      if (!isTRUE(baseline %in% names)) {
-        baseline <- names[1]
+      chosen <- regression_model_controls(
+        described$baseline,
+        described$extended
+      )
+      if (!identical(described$design_id, d$id)) {
+        chosen <- lapply(chosen, function(x) character())
       }
-      if (!isTRUE(added %in% names)) {
-        added <- ""
+      if (!drafted) {
+        chosen <- shiny::isolate(lapply(
+          stats::setNames(names(chosen), names(chosen)),
+          function(name) regression_selected(input, name, chosen[[name]])
+        ))
+      }
+      chosen <- lapply(chosen, intersect, names)
+      if (!length(chosen$baseline) && !length(baseline_derived())) {
+        chosen$baseline <- names[1]
       }
       shiny::tagList(
         shiny::selectInput(
           session$ns("baseline"),
-          "Baseline predictor",
+          "Baseline linear predictor(s)",
           names,
-          selected = baseline
+          selected = chosen$baseline,
+          multiple = TRUE
         ),
         shiny::selectInput(
           session$ns("added"),
-          "Predictor to add for comparison",
-          c("None yet" = "", stats::setNames(names, names)),
-          selected = added
+          "Linear predictor(s) the extended model adds",
+          names,
+          selected = chosen$added,
+          multiple = TRUE
         ),
-        if (!is.null(reviewed) && !regression_form_holds(reviewed)) {
-          shiny::tags$p(
-            "The latest retained model for these measurements has terms this form cannot show, so the form starts from new settings. Continue that model in R with regression_prior()."
+        shiny::selectInput(
+          session$ns("left_out"),
+          "Baseline predictor(s) the extended model leaves out",
+          names,
+          selected = chosen$left_out,
+          multiple = TRUE
+        ),
+        shiny::tags$p(
+          class = "hint",
+          "Leave a predictor out when a derived feature replaces it, such as log(duration) in place of duration."
+        )
+      )
+    })
+    output$drop_control <- shiny::renderUI({
+      if (!length(baseline_derived())) {
+        return(NULL)
+      }
+      shiny::checkboxInput(
+        session$ns("only_drops"),
+        "Compare with the baseline minus its derived features",
+        value = shiny::isolate(only_drops())
+      )
+    })
+    shiny::observeEvent(
+      input$only_drops,
+      only_drops(isTRUE(input$only_drops)),
+      ignoreInit = TRUE
+    )
+    output$derived_predictors_ui <- shiny::renderUI({
+      d <- active_design()
+      if (is.null(d)) {
+        return(NULL)
+      }
+      names <- names(d$units)
+      keep <- function(name, position) {
+        previous <- shiny::isolate(input[[name]])
+        if (isTRUE(previous %in% names)) previous else names[position]
+      }
+      shiny::tagList(
+        shiny::selectInput(
+          session$ns("derived_x"),
+          "Primary predictor",
+          names,
+          selected = keep("derived_x", 1L)
+        ),
+        if (
+          identical(input$derived_kind, "interaction") && length(names) >= 2L
+        ) {
+          shiny::selectInput(
+            session$ns("derived_y"),
+            "Second predictor (for interaction)",
+            names,
+            selected = keep("derived_y", 2L)
           )
         }
+      )
+    })
+    shiny::observeEvent(
+      input$add_derived,
+      safely({
+        guard()
+        kind <- input$derived_kind %||% "interaction"
+        feat <- as_derived_feature(list(
+          kind = kind,
+          predictors = c(
+            input$derived_x,
+            if (identical(kind, "interaction")) input$derived_y
+          ),
+          rationale = input$derived_rationale %||% "",
+          ref = if (identical(kind, "log")) {
+            regression_optional_number(input$derived_ref)
+          }
+        ))
+        item <- derived_feature_to_form(feat)
+        if (identical(input$derived_target, "baseline")) {
+          baseline_derived(c(baseline_derived(), list(item)))
+        } else {
+          extended_derived(c(extended_derived(), list(item)))
+        }
+        prior(NULL)
+        result(NULL)
+        status(sprintf(
+          "Added derived feature %s (%s) to %s. Preview regression priors to inspect its implications.",
+          feat$term,
+          feat$formula,
+          input$derived_target %||% "extended"
+        ))
+      })
+    )
+    shiny::observeEvent(
+      input$clear_derived,
+      safely({
+        guard()
+        if (identical(input$derived_target, "baseline")) {
+          baseline_derived(list())
+        } else {
+          extended_derived(list())
+        }
+        prior(NULL)
+        result(NULL)
+        status(sprintf(
+          "Cleared derived features on %s.",
+          input$derived_target %||% "extended"
+        ))
+      })
+    )
+    shiny::observeEvent(
+      input$derived_sd,
+      {
+        derived_sd_val(regression_optional_number(input$derived_sd))
+      },
+      ignoreInit = TRUE,
+      ignoreNULL = FALSE
+    )
+    output$model_summary <- shiny::renderUI({
+      v <- values()
+      describe <- function(model, label) {
+        if (is.null(model)) {
+          return(NULL)
+        }
+        features <- lapply(model$derived, as_derived_feature)
+        terms <- c(model$predictors, vapply(features, `[[`, "", "term"))
+        shiny::tagList(
+          shiny::tags$p(
+            shiny::tags$strong(label),
+            if (length(terms)) {
+              paste(terms, collapse = " + ")
+            } else {
+              "no terms yet"
+            }
+          ),
+          if (length(features)) {
+            shiny::tags$ul(lapply(features, function(f) {
+              shiny::tags$li(sprintf("%s: %s", f$term, f$rationale))
+            }))
+          }
+        )
+      }
+      shiny::tags$div(
+        describe(v$baseline, "Baseline model:"),
+        describe(v$extended, "Extended model:")
       )
     })
     values <- shiny::reactive({
@@ -493,43 +817,76 @@ regression_server <- function(
         return(list())
       }
       defaults <- regression_form_defaults(current())
-      chosen <- c(
-        input$baseline %||% defaults$predictors,
-        if (nzchar(input$added %||% "")) input$added
+      default <- regression_model_controls(
+        defaults$baseline,
+        defaults$extended
       )
+      base_preds <- regression_selected(input, "baseline", default$baseline)
+      added_preds <- regression_selected(input, "added", default$added)
+      left_out <- regression_selected(input, "left_out", default$left_out)
+      bd <- baseline_derived()
+      ed <- extended_derived()
+      base_model <- list(
+        predictors = base_preds,
+        derived = bd
+      )
+      left_out <- intersect(left_out, base_preds)
+      ext_model <- if (
+        length(added_preds) ||
+          length(left_out) ||
+          length(ed) ||
+          (only_drops() && length(bd))
+      ) {
+        list(
+          predictors = union(setdiff(base_preds, left_out), added_preds),
+          derived = ed
+        )
+      } else {
+        NULL
+      }
       list(
         design_id = input$design_id %||% defaults$design_id,
-        predictors = chosen,
+        baseline = base_model,
+        extended = ext_model,
         location = input$location %||% defaults$location,
         intercept_sd = input$intercept_sd %||% defaults$intercept_sd,
         effect_sd = input$effect_sd %||% defaults$effect_sd,
+        derived_sd = derived_sd_val(),
         noise_sd = input$noise_sd %||% defaults$noise_sd,
         noise_shape = input$noise_shape %||% defaults$noise_shape
       )
     })
     form_state <- shiny::reactive(list(
       values = values(),
-      version = object_id(values())
+      version = regression_form_version(values())
     ))
-    restore_settings <- function() {
-      v <- regression_form_defaults(current())
+    sync_ui_from_values <- function(v) {
       d <- Filter(
         function(d) identical(d$id, v$design_id),
         current()$predictors
       )[[1]]
       choices <- names(d$units)
+      chosen <- regression_model_controls(v$baseline, v$extended)
       shiny::updateSelectInput(session, "design_id", selected = v$design_id)
-      shiny::updateSelectInput(
-        session,
-        "baseline",
-        choices = choices,
-        selected = v$predictors[1]
+      for (name in names(chosen)) {
+        shiny::updateSelectInput(
+          session,
+          name,
+          choices = choices,
+          selected = chosen[[name]]
+        )
+      }
+      baseline_derived(v$baseline$derived %||% list())
+      extended_derived(
+        if (!is.null(v$extended)) v$extended$derived %||% list() else list()
       )
-      shiny::updateSelectInput(
+      only_drops(regression_only_drops(v$baseline, v$extended))
+      shiny::updateCheckboxInput(session, "only_drops", value = only_drops())
+      derived_sd_val(v$derived_sd)
+      shiny::updateNumericInput(
         session,
-        "added",
-        choices = c("None yet" = "", stats::setNames(choices, choices)),
-        selected = if (length(v$predictors) > 1L) v$predictors[2] else ""
+        "derived_sd",
+        value = v$derived_sd %||% NA_real_
       )
       for (name in c(
         "location",
@@ -540,6 +897,10 @@ regression_server <- function(
       )) {
         shiny::updateNumericInput(session, name, value = v[[name]])
       }
+    }
+    restore_settings <- function() {
+      v <- regression_form_defaults(current())
+      sync_ui_from_values(v)
       prior(NULL)
       result(NULL)
       source(NULL)
@@ -558,33 +919,7 @@ regression_server <- function(
       }
       preview <- workbench_form_preview(current(), "regression", d$values)
       v <- preview$values
-      shiny::updateSelectInput(session, "design_id", selected = v$design_id)
-      design <- Filter(
-        function(d) identical(d$id, v$design_id),
-        current()$predictors
-      )[[1]]
-      names <- names(design$units)
-      shiny::updateSelectInput(
-        session,
-        "baseline",
-        choices = names,
-        selected = v$predictors[1]
-      )
-      shiny::updateSelectInput(
-        session,
-        "added",
-        choices = c("None yet" = "", stats::setNames(names, names)),
-        selected = if (length(v$predictors) > 1L) v$predictors[2] else ""
-      )
-      for (name in c(
-        "location",
-        "intercept_sd",
-        "effect_sd",
-        "noise_sd",
-        "noise_shape"
-      )) {
-        shiny::updateNumericInput(session, name, value = v[[name]])
-      }
+      sync_ui_from_values(v)
       prior(list(spec = preview$fit, values = v))
       result(NULL)
       source(d)
@@ -675,7 +1010,12 @@ regression_server <- function(
       safely({
         guard()
         shiny::req(prior())
-        if (!identical(object_id(values()), object_id(prior()$values))) {
+        if (
+          !identical(
+            regression_form_version(values()),
+            regression_form_version(prior()$values)
+          )
+        ) {
           abort_suppose(
             "Settings changed. Preview priors again before fitting.",
             "stale"
@@ -689,7 +1029,7 @@ regression_server <- function(
           draws = input$ppc_draws %||% 1000
         ))
         status(
-          "Fits and checks are ready. Review the predictive discrepancies and comparison, then retain your choice."
+          "Fits and checks are ready. Review the predictive discrepancies, disagreement surface, and comparison, then retain your choice."
         )
       })
     )
@@ -698,6 +1038,7 @@ regression_server <- function(
       if (is.null(r)) {
         return(NULL)
       }
+      default_focal <- regression_default_focal(r$spec)
       shiny::tagList(
         regression_result_details(r),
         shiny::plotOutput(session$ns("prediction_plot"), height = "500px"),
@@ -707,7 +1048,19 @@ regression_server <- function(
           shiny::plotOutput(session$ns("checks_plot"), height = "900px")
         ),
         if (!is.null(r$comparison)) {
-          shiny::plotOutput(session$ns("comparison_plot"), height = "350px")
+          shiny::tagList(
+            shiny::plotOutput(session$ns("comparison_plot"), height = "350px"),
+            if (length(r$spec$source_predictors) > 2L) {
+              shiny::selectInput(
+                session$ns("disagreement_focal"),
+                "Focal predictor(s) for model disagreement (1-2; others held at reference values)",
+                choices = r$spec$source_predictors,
+                selected = default_focal,
+                multiple = TRUE
+              )
+            },
+            shiny::plotOutput(session$ns("disagreement_plot"), height = "420px")
+          )
         },
         shiny::radioButtons(
           session$ns("choice"),
@@ -749,6 +1102,22 @@ regression_server <- function(
         )
       })
     }
+    output$disagreement_plot <- shiny::renderPlot(
+      {
+        r <- shiny::req(result())
+        shiny::req(length(r$fits) == 2L)
+        # The choice outlives the fit it was made for.
+        focal <- intersect(
+          input$disagreement_focal,
+          regression_spec_source_predictors(r$spec)
+        )
+        if (!length(focal) || length(focal) > 2L) {
+          focal <- regression_default_focal(r$spec)
+        }
+        print(regression_app_plot(r, "disagreement", focal = focal))
+      },
+      alt = "Model disagreement surface showing where baseline and extended predictions diverge across feasible predictor settings."
+    )
     shiny::observeEvent(
       input$retain,
       safely({
@@ -760,7 +1129,12 @@ regression_server <- function(
             "stale"
           )
         }
-        if (!identical(object_id(values()), object_id(prior()$values))) {
+        if (
+          !identical(
+            regression_form_version(values()),
+            regression_form_version(prior()$values)
+          )
+        ) {
           abort_suppose(
             "Model settings changed. Preview and fit again before retaining.",
             "stale"
@@ -784,6 +1158,27 @@ regression_server <- function(
         )
       })
     )
+    output$search_ledger <- shiny::renderUI({
+      hist <- regression_search_history(current())
+      if (!length(hist)) {
+        return(NULL)
+      }
+      shiny::tagList(lapply(hist, function(sh) {
+        if (isTRUE(sh$repeated_search)) {
+          shiny::tags$p(class = "alert alert-warning", sh$warning)
+        } else {
+          shiny::tags$p(
+            class = "hint",
+            sprintf(
+              "Exploratory search history (%s): %d review, %d fitted model(s).",
+              substr(sh$evidence_id, 1, 8),
+              sh$reviews,
+              sh$models_fitted
+            )
+          )
+        }
+      }))
+    })
     output$retained <- shiny::renderUI(lapply(
       current()$regressions,
       function(e) {
@@ -827,9 +1222,10 @@ regression_app_plot <- function(
     "prior"
   } else {
     "prediction"
-  }
+  },
+  focal = NULL
 ) {
-  plot <- plot_regression(x, view)
+  plot <- plot_regression(x, view, focal = focal)
   widths <- c(title = 35, subtitle = 45, caption = 48, x = 40, y = 28)
   labels <- lapply(names(widths), function(name) {
     text <- plot$labels[[name]]
