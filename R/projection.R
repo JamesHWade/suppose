@@ -928,27 +928,94 @@ print.suppose_projection <- function(x, ...) {
   invisible(x)
 }
 
-#' Keep a comparison of submodels
+#' Keep a comparison of submodels, and what you decided
 #'
-#' Adds the result of [compare_submodels()] to a record. It does not choose a
-#' submodel, and the claim stays as it is. Adding the same result twice has no
-#' effect.
+#' Adds the result of [compare_submodels()] to a record. With `selected_size`, it
+#' also adds your decision: use a submodel, or keep the reference model. The size
+#' that projpred suggests is never recorded as a decision for you.
 #'
-#' Records that hold one use schema 18, which earlier versions of Suppose cannot
-#' read.
+#' Nothing already in the record changes. The claim, the snapshots and any earlier
+#' decisions stay as they are, and a new decision is added after them. Adding the
+#' same comparison twice has no effect.
+#'
+#' Records that hold a comparison use schema 18, which earlier versions of Suppose
+#' cannot read.
+#' @section Choosing other terms:
+#' `selected_size` stands for the terms the search had found by that size. To choose
+#' different ones, such as a cheaper predictor that moves with a selected one, make
+#' the snapshot with `project_submodel(terms = )` and give it as `submodel`. The
+#' decision then records its terms. The record says that the comparison did not
+#' score them.
 #' @param x An elicitation record that holds the reference model's snapshot. Add
 #'   it with [record_model_world()].
 #' @param projection A result of [compare_submodels()].
+#' @param selected_size Your decision: the number of terms to keep, or
+#'   `"keep_reference"`. Leave it out to keep the comparison without deciding.
+#' @param reason Why you decided this.
+#' @param author Who decided.
+#' @param reviewed Must be `TRUE` once you have reviewed the scores, the predictors
+#'   that move together, the concerns and the limitations.
+#' @param submodel Optional snapshot from [project_submodel()] to keep with the
+#'   decision: the submodel you chose, or the one you compared before keeping the
+#'   reference model.
 #' @return The updated record.
+#' @seealso [plot_projection()] to see the comparison before you decide.
 #' @export
-record_projection <- function(x, projection) {
+#' @examples
+#' \dontrun{
+#' comparison <- compare_submodels(fit, world, validation_scheme = "loo")
+#' record <- record_projection(
+#'   record,
+#'   comparison,
+#'   selected_size = 1,
+#'   reason = "The probe costs $2 and moves with the oven reading.",
+#'   author = "Process engineer",
+#'   reviewed = TRUE,
+#'   submodel = project_submodel(fit, world, comparison, terms = "probe")
+#' )
+#' }
+record_projection <- function(
+  x,
+  projection,
+  selected_size = NULL,
+  reason = NULL,
+  author = NULL,
+  reviewed = FALSE,
+  submodel = NULL
+) {
   validate_record(x)
   validate_projection(projection)
   check_projection_world(projection, x$model_worlds)
+  choice <- if (!is.null(selected_size)) {
+    projection_choice(
+      projection,
+      selected_size,
+      submodel,
+      reason,
+      author,
+      reviewed
+    )
+  } else if (
+    !is.null(reason) ||
+      !is.null(author) ||
+      !is.null(submodel) ||
+      !isFALSE(reviewed)
+  ) {
+    abort_suppose(c(
+      "Say what you decided with {.arg selected_size}: a number of terms, or {.val keep_reference}.",
+      "i" = "To keep a snapshot without deciding, use {.fn record_model_world}."
+    ))
+  }
+  x$schema_version <- max(x$schema_version, 18L)
   if (!projection$id %in% vapply(x$projections, `[[`, character(1), "id")) {
     x$projections <- c(x$projections, list(projection))
   }
-  x$schema_version <- max(x$schema_version, 18L)
+  if (!is.null(submodel)) {
+    x <- record_model_world(x, submodel)
+  }
+  if (!is.null(choice)) {
+    x$projection_choices <- c(x$projection_choices, list(choice))
+  }
   validate_record(x)
   x
 }

@@ -238,7 +238,8 @@ validate_record <- function(x) {
           "rates",
           "forecasts",
           "forecast_assessments",
-          "projections"
+          "projections",
+          "projection_choices"
         )
       ),
       c("schema_version", "record_id", "revisions")
@@ -305,6 +306,7 @@ validate_record <- function(x) {
   validate_rates(x)
   validate_forecasts(x)
   validate_projections(x)
+  validate_projection_choices(x)
   invisible(x)
 }
 
@@ -453,7 +455,8 @@ restore_record_types <- function(z) {
           "suppose_rate_entry",
           "suppose_forecast",
           "suppose_forecast_assessment",
-          "suppose_projection"
+          "suppose_projection",
+          "suppose_projection_choice"
         )
   ) {
     fields <- switch(
@@ -468,6 +471,7 @@ restore_record_types <- function(z) {
         "categories",
         "selected_terms"
       ),
+      suppose_projection_choice = "selected_terms",
       suppose_regression_model = c(
         "predictors",
         "source_predictors",
@@ -571,8 +575,17 @@ print.suppose_record <- function(x, ...) {
     for (p in x$projections) {
       size <- p$suggested_size %||% "none"
       cli::cli_text(
-        "{p$reference$title}: {length(p$path$size) - 1L} predictor term{?s} searched, suggested size {size}. No submodel is chosen here."
+        "{p$reference$title}: {length(p$path$size) - 1L} predictor term{?s} searched, suggested size {size}."
       )
+      choices <- choices_about(x, p)
+      for (choice in choices) {
+        cli::cli_text(
+          "{choice$created_at}: {choice$author} {projection_choice_text(choice, p)}. {choice$reason}"
+        )
+      }
+      if (!length(choices)) {
+        cli::cli_text("Nobody has recorded a decision about it.")
+      }
     }
   }
   if (length(x$model_extensions)) {
