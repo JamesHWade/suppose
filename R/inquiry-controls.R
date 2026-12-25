@@ -1,3 +1,52 @@
+# Detect standard provider credentials already present in the environment.
+inquiry_detected_providers <- function(env = Sys.getenv()) {
+  has_key <- function(names) {
+    any(vapply(
+      names,
+      function(nm) nm %in% names(env) && nzchar(trimws(env[[nm]])),
+      logical(1)
+    ))
+  }
+  defs <- list(
+    openai = list(
+      id = "openai",
+      label = "OpenAI",
+      env = "OPENAI_API_KEY",
+      constructor = "chat_openai"
+    ),
+    anthropic = list(
+      id = "anthropic",
+      label = "Anthropic",
+      env = "ANTHROPIC_API_KEY",
+      constructor = "chat_anthropic"
+    ),
+    google = list(
+      id = "google",
+      label = "Google Gemini",
+      env = c("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+      constructor = "chat_google_gemini"
+    ),
+    openrouter = list(
+      id = "openrouter",
+      label = "OpenRouter",
+      env = "OPENROUTER_API_KEY",
+      constructor = NULL
+    )
+  )
+  Filter(function(p) has_key(p$env), defs)
+}
+
+inquiry_quick_provider_chat <- function(provider_id) {
+  rlang::check_installed("ellmer")
+  switch(
+    provider_id,
+    openai = ellmer::chat_openai(echo = "none"),
+    anthropic = ellmer::chat_anthropic(echo = "none"),
+    google = ellmer::chat_google_gemini(echo = "none"),
+    abort_suppose("Unsupported provider.", "model")
+  )
+}
+
 # The catalog contains metadata only. Credentials stay in the HTTP request.
 inquiry_model_catalog <- function(models) {
   valid <- Filter(
@@ -33,11 +82,16 @@ inquiry_model_catalog <- function(models) {
 }
 
 inquiry_catalog_request <- function() {
-  rlang::check_installed("httr2")
+  if (!rlang::is_installed("httr2")) {
+    abort_suppose(
+      "Install httr2 (install.packages(\"httr2\")) to browse OpenRouter models.",
+      "package"
+    )
+  }
   key <- Sys.getenv("OPENROUTER_API_KEY")
   if (!nzchar(key)) {
     abort_suppose(
-      "Configure OPENROUTER_API_KEY locally to browse OpenRouter models.",
+      "Set OPENROUTER_API_KEY locally to browse OpenRouter models.",
       "credentials"
     )
   }
@@ -56,6 +110,10 @@ inquiry_controls <- function(
   status,
   catalog_request = inquiry_catalog_request,
   open_tools = function() NULL,
+  open_world = function() NULL,
+  open_examples = function() NULL,
+  open_import = function() NULL,
+  open_files = function() NULL,
   open_test = function() NULL,
   open_sensitivity = function() NULL,
   open_extension = function() NULL,
@@ -87,13 +145,24 @@ inquiry_controls <- function(
       ))
     } else if (task_status == "error") {
       # Do not expose credential-bearing request objects in the UI.
-      catalog_state(
-        "Could not load the catalog. Check your OpenRouter key and connection, then refresh. The current model is unchanged."
-      )
+      err <- tryCatch(catalog_task$result(), error = identity)
+      if (
+        inherits(err, "suppose_credentials") || inherits(err, "suppose_package")
+      ) {
+        catalog_state(conditionMessage(err))
+      } else {
+        catalog_state(
+          "Could not load the catalog. Check your OpenRouter key and connection, then refresh. The current model is unchanged."
+        )
+      }
     }
   })
   open_models <- function() {
     agent <- current_agent()
+    detected <- inquiry_detected_providers()
+    direct <- Filter(function(p) !is.null(p$constructor), detected)
+    can_connect <- rlang::is_installed("deputy", version = deputy_version) &&
+      rlang::is_installed("ellmer")
     shiny::showModal(shiny::modalDialog(
       title = "Choose a conversation model",
       size = "l",
@@ -101,11 +170,41 @@ inquiry_controls <- function(
       shiny::tags$p(
         class = "hint",
         if (is.null(agent)) {
-          "Current: local guide"
+          "Current: local guide. Connect a provider below, or pass any ellmer Chat to suppose_app(chat = ...)."
         } else {
-          paste("Current:", agent$get_model())
+          paste0(
+            "Current: ",
+            agent$get_model(),
+            ". Switch providers below or browse OpenRouter models."
+          )
         }
       ),
+      if (!can_connect) {
+        shiny::tags$p(
+          class = "record-alert",
+          "Connecting an AI model needs ellmer and Deputy. Run ",
+          shiny::tags$code("pak::pak(c(\"ellmer\", \"JamesHWade/deputy\"))"),
+          " in R, then restart the app."
+        )
+      } else if (length(direct)) {
+        shiny::tags$div(
+          class = "quick-providers",
+          shiny::tags$p(
+            class = "quick-providers-label",
+            "Connect with a local API key"
+          ),
+          shiny::tags$div(
+            class = "quick-providers-actions",
+            lapply(direct, function(p) {
+              shiny::actionButton(
+                paste0("quick_provider_", p$id),
+                paste("Use", p$label),
+                class = "btn-outline-primary"
+              )
+            })
+          )
+        )
+      },
       shiny::selectizeInput(
         "model_choice",
         "Search models",
@@ -150,7 +249,7 @@ inquiry_controls <- function(
       ),
       shiny::tags$p(
         class = "hint",
-        "Switching keeps this conversation and record. Future messages and retained context go to the selected provider under your OpenRouter privacy settings."
+        "Switching keeps this conversation and record. Future messages and retained context go to the selected provider under its privacy terms."
       ),
       shiny::tags$div(
         role = "status",
@@ -159,7 +258,12 @@ inquiry_controls <- function(
       ),
       footer = shiny::tagList(
         shiny::modalButton("Cancel"),
-        shiny::actionButton("choose_model", "Use model", class = "btn-primary")
+        shiny::actionButton(
+          "choose_model",
+          "Use model",
+          class = "btn-primary",
+          disabled = !can_connect
+        )
       )
     ))
     opened(shiny::isolate(opened()) + 1L)
@@ -289,10 +393,52 @@ inquiry_controls <- function(
       )
     )
   })
+  for (pid in c("openai", "anthropic", "google")) {
+    local({
+      provider_id <- pid
+      shiny::observeEvent(input[[paste0("quick_provider_", provider_id)]], {
+        tryCatch(
+          {
+            busy()
+            chat <- inquiry_quick_provider_chat(provider_id)
+            new_agent <- do.call(
+              suppose_agent,
+              c(
+                list(chat = chat),
+                inquiry_agent_config(current_agent()) %||% list()
+              )
+            )
+            switch_agent(new_agent)
+            shiny::removeModal()
+            status(paste(
+              "Now using",
+              new_agent$get_model(),
+              "for the next message."
+            ))
+          },
+          error = function(e) {
+            shiny::showNotification(
+              cli::ansi_strip(conditionMessage(e)),
+              type = "error"
+            )
+          }
+        )
+      })
+    })
+  }
   shiny::observeEvent(input$choose_model, {
     tryCatch(
       {
         busy()
+        if (
+          !rlang::is_installed("deputy", version = deputy_version) ||
+            !rlang::is_installed("ellmer")
+        ) {
+          abort_suppose(
+            "Install ellmer and Deputy before connecting a model.",
+            "package"
+          )
+        }
         m <- catalog()[[input$model_choice %||% ""]]
         if (is.null(m)) {
           abort_suppose("Select a model from the available catalog.", "model")
@@ -337,6 +483,9 @@ inquiry_controls <- function(
   help <- function() {
     descriptions <- c(
       record = "Open your developing record",
+      world = "Explore a model\u2019s world",
+      import = "Import a CSV table of measurements",
+      files = "Review files offered from the sandbox",
       test = "Plan or assess a future test",
       forecast = "Work with a rate, such as the share who buy",
       submodels = "Review smaller versions of a model",
@@ -344,6 +493,7 @@ inquiry_controls <- function(
       extend = "Review an added predictor",
       design = "Plan the next measurement with Bayesian design",
       regression = "Fit, check and compare regression models",
+      examples = "Open worked examples",
       model = "Choose the conversation model",
       tools = "Use tools and configure Deputy",
       help = "Show commands"
@@ -375,6 +525,9 @@ inquiry_controls <- function(
   }
   handlers <- list(
     record = open_record,
+    world = open_world,
+    import = open_import,
+    files = open_files,
     test = open_test,
     forecast = open_forecast,
     submodels = open_submodels,
@@ -382,6 +535,7 @@ inquiry_controls <- function(
     extend = open_extension,
     design = open_design,
     regression = open_regression,
+    examples = open_examples,
     model = open_models,
     tools = open_tools,
     help = help
@@ -400,6 +554,9 @@ inquiry_controls <- function(
   register <- function(chat) {
     descriptions <- c(
       record = "Open the developing record",
+      world = "Explore a model\u2019s world",
+      import = "Import a CSV table of measurements",
+      files = "Review files offered from the sandbox",
       test = "Plan or assess a future test",
       forecast = "Work with a rate, such as the share who buy",
       submodels = "Review smaller versions of a model",
@@ -407,6 +564,7 @@ inquiry_controls <- function(
       extend = "Review an added predictor",
       design = "Plan the next measurement with Bayesian design",
       regression = "Fit, check and compare regression models",
+      examples = "Open worked examples",
       model = "Choose a model",
       tools = "Use tools and configure Deputy",
       help = "Show all commands"

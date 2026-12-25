@@ -301,6 +301,7 @@ inquiry_editor_server <- function(
       ))
     }
     shiny::tags$details(
+      id = "review-panel",
       shiny::tags$summary("Review and accept"),
       shiny::textAreaInput(
         "review_reason",
@@ -326,6 +327,7 @@ inquiry_editor_server <- function(
       )
     )
   })
+  shiny::outputOptions(output, "review_controls", suspendWhenHidden = FALSE)
   shiny::observeEvent(
     input$accept,
     safely({

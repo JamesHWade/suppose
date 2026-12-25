@@ -9,7 +9,8 @@
 #'   OpenRouter credential discovery.
 #' @param model Explicit OpenRouter model identifier.
 #' @param max_tokens Maximum output tokens per response, including reasoning.
-#' @return An ellmer Chat object suitable for `suppose_app(chat_factory = ...)`.
+#' @return An ellmer Chat object suitable for `suppose_app(chat = ...)` or
+#'   `suppose_agent(chat = ...)`.
 #' @export
 suppose_muse <- function(
   credentials = NULL,

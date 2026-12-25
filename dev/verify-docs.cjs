@@ -8,7 +8,7 @@ const path = require('node:path');
 (async () => {
   const base = process.argv[2] || 'http://127.0.0.1:3910';
   const articles = [
-    'suppose', 'workbench', 'prior-consequences', 'measurements',
+    'suppose', 'workbench', 'prior-consequences', 'rates-and-forecasts', 'measurements',
     'regression', 'model-worlds', 'research-design', 'research-loop', 'methods', 'terminal'
   ];
   const pages = ['index.html', 'articles/index.html', 'reference/index.html',

@@ -47,8 +47,17 @@ suppose inspect example.json --json
 ```
 
 `demo` refuses an existing destination. `inspect` works for qualitative records
-as well as numerical ones, including judgments, model references, and retained
-research designs.
+as well as numerical ones, including judgments, model references, regressions,
+research designs, frozen tests, sensitivity reviews, model worlds, submodel
+comparisons, cohort results, rates, forecasts, and files added from the sandbox.
+In R, `record_summary()` returns the exact list that `suppose inspect --json`
+prints.
+
+You can also open the manual workbench directly from the shell:
+
+```sh
+suppose app
+```
 
 ## Calculate without changing the bundle
 

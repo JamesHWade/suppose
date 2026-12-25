@@ -2,6 +2,8 @@ worked_examples <- function() {
   list(
     meetings = list(
       title = "1. Turn a hunch into a question",
+      tag = "Qualitative",
+      panel = "edit-panel",
       description = "Clarify a workplace belief, preserve the original words, and decide what would challenge it. No numerical model needed.",
       provenance = "Fictional workplace scenario; no measured outcomes.",
       steps = c(
@@ -13,6 +15,8 @@ worked_examples <- function() {
     ),
     strength = list(
       title = "2. Explore beliefs through possible outcomes",
+      tag = "Prior draws",
+      panel = "model_card",
       description = "Compare independent and correlated prior beliefs, then step through plausible means and future measurements.",
       provenance = "Invented strength judgments; no observed data.",
       steps = c(
@@ -24,6 +28,8 @@ worked_examples <- function() {
     ),
     plants = list(
       title = "3. Learn from measurements",
+      tag = "Observations",
+      panel = "learning-panel",
       description = "Follow a PlantGrowth update from prior to posterior, then inspect sensitivity to prior and likelihood strength.",
       provenance = "Public R PlantGrowth measurements. Retrospective analysis with an illustrative prior and fixed measurement SD of 0.6 weight units.",
       steps = c(
@@ -35,6 +41,8 @@ worked_examples <- function() {
     ),
     regression = list(
       title = "4. Find what a model misses",
+      tag = "Regression",
+      panel = "regression-panel",
       description = "Inspect a temperature-only model, add duration, and compare predictive performance on the same synthetic measurements.",
       provenance = "40 synthetic preparations with a deliberately constructed duration effect. Tutorial reviews are attributed to the Tutorial analyst, not to you.",
       steps = c(
@@ -46,6 +54,8 @@ worked_examples <- function() {
     ),
     migration = list(
       title = "5. Forecast a rate and test it",
+      tag = "Rates and forecasts",
+      panel = "forecast-panel",
       description = "Turn a belief about how many accounts will buy into forecasts, then see what complete, missing and changed results can say about them.",
       provenance = "Invented accounts, orders and dates. No company's data, and no evidence about any real service.",
       steps = c(
@@ -464,11 +474,15 @@ worked_migration <- function() {
 worked_examples_ui <- function() {
   shiny::tagList(
     shiny::p(
-      "Choose a worked record with a guided walkthrough. Each opens in a new tab, leaving this conversation in place. No model provider is required."
+      "Choose a worked record with a guided walkthrough. Each opens in a new tab with its Record ready to inspect, leaving this conversation in place. No model provider is required."
     ),
     shiny::tags$section(
       class = "worked-example-card",
-      shiny::tags$h3("Start with a model: what world does it describe?"),
+      shiny::tags$div(
+        class = "worked-example-head",
+        shiny::tags$h3("Start with a model: what world does it describe?"),
+        shiny::tags$span(class = "example-tag", "Model worlds")
+      ),
       shiny::p(
         "Compare straight-line and curved brms models of the same synthetic coating data. Explore simulated outcomes and challenge an implication. No fitting or model provider needed."
       ),
@@ -484,7 +498,11 @@ worked_examples_ui <- function() {
       lesson <- worked_examples()[[id]]
       shiny::tags$section(
         class = "worked-example-card",
-        shiny::tags$h3(lesson$title),
+        shiny::tags$div(
+          class = "worked-example-head",
+          shiny::tags$h3(lesson$title),
+          shiny::tags$span(class = "example-tag", lesson$tag)
+        ),
         shiny::p(lesson$description),
         shiny::p(class = "hint", lesson$provenance),
         shiny::tags$a(
@@ -503,11 +521,16 @@ worked_examples_ui <- function() {
   )
 }
 
+worked_example_panel <- function(id) {
+  lesson <- worked_examples()[[id %||% ""]]
+  if (is.null(lesson)) NULL else lesson$panel
+}
+
 worked_example_session <- function(search, record, history_dir) {
   query <- shiny::parseQueryString(search %||% "")
   id <- query$suppose_example
   if (is.null(id) || !id %in% names(worked_examples())) {
-    return(list(record = record, history_dir = history_dir))
+    return(list(record = record, history_dir = history_dir, example = NULL))
   }
-  list(record = suppose_worked_example(id), history_dir = NULL)
+  list(record = suppose_worked_example(id), history_dir = NULL, example = id)
 }

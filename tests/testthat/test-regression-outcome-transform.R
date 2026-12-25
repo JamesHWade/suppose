@@ -400,25 +400,23 @@ test_that("downstream prospective tests freeze lambda, sensitivity discloses mod
   frozen_lambda <- fit$fits[[1]]$outcome_transform$lambda
 
   # 1. design_regression() MUST explicitly reject outcome-transformed fits.
-  if (requireNamespace("alloptr", quietly = TRUE)) {
-    expect_error(
-      design_regression(
-        rec,
-        rid,
-        candidates = data.frame(
-          candidate_id = "c1",
-          temperature = 150,
-          duration = 50,
-          repeats = 2,
-          cost = 0,
-          feasible = TRUE
-        ),
-        contrast = data.frame(temperature = c(140, 160), duration = c(50, 50)),
-        rationale = "Should be rejected"
+  expect_error(
+    design_regression(
+      rec,
+      rid,
+      candidates = data.frame(
+        candidate_id = "c1",
+        temperature = 150,
+        duration = 50,
+        repeats = 2,
+        cost = 0,
+        feasible = TRUE
       ),
-      class = "suppose_outcome_transform"
-    )
-  }
+      contrast = data.frame(temperature = c(140, 160), duration = c(50, 50)),
+      rationale = "Should be rejected"
+    ),
+    class = "suppose_outcome_transform"
+  )
 
   # 2. sensitivity_regression() runs on modeled scale holding lambda_hat fixed with prominent disclosure.
   sens <- sensitivity_regression(

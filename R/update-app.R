@@ -1,6 +1,7 @@
 updates_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::tags$details(
+    id = ns("panel"),
     shiny::tags$summary("Learn from measurements"),
     shiny::tags$p(
       "Update the current normal prior using measurements designated for updating. This keeps the original prior and review state intact."

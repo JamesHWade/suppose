@@ -75,7 +75,14 @@ inquiry_prior_output <- function(id) {
     ),
     bslib::nav_panel(
       "Explore",
-      plotly::plotlyOutput(paste0(id, "_interactive"), height = "420px"),
+      if (rlang::is_installed("plotly")) {
+        plotly::plotlyOutput(paste0(id, "_interactive"), height = "420px")
+      } else {
+        shiny::tags$p(
+          class = "hint",
+          "Install plotly (install.packages(\"plotly\")) for interactive hover and zoom controls. The static Densities, Intervals, and Possible outcomes tabs work without it."
+        )
+      },
       shiny::textOutput(paste0(id, "_summary"))
     )
   )
@@ -129,11 +136,13 @@ bind_inquiry_prior <- function(
       100 * d$probability_above
     )
   })
-  output[[paste0(id, "_interactive")]] <- plotly::renderPlotly({
-    x <- visual()
-    shiny::req(x)
-    prior_plotly(x, "contrast")
-  })
+  if (rlang::is_installed("plotly")) {
+    output[[paste0(id, "_interactive")]] <- plotly::renderPlotly({
+      x <- visual()
+      shiny::req(x)
+      prior_plotly(x, "contrast")
+    })
+  }
   # Handles let a caller remove the explorer, as decision cards do on restore.
   invisible(list(
     outputs = c(

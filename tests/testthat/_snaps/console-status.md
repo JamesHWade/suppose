@@ -3,7 +3,7 @@
     Code
       status_text(list(state = "missing"))
     Output
-      Not installed. To use it, run pak::pak("posit-dev/mcp-console/r@v0.4.0") in R, then open Tools again.
+      Not installed. To use it, run pak::pak("github::posit-dev/mcp-console/r") in R, then open Tools again.
     Code
       status_text(list(state = "download"))
     Output

@@ -64,6 +64,11 @@ test_that("inline decisions apply only their own completed draft and survive his
         "Applied as revision 2",
         fixed = TRUE
       )
+      expect_match(
+        output[[newer$key]]$html,
+        "Review and accept in Record",
+        fixed = TRUE
+      )
       do.call(session$setInputs, setNames(list(2), paste0(newer$key, "_apply")))
       expect_length(state$record()$revisions, 2)
       declined <- make_draft()

@@ -1,0 +1,266 @@
+---
+title: "Reason about a rate and test a forecast"
+output: rmarkdown::html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4,
+  out.width = "100%",
+  dpi = 144
+)
+library(suppose)
+```
+
+Some questions are about a share: what fraction of eligible accounts will buy
+a service, renew a contract, or finish onboarding within 60 days.
+
+This guide follows an invented migration service from a stated range, through
+pilot orders and a what-if price scenario, to three forecasts tested against
+complete, incomplete, and changed cohorts. Every account, order, and date is
+synthetic.
+
+## Turn an expected range into a belief
+
+Start with the claim in plain words, naming who is eligible, what they are
+offered, the horizon, and the rate that matters:
+
+```{r belief}
+adoption <- claim(
+  "At least 20% of eligible accounts will buy the migration service.",
+  author = "Product lead",
+  target = "Share of eligible accounts that buy within 60 days",
+  scope = "Accounts on the legacy plan, offered the service at $5,000",
+  threshold = 0.2,
+  assumptions = "Accounts decide independently of each other"
+)
+
+expected <- rate_judgment(
+  "Migration service at $5,000",
+  values = c(0.10, 0.30),
+  probabilities = c(0.05, 0.95),
+  author = "Product lead",
+  answer = "Between 10% and 30% will buy, and I am 90% sure.",
+  observed = "Sales of an earlier service to similar accounts"
+)
+
+prior <- rate_prior(adoption, expected)
+prior
+```
+
+`rate_prior()` fits a Beta distribution to the stated quantiles and reports any
+mismatch. Two quantiles fit exactly; if you state a range without a probability,
+keep the `rate_judgment()` directly instead of inventing a confidence level.
+
+Keep the belief in a record so later updates and forecasts refer back to it:
+
+```{r keep-prior}
+record <- elicitation_record(adoption, "Migration service") |>
+  record_rate(prior, "Product lead", "What we expect before any sale", reviewed = TRUE)
+```
+
+## Separate doubt about the rate from cohort chance
+
+What does that belief imply for a cohort of 80 accounts?
+
+```{r predict}
+prediction <- predict_rate(prior, cohort_size = 80)
+prediction
+```
+
+```{r predict-plot, fig.height = 3.4, fig.alt = "Central 90 percent intervals for the underlying purchase rate and for one cohort of 80 accounts, beside the 20 percent threshold. The cohort interval is wider because it adds binomial sampling variation."}
+plot_rate(prediction)
+```
+
+The two intervals measure different things:
+
+- **Underlying rate**: how uncertain you are about the true conversion share.
+  Running a larger cohort does not narrow this interval before you see data.
+- **One cohort of 80**: how far a single cohort's observed share can swing by
+  chance around that rate.
+
+Nothing is sampled here; every interval and probability is an exact Beta or
+Beta-Binomial calculation, so rerunning gives the same numbers.
+
+## Keep what-if scenarios apart from forecasts
+
+Suppose finance asks what happens at $6,500. The model has one rate for the
+$5,000 offer; it does not know how price changes demand. `rate_scenario()` lets
+you explore an assumed rate explicitly while marking the result as a scenario,
+not a forecast:
+
+```{r scenario}
+higher_price <- rate_scenario(
+  prior,
+  label = "Higher price",
+  cohort_size = 80,
+  conditions = c(price = "$6,500"),
+  assumed_rate = 0.12
+)
+record <- record_rate(
+  record,
+  higher_price,
+  "Product lead",
+  "Finance asked about $6,500",
+  reviewed = TRUE
+)
+```
+
+```{r scenario-plot, fig.height = 3.4, fig.alt = "Dashed scenario interval for 80 accounts at an assumed 12 percent rate under a $6,500 price, labeled as a scenario rather than a forecast."}
+plot_rate(higher_price)
+```
+
+A scenario carries no probability of occurring, has no deadline, and cannot be
+passed to `commit_forecast()`.
+
+## Separate what people say from what they do
+
+Customer interviews are useful when shaping a question, but saying "yes" on a
+call is not placing a paid order. `import_cohorts()` records the kind of
+evidence explicitly:
+
+```{r cohorts}
+interviews <- import_cohorts(
+  data.frame(
+    unit_id = sprintf("account-%02d", 1:12),
+    outcome = rep(c(1, 0), c(9, 3)),
+    eligible_population = "Accounts on the legacy plan",
+    offer = "Migration service at $5,000",
+    observed_at = "2025-01-17T12:00:00Z"
+  ),
+  source = "Interviews in January",
+  protocol = "Asked in a call whether they would buy",
+  author = "Product lead",
+  evidence_kind = "interview_or_survey",
+  role = "exploration",
+  exposure = "explored"
+)
+
+pilot <- import_cohorts(
+  data.frame(
+    cohort_id = "pilot",
+    events = 14,
+    trials = 60,
+    eligible_population = "Accounts on the legacy plan",
+    offer = "Migration service at $5,000",
+    observed_at = "2025-03-28T12:00:00Z"
+  ),
+  source = "Pilot orders",
+  protocol = "Paid orders within 60 days",
+  author = "Product lead",
+  evidence_kind = "behavioral_observation",
+  role = "update",
+  exposure = "unseen"
+)
+
+record <- record |>
+  record_cohorts(interviews, "Learn what accounts worry about") |>
+  record_cohorts(pilot, "A first look at what accounts do")
+```
+
+Both tables stay in the record, but `update_rate()` refuses interviews and
+refuses results already used to form the prior. Updating with the pilot orders
+produces an exact Beta posterior and leaves the original belief unchanged:
+
+```{r update}
+updated <- update_rate(prior, pilot, independent = TRUE)
+record <- record_rate(
+  record,
+  updated,
+  "Product lead",
+  "Learn from the pilot",
+  reviewed = TRUE
+)
+updated
+```
+
+```{r update-plot, fig.height = 3.8, fig.alt = "Prior and updated 90 percent intervals for the $5,000 migration offer alongside the 14 of 60 pilot conversion rate."}
+plot_rate(updated)
+```
+
+With multiple cohorts, `update_rate()` also checks whether they differ by more
+than binomial chance allows, and reports any outcomes that are still unknown
+rather than treating blanks as zeros.
+
+## Freeze a forecast before outcomes exist
+
+Once you are ready to test the updated belief against a future cohort,
+`commit_forecast()` locks the eligible group, offer wording, cohort size, data
+source, collection protocol, deadline, and assessment interval:
+
+```{r commit, eval = FALSE}
+record <- commit_forecast(
+  record,
+  updated$id,
+  eligible_population = "Accounts on the legacy plan",
+  cohort_size = 80,
+  source = "May orders",
+  protocol = "Paid orders within 60 days",
+  horizon = "2027-07-31T23:59:59Z",
+  author = "Product lead",
+  reason = "The first full cohort",
+  independent = TRUE,
+  outcomes_unseen = TRUE
+)
+```
+
+Later edits to the claim or belief do not rewrite a frozen forecast. You can
+also forecast from a scenario of a yes-or-no `brms` model world saved with
+`record_model_world()`.
+
+## What assessment can and cannot settle
+
+After the deadline passes, attach the behavioral results with
+`role = "assessment"` and `exposure = "unseen"`, then call `assess_forecast()`.
+`suppose_worked_example("migration")` ships the complete invented story with
+three frozen forecasts assessed under different conditions:
+
+```{r migration}
+migration <- suppose_worked_example("migration")
+```
+
+1. **Every outcome is known (May: 13 of 80 bought).** The observed share falls
+   inside the frozen 90% prediction interval, yet below the 20% threshold: a
+   forecast can hold while the target you hoped for is missed.
+
+```{r plot-may, fig.height = 3.2, fig.alt = "Frozen May forecast interval compared with the complete observed rate of 13 of 80 accounts, inside the interval and below the 20 percent threshold."}
+plot_forecast(migration$forecasts[[1]], migration$forecast_assessments[[1]])
+```
+
+2. **Some outcomes are still unknown (June: 17 of 70 known, 10 open).** Suppose
+   never imputes missing outcomes. Instead it plots the exact interval from
+   worst case (17 of 80) to best case (27 of 80). Here the 20% threshold is
+   reached either way, while whether the cohort stays inside the prediction
+   interval depends on the 10 open invoices.
+
+```{r plot-june, fig.height = 3.2, fig.alt = "Frozen June forecast interval compared with an exact worst-to-best range from 17 to 27 buyers out of 80 accounts because 10 outcomes are unknown."}
+plot_forecast(migration$forecasts[[2]], migration$forecast_assessments[[2]])
+```
+
+3. **The offer changed (July: 31 of 80 bought at $4,000).** Because the offer
+   was cut from $5,000 to $4,000, these results describe a different cohort.
+   Suppose keeps the numbers, marks them as shifted, and counts them neither
+   for nor against the original forecast.
+
+```{r plot-july, fig.height = 3.2, fig.alt = "Frozen July forecast interval with a gray cross at 31 of 80 accounts, marked as not compared because the offer changed to $4,000."}
+plot_forecast(migration$forecasts[[3]], migration$forecast_assessments[[3]])
+```
+
+## Work interactively
+
+Open the same walkthrough in the workbench without an AI account:
+
+```{r open-example, eval = FALSE}
+suppose_app(suppose_worked_example("migration"))
+```
+
+Inside `suppose_app()`, open **Rates and forecasts** (or type `/forecast`) to
+preview beliefs, scenarios, cohort CSV imports, updates, frozen forecasts, and
+assessments. With a connected model, chat can draft the forms from ranges you
+state, while leaving review, freezing, and assessment to you.
+
+See [methods and limits](methods.html#rates-and-cohorts) for the Beta-Binomial
+equations, multi-offer lift calculations, and assessment rules.

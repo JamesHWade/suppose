@@ -15,8 +15,7 @@ assumption changes the recommendation. Each has its own review. Saving a plannin
 choice does not freeze a prediction or run an experiment.
 
 This executable example uses an invented coating dataset. Its results provide
-no evidence about a real material. The optional alloptr design engine is needed
-for the planning sections.
+no evidence about a real material.
 
 ```{r example}
 record <- suppose_worked_example("regression", seed = 1)
@@ -38,7 +37,7 @@ waits for you to choose whether to use it. Every revised plan needs a new
 comparison and review, and points back to the original planning review. A model
 from an earlier claim revision must be reviewed for the current claim first.
 
-```{r plan, eval=requireNamespace("alloptr", quietly=TRUE)}
+```{r plan}
 candidates <- data.frame(
   candidate_id = c("low", "high"),
   temperature = c(140, 160), duration = 60,

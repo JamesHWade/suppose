@@ -170,7 +170,8 @@ test_that("conversation history is off unless a folder is chosen", {
     chat_factory,
     agent_factory,
     history_dir,
-    model = NULL
+    model = NULL,
+    example = NULL
   ) {
     seen <<- c(seen, list(history_dir))
   })

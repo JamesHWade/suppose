@@ -40,6 +40,22 @@ test_that("draw plots have fixed limits and do not resample", {
   expect_match(prior_draw_probability(x), "Exact prior probabilities")
 })
 
+test_that("ggplot2 quantile-dot fallback never places dots across the threshold line", {
+  skip_if_not_installed("ggplot2")
+  local_mocked_bindings(
+    is_installed = function(pkg, ...) {
+      if (identical(pkg, "ggdist")) FALSE else rlang::is_installed(pkg, ...)
+    },
+    .package = "rlang"
+  )
+  p <- utils::tail(suppose_example()$revisions, 1)[[1]]
+  x <- inquiry_prior_visual(p)
+  plt <- prior_draw_plot(x, 1, "dots")
+  df <- plt$data
+  expect_true(all(df$bin_x[df$above] > x$threshold))
+  expect_true(all(df$bin_x[!df$above] < x$threshold))
+})
+
 test_that("the explorer binds selected realizations independently for each panel", {
   skip_if_no_app()
   server <- function(input, output, session) {

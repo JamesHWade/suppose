@@ -81,3 +81,62 @@ test_that('a model review can start a fresh inquiry and cannot bypass the guard'
     }
   )
 })
+
+test_that('scenario slider marks fitted range and extrapolation without altering value output', {
+  skip_if_not_installed('shiny')
+  html_in <- as.character(world_range_input(
+    'world-scenario',
+    'temperature (degC)',
+    min = 20,
+    max = 70,
+    value = 30,
+    values = seq(20, 70, by = 10),
+    training_range = c(20, 40)
+  ))
+  expect_match(html_in, 'data-range-min="20"', fixed = TRUE)
+  expect_match(html_in, 'data-range-max="40"', fixed = TRUE)
+  expect_match(html_in, 'Fitted: 20\u201340', fixed = TRUE)
+  expect_match(
+    html_in,
+    'id="world-scenario-value" for="world-scenario">30<',
+    fixed = TRUE
+  )
+  expect_no_match(html_in, 'is-extrapolating', fixed = TRUE)
+
+  html_out <- as.character(world_range_input(
+    'world-scenario',
+    'temperature (degC)',
+    min = 20,
+    max = 70,
+    value = 70,
+    values = seq(20, 70, by = 10),
+    training_range = c(20, 40)
+  ))
+  expect_match(html_out, 'is-extrapolating', fixed = TRUE)
+  expect_match(html_out, '>70</output>', fixed = TRUE)
+  expect_match(html_out, 'Extrapolation', fixed = TRUE)
+
+  # High-precision discrete values keep full precision and never false-extrapolate
+  vals <- c(0.05001, 0.25003, 0.94999)
+  html_prec <- as.character(world_range_input(
+    'world-prec',
+    'share',
+    min = min(vals),
+    max = max(vals),
+    value = vals[1],
+    values = vals,
+    training_range = c(0.05001, 0.94999)
+  ))
+  expect_match(html_prec, '0.05001', fixed = TRUE)
+  expect_no_match(html_prec, 'is-extrapolating', fixed = TRUE)
+})
+
+test_that('world model choices group user models separately from bundled examples', {
+  pilot <- suppose_projection_example()$world
+  linear <- suppose_model_example('linear')
+  worlds <- stats::setNames(list(pilot, linear), c(pilot$id, linear$id))
+  grouped <- world_model_choices(worlds, example_ids = linear$id)
+  expect_named(grouped, c('In your record', 'Bundled examples'))
+  expect_identical(unname(grouped[['In your record']]), pilot$id)
+  expect_identical(unname(grouped[['Bundled examples']]), linear$id)
+})

@@ -194,7 +194,8 @@ world_scenario_control <- function(ns, w, value = NULL) {
     max = max(settings),
     value = sel,
     step = min(diff(settings)),
-    values = settings
+    values = settings,
+    training_range = w$training_range
   )
 }
 
@@ -248,7 +249,33 @@ world_threshold_control <- function(ns, w, values = list()) {
   )
 }
 
-model_world_ui <- function(id, worlds, values = list()) {
+world_model_choices <- function(worlds, example_ids = character()) {
+  to_choices <- function(ws) {
+    stats::setNames(
+      names(ws),
+      vapply(ws, function(z) z$title, character(1))
+    )
+  }
+  if (!length(example_ids)) {
+    return(to_choices(worlds))
+  }
+  in_record <- setdiff(names(worlds), example_ids)
+  bundled <- intersect(names(worlds), example_ids)
+  if (!length(in_record) || !length(bundled)) {
+    return(to_choices(worlds))
+  }
+  list(
+    "In your record" = to_choices(worlds[in_record]),
+    "Bundled examples" = to_choices(worlds[bundled])
+  )
+}
+
+model_world_ui <- function(
+  id,
+  worlds,
+  values = list(),
+  example_ids = character()
+) {
   ns <- shiny::NS(id)
   selected <- values$model
   if (is.null(selected) || !selected %in% names(worlds)) {
@@ -286,10 +313,7 @@ model_world_ui <- function(id, worlds, values = list()) {
       shiny::selectInput(
         ns('model'),
         'Choose a starting model',
-        stats::setNames(
-          names(worlds),
-          vapply(worlds, function(z) z$title, character(1))
-        ),
+        world_model_choices(worlds, example_ids),
         selected = selected,
         selectize = FALSE
       ),
@@ -330,8 +354,30 @@ model_world_ui <- function(id, worlds, values = list()) {
               selectize = FALSE
             )
           ),
-          shiny::actionButton(ns('previous'), 'Previous experiment'),
-          shiny::actionButton(ns('next_draw'), 'Next experiment')
+          shiny::tags$div(
+            class = 'world-stepper',
+            shiny::actionButton(
+              ns('previous'),
+              'Previous experiment',
+              class = 'btn-outline-secondary'
+            ),
+            shiny::tags$button(
+              type = 'button',
+              class = 'btn btn-outline-primary world-play-toggle',
+              `data-target` = ns('realization'),
+              `aria-pressed` = 'false',
+              'Play'
+            ),
+            shiny::actionButton(
+              ns('next_draw'),
+              'Next experiment',
+              class = 'btn-outline-secondary'
+            )
+          ),
+          shiny::tags$p(
+            class = 'world-stepper-hint',
+            'Steps through saved posterior draws (no resampling).'
+          )
         ),
         shiny::plotOutput(ns('plot'), height = '390px')
       ),
@@ -349,6 +395,7 @@ model_world_ui <- function(id, worlds, values = list()) {
       shiny::tags$div(
         class = 'world-review',
         shiny::h3('Your interpretation'),
+        shiny::uiOutput(ns('review_context')),
         shiny::p(
           'Keep your wording, position and proposed challenge with these exact model predictions. Acceptance here means accepting an interpretation; it does not establish that the model is true.'
         ),
@@ -572,13 +619,11 @@ model_world_server <- function(
       ids <- vapply(worlds, function(w) w$id, character(1))
       stats::setNames(worlds[!duplicated(ids)], ids[!duplicated(ids)])
     })
+    example_ids <- vapply(examples, function(w) w$id, character(1))
     shiny::observe({
       input$mounted
       ws <- available()
-      choices <- stats::setNames(
-        names(ws),
-        vapply(ws, function(w) w$title, character(1))
-      )
+      choices <- world_model_choices(ws, example_ids)
       selected <- shiny::isolate(input$model)
       if (is.null(selected) || !selected %in% names(ws)) {
         selected <- names(ws)[1]
@@ -1511,6 +1556,42 @@ model_world_server <- function(
       ))
     })
     output$status <- shiny::renderText(status())
+    output$review_context <- shiny::renderUI({
+      w <- world()
+      s <- current_summary()
+      ot <- world_outcome_type(w)
+      focus <- if (identical(ot, 'ordinal')) {
+        paste('P(Y >=', s$threshold_category, ')')
+      } else if (identical(ot, 'categorical')) {
+        paste('P(Y =', s$target_category, ')')
+      } else if (identical(ot, 'binary')) {
+        paste('Probability threshold:', format(threshold(), trim = TRUE))
+      } else {
+        paste('Threshold:', format(threshold(), trim = TRUE), w$outcome_units)
+      }
+      chips <- list(
+        shiny::tags$span(class = 'world-context-chip', w$title),
+        shiny::tags$span(
+          class = 'world-context-chip',
+          world_setting_label(w, index())
+        ),
+        shiny::tags$span(class = 'world-context-chip', focus),
+        shiny::tags$span(
+          class = 'world-context-chip',
+          sprintf('Experiment %d of %d', draw(), length(w$expected))
+        )
+      )
+      if (isTRUE(s$extrapolation)) {
+        chips <- c(
+          chips,
+          list(shiny::tags$span(
+            class = 'world-context-chip world-context-chip-warn',
+            'Extrapolation'
+          ))
+        )
+      }
+      shiny::tags$div(class = 'world-review-context', chips)
+    })
     output$reviews <- shiny::renderUI({
       reviews <- current()$model_implications
       if (!length(reviews)) {
@@ -1549,7 +1630,9 @@ model_world_server <- function(
       )
     })
     output$save <- shiny::downloadHandler(
-      filename = function() 'suppose-model-inquiry.json',
+      filename = function() {
+        inquiry_export_filename(shiny::isolate(current()))
+      },
       content = function(file) {
         shiny::req(current())
         write_record(record_conversation(current(), messages()), file)
@@ -1633,7 +1716,7 @@ model_world_server <- function(
         }
         pending_values(values)
         initialized(selected)
-        model_world_ui(id, ws, values)
+        model_world_ui(id, ws, values, example_ids = example_ids)
       },
       reset = function() {
         discard(TRUE)

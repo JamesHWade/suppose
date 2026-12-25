@@ -35,7 +35,7 @@
     Code
       research_design_test_preview(f)
     Condition
-      Error in `alloptr::bed_normal_contrast()`:
+      Error in `bed_normal_contrast()`:
       ! Supply one to 100 independent replicates for each candidate row.
 
 ---

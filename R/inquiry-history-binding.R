@@ -247,7 +247,7 @@ inquiry_history_binding <- function(
       }
     })
     output$save <- shiny::downloadHandler(
-      filename = function() "suppose-conversation.json",
+      filename = function() inquiry_export_filename(shiny::isolate(current())),
       content = function(path) {
         shiny::req(current())
         write_record(
@@ -302,4 +302,15 @@ inquiry_history_binding <- function(
     restore_initial = restore_initial,
     serve_files = serve_files
   )
+}
+
+inquiry_export_filename <- function(record, date = Sys.Date()) {
+  raw <- if (is.list(record)) record$record_id else NULL
+  slug <- tolower(trimws(raw %||% ""))
+  slug <- gsub("[^a-z0-9]+", "-", slug)
+  slug <- gsub("^-+|-+$", "", slug)
+  if (!nzchar(slug) || slug %in% c("untitled", "my-inquiry")) {
+    slug <- "suppose-conversation"
+  }
+  paste0(substr(slug, 1L, 48L), "-", format(date, "%Y-%m-%d"), ".json")
 }

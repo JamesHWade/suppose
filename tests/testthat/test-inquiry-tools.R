@@ -225,8 +225,9 @@ test_that("Tools reconfiguration retains the model, record and pending proposal"
         state$client()$context_policy$max_tool_result_bytes,
         32768L
       )
+      # Deputy registers its built-in result reader whenever offloading is active.
       expect_setequal(
-        names(state$client()$get_tools()),
+        setdiff(names(state$client()$get_tools()), "deputy_read_tool_result"),
         c(
           "read_file",
           "read_markdown",

@@ -1,14 +1,17 @@
 ---
 title: "Explore the world implied by a model"
-output: rmarkdown::html_vignette
-vignette: >
-  %\VignetteIndexEntry{Explore the world implied by a model}
-  %\VignetteEngine{knitr::rmarkdown}
-  %\VignetteEncoding{UTF-8}
+output: rmarkdown::html_document
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse=TRUE, comment='#>', fig.width=8, fig.height=4.5)
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4.5,
+  out.width = "100%",
+  dpi = 144
+)
 library(suppose)
 ```
 

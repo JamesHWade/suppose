@@ -19,7 +19,8 @@ OpenRouter credential discovery.}
 \item{max_tokens}{Maximum output tokens per response, including reasoning.}
 }
 \value{
-An ellmer Chat object suitable for \code{suppose_app(chat_factory = ...)}.
+An ellmer Chat object suitable for \code{suppose_app(chat = ...)} or
+\code{suppose_agent(chat = ...)}.
 }
 \description{
 Uses OpenRouter and its \code{OPENROUTER_API_KEY} environment variable by default.

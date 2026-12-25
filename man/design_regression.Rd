@@ -46,11 +46,11 @@ ties and inherited model-check limitations. No experiment is authorized,
 executed, frozen as a prospective test or retained automatically.
 }
 \description{
-Uses alloptr's exact normal/inverse-gamma BED calculation. Each candidate is
-an alternative experiment with independent replicates at one setting. The
-target is the mean at the second contrast row minus the first. \code{estimate}
-minimizes squared-error loss for that contrast; \code{decide} minimizes expected
-opportunity loss between those two protocols under linear utility.
+Computes exact normal/inverse-gamma Bayesian experimental design scores. Each
+candidate is an alternative experiment with independent replicates at one
+setting. The target is the mean at the second contrast row minus the first.
+\code{estimate} minimizes squared-error loss for that contrast; \code{decide} minimizes
+expected opportunity loss between those two protocols under linear utility.
 }
 \details{
 For decisions, \code{threshold} is the outcome-equivalent penalty of choosing the

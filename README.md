@@ -35,27 +35,35 @@ future measurements. Change an assumption and inspect how the consequences chang
 
 ## Start with a model
 
-Explore the provided models without fitting anything or connecting a provider:
+Explore eight bundled `brms` models and a `projpred` submodel comparison without
+fitting anything or connecting a provider:
 
 ```r
 suppose_app(model = suppose_model_example("linear"))
 ```
 
-Compare straight-line and curved coating models, or explore positive, skewed
-waiting times. Inspect possible outcomes, challenge an implication, and save
-your reasoning. All of them use synthetic data.
-[Explore model worlds or bring a brms fit](vignettes/model-worlds.Rmd).
+The examples cover straight-line and curved coatings, skewed waiting times,
+counts, splines, binomial conversion, unseen production sites, and ordered
+ratings, all fitted to synthetic data. `suppose_projection_example()` opens a
+matching comparison of smaller submodels without installing brms, projpred, or
+Stan. [Explore model worlds or bring a brms fit](vignettes/model-worlds.Rmd).
 
 ## Choose your next step
 
 - **New to Suppose?** [Get started](vignettes/suppose.Rmd) with a belief,
   a revision, and a portable record.
 - **Prefer conversation?** [Use the workbench](vignettes/workbench.Rmd)
-  to review suggestions, attach measurements, and explore models.
+  to review suggestions, attach measurements, explore models, or run sandboxed
+  R, Python, and SQL.
+- **Forecasting a share or conversion rate?**
+  [Reason about a rate and test a forecast](vignettes/rates-and-forecasts.Rmd).
 - **Ready for a model?** [Inspect prior consequences](vignettes/prior-consequences.Rmd),
   [learn from measurements](vignettes/measurements.Rmd), or
   [fit and revise a regression](vignettes/regression.Rmd).
-- **Planning follow-up?** [Continue, test and challenge a research plan](vignettes/research-loop.Rmd).
+- **Planning follow-up?** [Plan the next measurement](vignettes/research-design.Rmd)
+  or [continue, test and challenge a research plan](vignettes/research-loop.Rmd).
+- **Working from the shell?** [Use the terminal](vignettes/terminal.Rmd) to
+  inspect bundles and emit reproducible JSON.
 
 ## Install
 

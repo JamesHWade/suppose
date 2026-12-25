@@ -1,5 +1,19 @@
 # suppose (development version)
 
+* `suppose_app()` no longer requires `ggdist` or `plotly` to start. Two-condition prior intervals, quantile dotplots, update intervals, and regression sensitivity intervals draw with ggplot2 when `ggdist` is absent, and the interactive Explore tab shows an install note when `plotly` is absent.
+
+* Starting `suppose_app()` without a chat connection now notes on the welcome screen that it is running in local guide mode. When `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, or `GEMINI_API_KEY` is set (and `ellmer` and Deputy are installed), the model picker offers direct connection buttons without restarting R.
+
+* The Record drawer groups sections under Expectations, Data and models, Checks and plans, and Trail and files, with a status strip, section counts, a desktop Widen toggle, and a waiting-item count on the footer Record button. Downstream method panels stay hidden until their prerequisites enter the record or you open them with a slash command, a chat draft, or **Show all methods**. Worked examples open straight to their Record panel, and applied interpretation cards link directly to **Review and accept**.
+
+* Table import lists detected CSV column names and types before preview. Chat-driven guiding questions render as selectable cards, the footer shows when sandboxed Console, R, or Shell is enabled, exported JSON files use the record name and date, and `/world`, `/import`, `/files`, and `/examples` join the slash commands. Stale system-prompt notes about regression tests and automatic saving are fixed.
+
+* Model worlds shades each numeric predictor's fitting range on the scenario slider, marks extrapolation beside the readout, groups models from your record above bundled examples, steps through saved draws on the client with Play and Pause without resampling, and shows the active model and scenario inside the review box.
+
+* `design_regression()` and `sensitivity_regression()` now compute exact normal/inverse-gamma contrast variance reduction and two-action expected value of sample information directly in Suppose, removing the `alloptr` dependency. `DESCRIPTION` points `mcp.console` to `github::posit-dev/mcp-console/r`.
+
+* Added a guide for rates and forecasts (`rates-and-forecasts`), updated the pkgdown home page, README, and guides for model worlds, submodels, rates, and the sandboxed Console, and updated the workbench install recipe for `patchwork` and optional `ggdist`/`plotly`.
+
 * Chat can also offer you a table that code prepared in the sandboxed Console. A cleaned table of measurements opens in **Import a table** with its columns mapped, and predictors for measurements you already have appear under **Files from the sandbox**. You can correct the units, the source and the mapping before you add a table. The record says whether you changed it, and which code was running when the file last changed.
 
 * A table waiting in **Import a table** is no longer cleared when something else enters the record, such as a saved analysis.

@@ -3,7 +3,7 @@
 # computer. Starting an empty sandbox takes a fraction of a second, so the
 # answer is found each time and not remembered.
 
-console_install_code <- "pak::pak(\"posit-dev/mcp-console/r@v0.4.0\")"
+console_install_code <- "pak::pak(\"github::posit-dev/mcp-console/r\")"
 
 # Kept apart so tests can stand in for the program.
 console_program <- function() unname(Sys.which("mcp-console"))

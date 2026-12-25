@@ -48,9 +48,11 @@ of a claim.
 | Forecast a cohort | Frozen Beta-Binomial interval, or a binomial mixture over a model world's draws | Assessed after the deadline; unknown outcomes give exact bounds |
 | Inspect sensitivity | Exact one-at-a-time prior or likelihood power scaling | Fixed-noise normal update or proper normal/inverse-gamma regression; utility changes separate |
 | Explore model growth | Add one shared independent normal coefficient | Prior implications, not fitting that extension |
-| Fit regression | Proper normal/inverse-gamma model | One to five numeric predictors, with reviewed derived features; unknown common variance |
-| Compare regressions | Exact leave-one-out refits with fixed priors and transforms | Exploratory predictive comparison |
-| Design a measurement | Exact expected loss reduction through alloptr | One setting per alternative; independent replicates |
+| Fit regression | Proper normal/inverse-gamma model with optional log, square-root, or Box-Cox outcome transform | One to five numeric predictors, with reviewed derived features; unknown common variance |
+| Compare regressions | Exact leave-one-out refits with fixed priors and transforms (including Jacobian adjustment) | Exploratory predictive comparison |
+| Design a measurement | Exact normal/inverse-gamma expected loss reduction | One setting per alternative; independent replicates |
+| Inspect a `brms` model | Portable snapshot of coherent posterior expected and predicted draws over declared scenarios | Univariate MCMC `brms` fits; conditional on fixed predictor settings |
+| Compare submodels | Cross-validated projection predictive selection through `projpred` | Supported `brms` families without truncation, autocorrelation, nonlinear, or distributional formulas |
 
 ## Two-condition elicitation
 
@@ -66,9 +68,10 @@ probabilities merely because a model is available.
 
 ## Rates and cohorts
 
-A rate is the share of an eligible group that does something, such as buying
-within 60 days. The belief about it is a Beta distribution. For a cohort of $N$
-people, the number of events is then Beta-Binomial:
+See [reason about a rate](rates-and-forecasts.html) for an end-to-end
+walkthrough. A rate is the share of an eligible group that does something, such
+as buying within 60 days. The belief about it is a Beta distribution. For a
+cohort of $N$ people, the number of events is then Beta-Binomial:
 
 $$
 p \sim \mathrm{Beta}(\alpha,\beta), \qquad K \mid p \sim \mathrm{Binomial}(N,p).
@@ -246,7 +249,12 @@ the model supports the claim.
 
 Portable bundles contain data and integrity checks. They do not execute code on
 load, and integrity checks do not certify truthful attribution or a valid
-experimental protocol. Analyst-generated code still needs scientific review.
+experimental protocol. Exploratory code runs (in R, Python, or SQL through
+Console or Deputy) are kept in a separate analysis journal and never change a
+claim, commitment, or accepted revision. Files created in the sandboxed Console
+enter a record only as validated data-only JSON or CSV after explicit human
+review, recording the file hash and the execution that was running when the
+file last changed. Analyst-generated code still needs scientific review.
 
 ## Development status
 
@@ -294,9 +302,21 @@ b_n=\alpha b_0+
 \alpha(m_n-m_0)^TV_0^{-1}(m_n-m_0)\right].
 $$
 
-This derivation powers the density in **coefficients and variance**; changing the
+Power scaling acts on the density in **coefficients and variance**; changing the
 parameterization changes the meaning of joint-prior power. Suppose requires
 $a_\alpha>0$ and $a_n>1$, the latter giving finite expected variance for design
 scoring. Only one component varies at a time. Quantities and design benefits are
 computed analytically; predictive checks use reproducible simulations from the
 original Gaussian observation model, with finite simulation uncertainty.
+
+For a scalar linear contrast $\theta = c^T \beta$ with current posterior
+scale factor $v_\theta = c^T V c$, running $m$ independent replicates at one
+design row $x$ updates $V$ by Sherman–Morrison, reducing the contrast scale
+factor by $\Delta v = m (c^T V x)^2 / (1 + m \, x^T V x)$. Because
+$E[\sigma^2 \mid y_*]$ has expectation $b / (a - 1)$ under the preposterior
+distribution, the exact expected squared-error reduction (`purpose = "estimate"`)
+is $\frac{b}{a - 1}\Delta v$. Under linear two-action utility with threshold
+$\tau$ (`purpose = "decide"`), the updated posterior mean has preposterior
+distribution $t_{2a}(c^T m, s_{\text{info}})$ with
+$s_{\text{info}} = \sqrt{(b/a)\Delta v}$, giving closed-form expected value of
+sample information via the Student-$t$ linear loss integral.
