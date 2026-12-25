@@ -39,8 +39,7 @@ shiny-chat-container {
   padding: 10px 14px;
   background: #fffdf8;
   border: 1px solid #dfd3ec;
-  border-left: 3px solid #79508d;
-  border-radius: 0 0.6rem 0.6rem 0;
+  border-radius: 0.6rem;
 }
 .welcome-local-title {
   margin: 0 0 3px;
@@ -392,7 +391,7 @@ shiny-chat-container {
 }
 .inquiry-record > details[data-attention="true"],
 .inquiry-record > #review_controls > details {
-  border-left: 3px solid #b74d08;
+  border-color: #d79c5c;
   background: #fffcf4;
 }
 .inquiry-record > details > summary,
@@ -511,11 +510,11 @@ shiny-chat-container {
   background: #fffdf8;
 }
 .inquiry-chat-decision.is-ready {
-  border-left: 3px solid #b74d08;
+  border-color: #d79c5c;
   background: #fffdf6;
 }
 .inquiry-chat-decision.is-applied {
-  border-left: 3px solid #633b83;
+  border-color: #bfa6dc;
   background: #faf6fd;
 }
 .inquiry-chat-decision.is-declined,
@@ -524,9 +523,9 @@ shiny-chat-container {
 }
 .inquiry-chat-decision .decision-kicker {
   margin-bottom: 4px;
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #695775;
 }
 .inquiry-chat-decision .decision-wording {
   font-weight: 600;

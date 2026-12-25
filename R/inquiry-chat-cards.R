@@ -160,7 +160,7 @@ inquiry_card_ui <- function(key, view) {
         shiny::tags$button(
           type = "button",
           class = "btn btn-sm btn-outline-primary inquiry-open-review",
-          "Review & accept in Record \u2192"
+          "Review and accept in Record"
         )
       )
     } else {

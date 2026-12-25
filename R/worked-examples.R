@@ -54,7 +54,7 @@ worked_examples <- function() {
     ),
     migration = list(
       title = "5. Forecast a rate and test it",
-      tag = "Rates & forecasts",
+      tag = "Rates and forecasts",
       panel = "forecast-panel",
       description = "Turn a belief about how many accounts will buy into forecasts, then see what complete, missing and changed results can say about them.",
       provenance = "Invented accounts, orders and dates. No company's data, and no evidence about any real service.",

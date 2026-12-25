@@ -44,7 +44,7 @@ suppose_app(model = suppose_model_example("linear"))
 
 The examples cover straight-line and curved coatings, skewed waiting times,
 counts, splines, binomial conversion, unseen production sites, and ordered
-ratings—all fitted to synthetic data. `suppose_projection_example()` opens a
+ratings, all fitted to synthetic data. `suppose_projection_example()` opens a
 matching comparison of smaller submodels without installing brms, projpred, or
 Stan. [Explore model worlds or bring a brms fit](vignettes/model-worlds.Rmd).
 

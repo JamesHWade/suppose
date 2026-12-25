@@ -216,7 +216,7 @@ test_that("a catalog failure leaves the current conversation usable", {
   )
 })
 
-test_that("detected local provider keys power quick connect without mutating env", {
+test_that("detected local provider keys list available direct providers without mutating env", {
   found <- inquiry_detected_providers(c(
     OPENAI_API_KEY = "sk-test",
     ANTHROPIC_API_KEY = "   ",

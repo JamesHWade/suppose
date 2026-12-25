@@ -246,7 +246,7 @@ test_that("orthogonal predictors with signed zero covariance remain portable", {
   expect_equal(do.call(rbind, s$variants[[1]]$posterior$v)[1, 3], 0)
 })
 
-test_that("regression_sensitivity_plot renders cleanly without ggdist", {
+test_that("regression_sensitivity_plot renders without ggdist", {
   skip_if_not_installed("ggplot2")
   local_mocked_bindings(
     is_installed = function(pkg, ...) {

@@ -43,7 +43,7 @@ inquiry_quick_provider_chat <- function(provider_id) {
     openai = ellmer::chat_openai(echo = "none"),
     anthropic = ellmer::chat_anthropic(echo = "none"),
     google = ellmer::chat_google_gemini(echo = "none"),
-    abort_suppose("Unsupported quick-connect provider.", "model")
+    abort_suppose("Unsupported provider.", "model")
   )
 }
 
@@ -172,10 +172,10 @@ inquiry_controls <- function(
         if (is.null(agent)) {
           "Current: local guide. Connect a provider below, or pass any ellmer Chat to suppose_app(chat = ...)."
         } else {
-          paste(
-            "Current:",
+          paste0(
+            "Current: ",
             agent$get_model(),
-            "\u00b7 Switch providers below or browse OpenRouter models."
+            ". Switch providers below or browse OpenRouter models."
           )
         }
       ),
@@ -191,7 +191,7 @@ inquiry_controls <- function(
           class = "quick-providers",
           shiny::tags$p(
             class = "quick-providers-label",
-            "Quick connect with detected local API keys"
+            "Connect with a local API key"
           ),
           shiny::tags$div(
             class = "quick-providers-actions",

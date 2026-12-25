@@ -66,7 +66,7 @@ test_that("inline decisions apply only their own completed draft and survive his
       )
       expect_match(
         output[[newer$key]]$html,
-        "Review &amp; accept in Record",
+        "Review and accept in Record",
         fixed = TRUE
       )
       do.call(session$setInputs, setNames(list(2), paste0(newer$key, "_apply")))

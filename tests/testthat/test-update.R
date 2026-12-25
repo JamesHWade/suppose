@@ -92,7 +92,7 @@ test_that("retained updates preserve the original record and survive JSON", {
   expect_snapshot(error = TRUE, record_update(record, fit, ""))
 })
 
-test_that("plot_update intervals view renders cleanly without ggdist", {
+test_that("plot_update intervals view renders without ggdist", {
   skip_if_not_installed("ggplot2")
   local_mocked_bindings(
     is_installed = function(pkg, ...) {

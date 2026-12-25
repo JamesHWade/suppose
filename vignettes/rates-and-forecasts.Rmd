@@ -15,9 +15,8 @@ knitr::opts_chunk$set(
 library(suppose)
 ```
 
-Not every question looks like a lab experiment. Sometimes you care about a
-share—what fraction of eligible accounts will buy a service, renew a contract,
-or finish onboarding within 60 days.
+Some questions are about a share: what fraction of eligible accounts will buy
+a service, renew a contract, or finish onboarding within 60 days.
 
 This guide follows an invented migration service from a stated range, through
 pilot orders and a what-if price scenario, to three forecasts tested against
@@ -89,7 +88,7 @@ Beta-Binomial calculation, so rerunning gives the same numbers.
 ## Keep what-if scenarios apart from forecasts
 
 Suppose finance asks what happens at $6,500. The model has one rate for the
-$5,000 offer—it does not know how price changes demand. `rate_scenario()` lets
+$5,000 offer; it does not know how price changes demand. `rate_scenario()` lets
 you explore an assumed rate explicitly while marking the result as a scenario,
 not a forecast:
 
@@ -164,7 +163,7 @@ record <- record |>
 
 Both tables stay in the record, but `update_rate()` refuses interviews and
 refuses results already used to form the prior. Updating with the pilot orders
-produces an exact Beta posterior while leaving the original belief intact:
+produces an exact Beta posterior and leaves the original belief unchanged:
 
 ```{r update}
 updated <- update_rate(prior, pilot, independent = TRUE)
@@ -212,7 +211,7 @@ Later edits to the claim or belief do not rewrite a frozen forecast. You can
 also forecast from a scenario of a yes-or-no `brms` model world saved with
 `record_model_world()`.
 
-## What assessment can—and cannot—settle
+## What assessment can and cannot settle
 
 After the deadline passes, attach the behavioral results with
 `role = "assessment"` and `exposure = "unseen"`, then call `assess_forecast()`.
@@ -252,7 +251,7 @@ plot_forecast(migration$forecasts[[3]], migration$forecast_assessments[[3]])
 
 ## Work interactively
 
-Open the same walkthrough in the workbench—no AI account required:
+Open the same walkthrough in the workbench without an AI account:
 
 ```{r open-example, eval = FALSE}
 suppose_app(suppose_worked_example("migration"))

@@ -261,7 +261,7 @@ test_that("drawer status strip, badges, button labels and export filenames refle
   expect_identical(badges$`forecast-panel`$badge, "6")
 
   strip <- as.character(inquiry_record_strip_ui(x, proposal = list(id = "p1")))
-  expect_match(strip, "Rev 1", fixed = TRUE)
+  expect_match(strip, "Revision 1", fixed = TRUE)
   expect_match(strip, "Suggestion waiting", fixed = TRUE)
   expect_match(strip, "3 forecasts", fixed = TRUE)
 })
@@ -284,7 +284,7 @@ test_that("table import detects CSV column names and types before preview", {
   )
 })
 
-test_that("welcome banner, progressive disclosure, and system prompt reflect real onboarding state", {
+test_that("welcome banner, active drawer panels, and system prompt reflect current session state", {
   skip_if_not_installed("shiny")
   expect_null(inquiry_welcome_banner_ui(list(model = "connected")))
   no_keys <- as.character(inquiry_welcome_banner_ui(

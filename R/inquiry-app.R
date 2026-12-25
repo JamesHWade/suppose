@@ -1148,16 +1148,16 @@ inquiry_record_strip_ui <- function(record, proposal = NULL, forms = list()) {
         pills,
         list(shiny::tags$span(
           class = "status-pill status-pill-muted",
-          sprintf("Rev %d \u00b7 Unreviewed", rev_n)
+          sprintf("Revision %d, unreviewed", rev_n)
         ))
       )
     } else {
       accepted_label <- if (
         identical(latest$acceptance$kind, "interpretation")
       ) {
-        sprintf("Rev %d \u00b7 Meaning accepted", rev_n)
+        sprintf("Revision %d, meaning accepted", rev_n)
       } else {
-        sprintf("Rev %d \u00b7 Candidate accepted", rev_n)
+        sprintf("Revision %d, candidate accepted", rev_n)
       }
       pills <- c(
         pills,
@@ -1290,11 +1290,11 @@ inquiry_welcome_banner_ui <- function(
     class = "welcome-local-card",
     shiny::tags$p(
       class = "welcome-local-title",
-      "Local guide mode \u00b7 no AI model connected"
+      "Local guide mode"
     ),
     shiny::tags$p(
       class = "welcome-local-body",
-      "Model worlds, the five worked examples, Rates and forecasts, Regression, and the Record editor all work right now without an API key."
+      "No AI model is connected. Model worlds, the five worked examples, Rates and forecasts, Regression, and the Record editor work without an API key."
     ),
     if (length(provider_names) && isTRUE(can_connect)) {
       shiny::tags$div(
@@ -1302,7 +1302,7 @@ inquiry_welcome_banner_ui <- function(
         shiny::tags$span(
           class = "hint",
           paste0(
-            "Local credentials detected (",
+            "Local API keys found (",
             paste(provider_names, collapse = ", "),
             ")."
           )
