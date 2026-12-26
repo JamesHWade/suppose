@@ -1,0 +1,24 @@
+{
+  "review": {
+    "question": "Does the simulated run support accepting this method for A, B and C?",
+    "intent_revision": 1,
+    "intended_min": 8,
+    "required_analytes": ["A", "B", "C"],
+    "minimum_resolution": 1.5,
+    "reviewer": "Synthetic reviewer",
+    "permitted_operation": "inspect"
+  },
+  "receipt": {
+    "scope": {
+      "planner": "fixture",
+      "campaign_id": "resolution-review",
+      "campaign_revision": 3,
+      "intent_revision": 1,
+      "action_id": "scout-1",
+      "decision_id": "review-1",
+      "decision_revision": 1
+    },
+    "decision_sha256": "65c58030adc4ede0429c6843dfb2d917872b14e449075c2d971491ef03db5b66",
+    "report_sha256": "34582d78ccb8e9d8ee2cfe7d06b77b07b009ac26dedc03753b34e24d2291691d"
+  }
+}
