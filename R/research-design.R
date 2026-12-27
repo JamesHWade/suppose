@@ -197,7 +197,9 @@ bed_normal_contrast <- function(
 #' @param preference Explicit utility/preference explanation; required for `decide`.
 #' @param source_plan_id Optional reviewed plan ID when revising its settings.
 #' @return A sealed preview with references, costs, eligibility, exact benefits,
-#'   ties and inherited model-check limitations. No experiment is authorized,
+#'   ties and inherited model-check limitations. When no option is recommended,
+#'   `no_design_reason` distinguishes feasibility, repeat budget and net benefit.
+#'   A missing model raises a `suppose_incomplete` error. No experiment is authorized,
 #'   executed, frozen as a prospective test or retained automatically.
 #' @export
 design_regression <- function(
@@ -214,6 +216,7 @@ design_regression <- function(
 ) {
   validate_record(x)
   entry <- research_regression(x, regression_id)
+  research_current_model(x, entry)
   if (!is.null(source_plan_id)) {
     original <- research_plan(x, source_plan_id)
     if (!identical(original$design$regression_id, regression_id)) {
@@ -222,7 +225,6 @@ design_regression <- function(
         "stale"
       )
     }
-    research_current_model(x, entry)
   }
   result <- entry$result
   f <- Filter(function(f) identical(f$label, entry$choice), result$fits)[[1]]
@@ -392,6 +394,13 @@ design_regression <- function(
       recommended = recommended,
       no_design_reason = if (length(recommended)) {
         ""
+      } else if (!any(candidates$feasible)) {
+        "No candidate was marked feasible."
+      } else if (!length(eligible)) {
+        sprintf(
+          "Every feasible candidate exceeds the budget of %d independent units.",
+          max_units
+        )
       } else {
         "No eligible candidate has positive net expected benefit at numerical resolution."
       },

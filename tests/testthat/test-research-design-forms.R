@@ -267,3 +267,36 @@ test_that("resuming protects populated forms and rejects a revised scientific cl
   x <- record_revision(x, claim, reason = "New scope")
   expect_snapshot(error = TRUE, research_design_settings(x, id))
 })
+
+test_that("editing a cost hides the old scores and prevents retention", {
+  skip_if_not_installed("shiny")
+  f <- research_design_fixture()
+  v <- research_design_test_values(f)
+  shiny::testServer(
+    function(input, output, session) {
+      current <- shiny::reactiveVal(f$record)
+      controller <- research_design_server("d", current, function() NULL)
+    },
+    {
+      do.call(session$setInputs, stats::setNames(v, paste0("d-", names(v))))
+      session$setInputs(`d-preview` = 1)
+      expect_match(output[["d-preview_card"]]$html, "Highest positive net")
+      f$candidates$cost <- 1e6
+      session$setInputs(
+        `d-candidates_csv` = research_design_test_values(f)$candidates_csv
+      )
+      card <- output[["d-preview_card"]]$html
+      expect_match(card, "Compare candidates again")
+      expect_no_match(card, "Highest positive net")
+      session$setInputs(
+        `d-choice` = "low",
+        `d-reviewed` = TRUE,
+        `d-reason` = "Yes",
+        `d-retain` = 1
+      )
+      expect_length(current()$research_designs, 0)
+      session$setInputs(`d-preview` = 2)
+      expect_match(output[["d-preview_card"]]$html, "No eligible candidate")
+    }
+  )
+})

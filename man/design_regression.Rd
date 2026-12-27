@@ -42,7 +42,9 @@ experiment cost), and \code{feasible} (logical). One to 100 alternatives.}
 }
 \value{
 A sealed preview with references, costs, eligibility, exact benefits,
-ties and inherited model-check limitations. No experiment is authorized,
+ties and inherited model-check limitations. When no option is recommended,
+\code{no_design_reason} distinguishes feasibility, repeat budget and net benefit.
+A missing model raises a \code{suppose_incomplete} error. No experiment is authorized,
 executed, frozen as a prospective test or retained automatically.
 }
 \description{

@@ -146,7 +146,15 @@ research_design_details <- function(d) {
               if (r$outside_observed_range) "(outside observed range)"
             )),
             shiny::tags$td(r$repeats),
-            shiny::tags$td(if (r$eligible) "Yes" else "No"),
+            shiny::tags$td(
+              if (!r$feasible) {
+                "Infeasible"
+              } else if (!r$eligible) {
+                "Over budget"
+              } else {
+                "Yes"
+              }
+            ),
             shiny::tags$td(sprintf("%.5g", r$benefit)),
             shiny::tags$td(sprintf("%.5g", r$cost)),
             shiny::tags$td(sprintf("%.5g", r$net_benefit))
@@ -417,6 +425,14 @@ research_design_server <- function(
     output$preview_card <- shiny::renderUI({
       shiny::req(preview())
       d <- preview()$fit
+      if (
+        !identical(d$basis_id, proposal_basis_id(current())) ||
+          !identical(form_state()$version, object_id(preview()$values))
+      ) {
+        return(shiny::tags$p(
+          "The record or settings changed. Compare candidates again to review the new scores."
+        ))
+      }
       ids <- vapply(
         Filter(function(r) r$eligible, d$candidates),
         `[[`,

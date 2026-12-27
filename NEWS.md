@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `design_regression()` now explains whether feasibility, the repeat budget, or cost ruled out a measurement. The workbench hides outdated scores when the record or settings change (#22).
+
 * The conversation workbench now requires Deputy 0.0.0.9009 or later, up from 0.0.0.9002. Older versions could crash R in a Shiny app after a tool error. Install the current Deputy from GitHub, because the first builds numbered 0.0.0.9009 don't have the fix.
 
 * `suppose_app()` no longer requires `ggdist` or `plotly` to start. Two-condition prior intervals, quantile dotplots, update intervals, and regression sensitivity intervals draw with ggplot2 when `ggdist` is absent, and the interactive Explore tab shows an install note when `plotly` is absent.
