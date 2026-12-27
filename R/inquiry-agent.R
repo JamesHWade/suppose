@@ -1,6 +1,8 @@
-# The oldest Deputy with the APIs the workbench uses, such as RSession,
-# AskUserDeferred and tool_metadata(). DESCRIPTION declares the same floor.
-deputy_version <- "0.0.0.9002"
+# The oldest Deputy the workbench accepts. The APIs it uses, such as RSession,
+# AskUserDeferred and tool_metadata(), are older. An R crash under Shiny
+# after a tool error was fixed during 0.0.0.9009 (JamesHWade/deputy#297).
+# DESCRIPTION declares the same floor.
+deputy_version <- "0.0.0.9009"
 
 #' Create the Deputy agent used by the inquiry workbench
 #'
