@@ -30,7 +30,7 @@ pak::pak("JamesHWade/suppose", dependencies = NA)
 The UI depends on Shiny, bslib, shinychat (0.5.0 or later), ggplot2, and
 patchwork. Add `ggdist` and `plotly` for enhanced quantile-dot and interactive
 hover tabs on two-condition priors. AI conversations also use ellmer (0.5.0 or
-later) and Deputy (0.0.0.9002 or later, from GitHub). Add `httr2` if you want
+later) and Deputy (0.0.0.9009 or later, from GitHub). Add `httr2` if you want
 to browse the OpenRouter model catalog from inside the app.
 
 ```{r app-install, eval=FALSE}
