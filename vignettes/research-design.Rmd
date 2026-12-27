@@ -111,3 +111,46 @@ Use the [continue, test and sensitivity guide](research-loop.html) to resume a
 reviewed plan, freeze a regression prediction, attach future measurements, or
 review assumption dependence. Multi-setting batch optimization and general
 nonlinear models remain outside the planning method.
+
+## Share one reviewed choice with a planner
+
+The two six-preparation options tie in this example. Choosing the cooler one
+leaves both recommendations on the record. The six preparations use the
+whole budget, so combining both options would double it.
+
+```{r reviewed-choice}
+reviewed <- record_research_design(
+  record, plan, "low-6", "Synthetic reviewer",
+  "Use the cooler setting when the expected gains tie.", reviewed = TRUE
+)
+review_id <- tail(reviewed$research_designs, 1)[[1]]$id
+```
+
+A planner that accepts `reviewed-design/1` can link this choice to an existing
+campaign. Get the campaign ID, specification digest and intent version from
+an authorized read. Here we use invented values so you can inspect the
+request offline.
+
+```{r planner-review}
+campaign <- "12345678-1234-4321-aaaa-123456789abc"
+spec <- strrep("a", 64)
+intent <- 1L
+request <- planner_review(reviewed, review_id, campaign, spec, intent)
+payload <- jsonlite::parse_json(request$review_json)
+payload[c("choice", "recommended", "max_units", "reason")]
+```
+
+Inspect the entire request before sharing it. It includes the claim wording,
+settings, assumptions, costs, reviewer and reason. Keep the record and the
+exact request bytes. Choosing `"none"` produces no request. If the record
+changes, compare the alternatives and review the choice again.
+
+The planner owner reviews the link separately. To check the receipt later,
+use the original campaign details and the receipt from the authorized reader.
+
+```{r inspect-link, eval=FALSE}
+inspect_planner_receipt(reviewed, review_id, campaign, spec, intent, receipt)
+```
+
+A match tells you which review the receipt identifies. The planner still
+needs a separate decision to reserve resources or request a run.
