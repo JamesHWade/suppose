@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* Preview synthetic coating reports and attach them to the reviewed choice. The record retains both versions of a correction and counts repeated readings separately from independent preparations (#23).
+
 * `planner_review()` prepares a reviewed choice for a specific campaign. `inspect_planner_receipt()` checks the returned link against the original review without changing the record (#21).
 
 * `design_regression()` now explains whether feasibility, the repeat budget, or cost ruled out a measurement. The workbench hides outdated scores when the record or settings change (#22).

@@ -677,6 +677,17 @@ research_design_server <- function(
             e$reason
           )),
           inquiry_field("Reviewer", e$author),
+          if (
+            any(vapply(
+              current()$review_evidence,
+              function(a) identical(a$review_id, e$id),
+              logical(1)
+            ))
+          ) {
+            shiny::tags$p(
+              "Historical scores. New evidence is attached. Review it before making another decision."
+            )
+          },
           form_draft_notice(e$form_draft),
           research_design_details(e$design)
         )

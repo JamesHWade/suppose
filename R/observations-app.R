@@ -3,6 +3,7 @@ observations_ui <- function(id) {
   shiny::tags$details(
     id = ns("panel"),
     shiny::tags$summary("Measured observations"),
+    review_evidence_ui(ns),
     shiny::tags$p(
       "Retain measurements with their source and intended use. Importing does not fit a model or test the belief."
     ),
@@ -106,6 +107,7 @@ observations_summary <- function(d) {
 
 observations_server <- function(id, current, guard) {
   shiny::moduleServer(id, function(input, output, session) {
+    review_evidence_server(input, output, session, current, guard)
     staged <- shiny::reactiveVal(NULL)
     status <- shiny::reactiveVal("Preview the import before attaching it.")
     safely <- function(code) {

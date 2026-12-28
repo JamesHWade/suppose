@@ -158,6 +158,8 @@ reference:
   desc: Attach observations and exploratory code executions with their source, exposure, and context.
   contents:
   - import_observations
+  - preview_review_evidence
+  - attach_review_evidence
   - record_observations
   - record_analysis
 - title: Review and retain
