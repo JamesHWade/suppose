@@ -1,0 +1,154 @@
+#study-workspace {
+  --ink: #272334;
+  --sub: #615f6c;
+  --line: #dfdce2;
+  --purple: #5c3893;
+  --green: #116357;
+  position: fixed;
+  inset: 0;
+  z-index: 1040;
+  overflow: auto;
+  background: #faf9f6;
+  color: var(--ink);
+  font: 16px/1.46 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+
+  & [hidden], &[hidden] {display:none !important}
+  & header {border-bottom:1px solid var(--line);background:white}
+  & .study-bar, & .brand, & .spread, & nav, & .segments, & .reading, & .budget, & .beads {
+    display:flex;align-items:center;gap:12px
+  }
+  & .study-bar {max-width:1540px;margin:auto;min-height:68px;padding:8px 4%;gap:8px}
+  & .brand {font-size:23px;color:#32253e;letter-spacing:-1px}
+  & .brand img {width:38px}
+  & .project {margin-right:auto;padding-left:20px;margin-left:12px;border-left:1px solid var(--line);font-size:15px;font-weight:550}
+  & main {max-width:1168px;margin:auto;padding:24px 24px 72px}
+  & h1, & h2, & h3, & h4 {color:var(--ink);margin:0;line-height:1.16;text-wrap:balance}
+  & h1 {font:normal clamp(32px,3.45vw,50px)/1.1 Georgia,serif;letter-spacing:-1.65px;margin:8px 0 11px;color:#2c203d;outline:none}
+  & h2, & h4 {font-size:22px;letter-spacing:-.6px;font-weight:650}
+  & h3 {font-size:17px;font-weight:650}
+  & p {color:var(--sub);margin:0}
+  & .sheet p, & label {font-size:15px}
+  & .eyebrow {font-size:12px;letter-spacing:1.7px;text-transform:uppercase;font-weight:700;color:var(--purple)}
+  & button, & a.btn {
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:9px;
+    padding:10px 14px;min-height:42px;border:1px solid #d9d4de;background:white;
+    color:var(--ink);font-weight:590;font-size:15px;line-height:1.26;cursor:pointer
+  }
+  & button:hover {border-color:#aa99c4;background:#f6f3fe}
+  & button:disabled {opacity:.6;cursor:default}
+  & :is(button,select,summary,input,textarea,a):focus-visible {outline:3px solid #9563d0;outline-offset:2px}
+  & button.primary, & .btn-primary, & #study-share_review, & #study-prepare_review, & #study-inspect {
+    background:var(--purple);color:white;border-color:var(--purple)
+  }
+  & button.primary:hover, & button.btn-primary:hover {background:#4a247e}
+  & button.full {width:100%;min-height:46px}
+  & header button, & header a.btn, & nav button {border:0;background:transparent;padding:8px 10px;color:var(--sub)}
+  & nav {margin:12px 0 18px;border-bottom:1px solid var(--line);gap:24px}
+  & nav button {border-bottom:3px solid transparent;border-radius:0;padding:14px 3px}
+  & nav button[aria-pressed=true] {color:var(--purple);border-color:currentColor}
+  & .study-grid {display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:24px;align-items:start}
+  & .sheet {border:1px solid var(--line);border-radius:17px;background:white;padding:22px;box-shadow:0 3px 9px #2b1c4606;min-width:0}
+  & .sheet :is(p,h2,h3,h4,details,.spread,.eyebrow,.reading,.budget,.duration), & .sheet > button, & .sheet .shiny-html-output > button {margin-bottom:13px}
+  & .sheet .spread > * {margin-bottom:0}
+  & .sheet .eyebrow {display:block}
+  & .sheet > :last-child, & .sheet .shiny-html-output > :last-child {margin-bottom:0}
+  & .next-step {background:#f2eef9;border-color:#e0d9ec}
+  & .next-step h2 {color:#39255d}
+  & .spread {justify-content:space-between;flex-wrap:wrap}
+  & .segments {border-radius:10px;background:#e8e3ef;gap:2px;padding:4px;margin-bottom:16px}
+  & .segments button {border:none;color:var(--sub);background:transparent;min-height:34px;font-size:14px;padding:7px 13px}
+  & .segments button[aria-pressed=true] {background:white;color:var(--purple);box-shadow:0 1px 4px #30254019}
+  & .option {width:100%;justify-content:flex-start;min-height:54px;gap:12px;margin:0 0 10px;padding:10px 13px;border-radius:12px}
+  & .option[aria-pressed=true] {border-color:var(--purple);background:#f8f5ff;box-shadow:0 0 0 1px var(--purple)}
+  & .dot {border:1px solid #a39dad;border-radius:50%;width:18px;height:18px;flex:none}
+  & [aria-pressed=true] .dot {border:5px solid var(--purple)}
+  & .net {margin-left:auto}
+  & .beads {gap:5px}
+  & .beads i {width:14px;height:14px;border-radius:50%;background:#6955b1;border:1px solid #543b95}
+  & .beads .hot {background:#e98b4f;border-color:#bf591b;border-radius:4px}
+  & .beads .empty {background:none;border:1px dashed #a098a9}
+  & .takeaway, & .badge-study {background:#e7f4ef;color:var(--green);border-radius:8px;padding:13px 16px}
+  & .badge-study {font-size:13px;font-weight:600;padding:4px 8px}
+  & details {margin-top:17px}
+  & summary {color:var(--purple);font-weight:590;font-size:15px;margin-bottom:8px}
+  & .scale-study {margin:62px 12% 58px;height:7px;position:relative;background:#eeeaf2;display:flex;justify-content:space-between;color:var(--sub)}
+  & .scale-study small {margin-top:10px}
+  & .scale-study span {position:absolute;top:50%;transform:translate(-50%,-50%);color:var(--purple)}
+  & .estimate {width:19px;height:19px;border-radius:50%;background:var(--purple);border:3px solid white;outline:2px solid currentColor;z-index:1}
+  & .scale-study .need {height:46px;border-left:2px dashed currentColor;color:#93501d}
+  & .scale-study b {position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px}
+  & .estimate b {bottom:26px}
+  & .need b {top:54px}
+  & .budget {margin:20px 0}
+  & .budget span {flex:1;color:var(--sub);font-size:14px}
+  & .budget span + span {border-left:1px solid var(--line);padding-left:16px}
+  & .budget b {display:block;color:var(--ink);font-size:29px}
+  & .reading {border-bottom:1px solid var(--line);padding:6px 0 12px;flex-wrap:wrap}
+  & .reading strong {margin-left:auto}
+  & .duration {display:grid;grid-template-columns:82px 1fr 48px;align-items:center;gap:8px;font-size:14px}
+  & .duration span {background:#ddd6eb;border-radius:5px}
+  & .duration i {display:block;height:12px;border-radius:5px;background:var(--purple)}
+  & .duration:nth-of-type(3) i {background:var(--green)}
+  & .table-study {overflow:auto}
+  & table {width:100%;font-size:14px;margin-bottom:16px}
+  & th, & td {padding:9px 6px;border-bottom:1px solid var(--line);text-align:left}
+  & .shiny-input-container, & .selectize-control {width:100%;max-width:100%;margin-bottom:10px}
+  & pre, & code, & dd {white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+  & [role=status] .shiny-text-output:not(:empty) {padding:12px 0;color:var(--purple);font-weight:550}
+  & #study-planner h4 {padding-top:18px;margin-top:18px;border-top:1px solid var(--line)}
+  & .mobile-cost {display:none}
+  & .shiny-html-output.recalculating {pointer-events:none}
+  @media(max-width:900px) {
+    & .study-bar {flex-wrap:wrap}
+    & .project {flex:1 0 60%}
+    & .desktop-cost {display:none}
+    & .mobile-cost {display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:14px;margin-bottom:14px}
+    & .mobile-cost .segments {margin:0;width:auto}
+    & .mobile-cost button {padding:7px 8px;font-size:13px;white-space:nowrap}
+    & .study-grid {grid-template-columns:minmax(0,1fr);gap:14px}
+    & [data-page=simulation] aside {grid-row:1}
+    & .sheet {padding:16px}
+    & main {padding:18px 14px 55px}
+    & nav {gap:0;justify-content:space-between}
+    & header button, & header a.btn, & nav button {font-size:14px;padding:10px 4px}
+    & header button i, & header a.btn i, & nav button i {display:none}
+  }
+  @media(max-width:540px) {
+    & .project {flex:1 0 52%;margin-left:10px;padding-left:10px;font-size:13px}
+    & .study-bar .brand {max-width:42%;gap:6px}
+    & .sheet .spread {gap:6px}
+    & .sheet h2 {font-size:20px}
+    & .sheet p {font-size:14px}
+    & .option {min-height:46px}
+    & .mobile-cost {flex-wrap:wrap}
+    & header button, & header a.btn {font-size:13px;padding:7px 3px}
+    & .brand {font-size:20px}
+    & .study-bar {justify-content:space-between;padding:6px 3%;gap:0}
+    & .beads {display:none}
+    & .option {padding:9px;gap:6px;font-size:14px;flex-wrap:wrap}
+    & .badge-study {font-size:12px;padding:3px 5px}
+    & .scale-study {margin-inline:18%}
+    & .scale-study b {font-size:12px}
+    & .scale-study .estimate b {white-space:normal;text-align:center;width:100px}
+    & nav, & header {flex-wrap:wrap}
+    & .segments button {flex:1}
+    & .segments {width:100%}
+  }
+}
+
+#study-request_preview:not(:empty) {
+  margin-top: 18px;
+  border-top: 1px solid #d8d1e5;
+  padding-top: 14px;
+}
+
+/* Keep active readings beside long provenance and correction previews. */
+@media (min-width: 901px) {
+  #study-workspace [data-page=evidence] .sheet:first-child {
+    position: sticky;
+    top: 18px;
+  }
+}

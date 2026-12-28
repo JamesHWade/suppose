@@ -257,6 +257,8 @@ suppose_app <- function(
       ),
       shiny::tags$div(
         class = "welcome-actions",
+        workspace_example_link(),
+        shiny::actionButton("study-chromatography", "Compare a correction"),
         shiny::actionButton(
           "open_examples_welcome",
           "Learn with worked examples",
@@ -297,6 +299,7 @@ suppose_app <- function(
         shiny::actionButton("open_tools", "Tools"),
         shiny::uiOutput("runtime_badge", inline = TRUE),
         shiny::actionButton("open_examples", "Examples"),
+        shiny::actionButton("study-open", "Workspace"),
         shiny::actionButton("open_world", "Model worlds"),
         shiny::actionButton(
           "toggle_record",
@@ -322,10 +325,11 @@ suppose_app <- function(
       )
     ),
     ui,
+    decision_workspace_ui("study"),
     suppose_dependency(
       "inquiry",
-      stylesheet = "inquiry.css",
-      script = "inquiry.js"
+      stylesheet = c("inquiry.css", "workspace.css"),
+      script = c("inquiry.js", "workspace.js")
     )
   )
   shiny::shinyApp(ui, function(input, output, session) {
@@ -557,6 +561,8 @@ inquiry_server <- function(
     }
   }
   shiny::observeEvent(input$toggle_record, {
+    # A drawer click during startup can precede the initial workspace message.
+    session$sendCustomMessage("suppose-study", "close")
     shinychat::chat_drawer_toggle("inquiry")
   })
   shiny::observe({

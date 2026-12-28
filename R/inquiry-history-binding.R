@@ -246,18 +246,24 @@ inquiry_history_binding <- function(
         "Save before closing. Unapplied suggestions and unsaved editor changes are not retained as revisions."
       }
     })
-    output$save <- shiny::downloadHandler(
-      filename = function() inquiry_export_filename(shiny::isolate(current())),
-      content = function(path) {
-        shiny::req(current())
-        write_record(
-          record_conversation(current(), assistant$messages),
-          path,
-          overwrite = TRUE
-        )
-      },
-      contentType = "application/json"
-    )
+    download_record <- function() {
+      shiny::downloadHandler(
+        filename = function() {
+          inquiry_export_filename(shiny::isolate(current()))
+        },
+        content = function(path) {
+          shiny::req(current())
+          write_record(
+            record_conversation(current(), assistant$messages),
+            path,
+            overwrite = TRUE
+          )
+        },
+        contentType = "application/json"
+      )
+    }
+    output$save <- download_record()
+    output[["study-save_file"]] <- download_record()
     shiny::observeEvent(
       input$reopen,
       tryCatch(
@@ -278,6 +284,9 @@ inquiry_history_binding <- function(
           assistant$messages <- out$conversation %||%
             latest_initial_messages(out)
           current(out)
+          if (is.function(session$userData$workspace_restored)) {
+            session$userData$workspace_restored()
+          }
           decision_cards$restore(NULL)
           question_cards$restore(NULL)
           runtime_activity(inquiry_saved_activity(out))
