@@ -841,7 +841,15 @@ inquiry_server <- function(
   if (!is.null(agent$chat)) {
     controls$register(agent$chat)
   }
-  shiny::observeEvent(TRUE, conversation$restore_initial(), once = TRUE)
+  # Let URL restoration choose the conversation before replaying a portable
+  # record. Older shinychat versions have no history readiness callback.
+  if (!is.null(history_dir) && is.function(agent$chat$history$on_ready)) {
+    agent$chat$history$on_ready(function(context) {
+      conversation$restore_initial()
+    })
+  } else {
+    shiny::observeEvent(TRUE, conversation$restore_initial(), once = TRUE)
+  }
   for (nm in c("work", "service", "research")) {
     local({
       example <- nm
