@@ -78,6 +78,24 @@ separate alternative experiment, with independent replicates at one setting.
 It is not a batch containing all candidate rows. Zero costs compare learning
 benefits under the unit budget alone.
 
+## Would another observation change the choice?
+
+In the workbench, choose **Plan the next measurement**, then **Choose
+between two protocols**. Give each of the four alternatives a total cost
+of 0.01 MPa equivalent. State what the hotter process would have to offer
+to justify its downside. Compare the candidates with a required advantage
+of 7 MPa, then try 8 in the preview.
+
+The fitted advantage of B stays at about 7.99 MPa. At 7, even six
+preparations have a gross value of about 0.00027, below cost. At 8,
+more evidence may change which protocol you prefer. The six-preparation
+alternatives tie at about 0.121 net. This values a better decision. It
+does not predict an increase in coating strength.
+
+**Use this preference for review** makes the comparison the new preview.
+Check the proposed wording and edit it in the settings if needed. Review
+the choice again before retaining it. Previous reviews remain unchanged.
+
 ## Review before retaining
 
 Inspect eligibility, expected benefit, net benefit, ties, extrapolation flags,

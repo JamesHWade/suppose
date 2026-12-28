@@ -300,3 +300,61 @@ test_that("editing a cost hides the old scores and prevents retention", {
     }
   )
 })
+
+
+test_that("changing the decision threshold previews the same evidence and saves one tied option", {
+  x <- suppose_worked_example("regression", seed = 1)
+  shiny::testServer(
+    function(input, output, session) {
+      current <- shiny::reactiveVal(x)
+      controller <- research_design_server("d", current, function() NULL)
+    },
+    {
+      session$setInputs(
+        `d-purpose` = "decide",
+        `d-max_units` = 6,
+        `d-threshold` = 7,
+        `d-candidates_csv` = paste(
+          "candidate_id,temperature,duration,repeats,cost,feasible",
+          "low-1,140,60,1,0.01,TRUE",
+          "high-1,160,60,1,0.01,TRUE",
+          "low-6,140,60,6,0.01,TRUE",
+          "high-6,160,60,6,0.01,TRUE",
+          sep = "\n"
+        ),
+        `d-contrast_csv` = "temperature,duration\n140,60\n160,60",
+        `d-preference` = "Require 7 MPa more.",
+        `d-rationale` = "Independent preparations."
+      )
+      session$setInputs(`d-preview` = 1)
+      first <- controller$preview()$fit
+      expect_length(first$recommended, 0)
+      expect_match(as.character(decision_summary(first)), "Stop for now")
+      session$setInputs(`d-trial_threshold` = 8)
+      expect_identical(controller$preview()$fit, first)
+      expect_identical(current(), x)
+      session$setInputs(`d-use_trial` = 1)
+      next_plan <- controller$preview()
+      expect_setequal(next_plan$fit$recommended, c("low-6", "high-6"))
+      expect_identical(next_plan$fit$fit_id, first$fit_id)
+      expect_match(next_plan$values$preference, "8 MPa")
+      session$setInputs(
+        `d-threshold` = 8,
+        `d-preference` = next_plan$values$preference,
+        `d-choice` = "low-6",
+        `d-reason` = "Prefer the cooler setting in a tie.",
+        `d-reviewed` = TRUE,
+        `d-retain` = 1
+      )
+      saved <- current()
+      expect_length(saved$research_designs, 1)
+      expect_identical(saved$observations, x$observations)
+      expect_identical(saved$regressions, x$regressions)
+      session$setInputs(`d-preview` = 2)
+      session$setInputs(`d-trial_threshold` = 7)
+      expect_identical(current(), saved)
+      session$setInputs(`d-max_units` = 1, `d-use_trial` = 2)
+      expect_match(controller$status(), "Compare the current settings")
+    }
+  )
+})
