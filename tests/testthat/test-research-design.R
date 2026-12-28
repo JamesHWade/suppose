@@ -243,3 +243,35 @@ test_that("student_t_eol and bed_normal_contrast guard edge cases and invalid in
   expect_true(all(is.finite(huge$scores$variance_gain)))
   expect_true(all(is.finite(huge$scores$decision_gain)))
 })
+
+test_that("a feasibility stop, a budget stop and a cost stop have different causes", {
+  f <- research_design_fixture()
+  f$candidates$feasible <- FALSE
+  blocked <- research_design_test_preview(f)
+  f$candidates$feasible <- TRUE
+  f$candidates$repeats <- 6
+  over <- research_design_test_preview(f, max_units = 5)
+  f$candidates$cost <- 1e6
+  costly <- research_design_test_preview(f, max_units = 6)
+  expect_match(blocked$no_design_reason, "feasible")
+  expect_match(over$no_design_reason, "budget")
+  expect_match(costly$no_design_reason, "positive net")
+  for (d in list(blocked, over, costly)) {
+    expect_length(d$recommended, 0)
+    x <- record_research_design(f$record, d, "none", "A", "Wait", TRUE)
+    path <- withr::local_tempfile(fileext = ".json")
+    write_record(x, path)
+    saved <- read_record(path)$research_designs[[1]]
+    expect_identical(saved$choice, "none")
+    expect_identical(saved$design$no_design_reason, d$no_design_reason)
+    expect_identical(
+      json_data(saved$design$candidates),
+      json_data(d$candidates)
+    )
+  }
+  f$regression_id <- "unavailable"
+  expect_condition(
+    research_design_test_preview(f),
+    class = "suppose_incomplete"
+  )
+})

@@ -54,7 +54,7 @@ research_design_ui <- function(id) {
       ),
       shiny::tags$p(
         "Experiment cost is a total in the selected loss units: squared outcome units for estimation, outcome-equivalent utility for decisions. Zero explicitly omits experiment costs. Money cannot be subtracted without a stated conversion."
-      ),
+      )
     ),
     shiny::actionButton(ns("preview"), "Compare candidate experiments"),
     shiny::uiOutput(ns("incoming")),
@@ -64,8 +64,68 @@ research_design_ui <- function(id) {
   )
 }
 
+# Each score is for one whole alternative, including all independent replicates.
+decision_summary <- function(d) {
+  if (d$purpose != "decide") {
+    return(NULL)
+  }
+  eligible <- Filter(function(r) r$eligible, d$candidates)
+  best <- if (length(eligible)) {
+    eligible[[which.max(vapply(eligible, `[[`, numeric(1), "net_benefit"))]]
+  }
+  gap <- d$current$contrast_mean - d$threshold
+  shiny::tags$div(
+    class = "decision-summary",
+    shiny::tags$strong(
+      if (length(d$recommended)) {
+        paste(
+          "Where to measure next",
+          paste(d$recommended, collapse = " or "),
+          sep = " \u2014 "
+        )
+      } else {
+        "Stop for now"
+      }
+    ),
+    shiny::tags$p(sprintf(
+      "The fitted mean for B minus A is %.4g %s. You require %.4g %s. %s",
+      d$current$contrast_mean,
+      d$units,
+      d$threshold,
+      d$units,
+      if (gap == 0) {
+        "The protocols tie under this preference."
+      } else {
+        sprintf(
+          "On this estimate, you would choose %s.",
+          if (gap > 0) "B" else "A"
+        )
+      }
+    )),
+    if (!is.null(best)) {
+      shiny::tags$p(sprintf(
+        "Best eligible experiment: %.5g expected gain minus %.5g total cost = %.5g %s. Stopping is worth zero.",
+        best$benefit,
+        best$cost,
+        best$net_benefit,
+        d$loss_units
+      ))
+    },
+    if (!length(d$recommended)) shiny::tags$p(d$no_design_reason),
+    if (length(d$recommended) > 1) {
+      shiny::tags$p(
+        "These alternatives tie for information value. Choose only one. This does not mean the protocols are equally effective."
+      )
+    },
+    shiny::tags$small(
+      "The score values a better decision. Saving a choice uses no materials."
+    )
+  )
+}
+
 research_design_details <- function(d) {
   shiny::tagList(
+    decision_summary(d),
     shiny::tags$h4(
       if (d$purpose == "estimate") {
         "Expected reduction in mean-difference uncertainty"
@@ -146,7 +206,15 @@ research_design_details <- function(d) {
               if (r$outside_observed_range) "(outside observed range)"
             )),
             shiny::tags$td(r$repeats),
-            shiny::tags$td(if (r$eligible) "Yes" else "No"),
+            shiny::tags$td(
+              if (!r$feasible) {
+                "Infeasible"
+              } else if (!r$eligible) {
+                "Over budget"
+              } else {
+                "Yes"
+              }
+            ),
             shiny::tags$td(sprintf("%.5g", r$benefit)),
             shiny::tags$td(sprintf("%.5g", r$cost)),
             shiny::tags$td(sprintf("%.5g", r$net_benefit))
@@ -154,16 +222,18 @@ research_design_details <- function(d) {
         }))
       )
     ),
-    shiny::tags$p(
-      if (length(d$recommended)) {
-        paste(
-          "Highest positive net benefit:",
-          paste(d$recommended, collapse = ", ")
-        )
-      } else {
-        d$no_design_reason
-      }
-    ),
+    if (d$purpose != "decide") {
+      shiny::tags$p(
+        if (length(d$recommended)) {
+          paste(
+            "Highest positive net benefit:",
+            paste(d$recommended, collapse = ", ")
+          )
+        } else {
+          d$no_design_reason
+        }
+      )
+    },
     shiny::tags$h5("Model limitations still matter"),
     inquiry_field("Retained model review", d$model_review_reason),
     shiny::tags$ul(lapply(
@@ -414,9 +484,75 @@ research_design_server <- function(
         )
       })
     )
+    # A what-if calculation never replaces the preview being reviewed.
+    alternative <- shiny::reactive({
+      p <- shiny::req(preview())
+      shiny::req(p$fit$purpose == "decide", is.finite(input$trial_threshold))
+      if (
+        !identical(form_state()$version, object_id(p$values)) ||
+          !identical(p$fit$basis_id, proposal_basis_id(current()))
+      ) {
+        abort_suppose(
+          "Compare the current settings again before changing a preference.",
+          "stale"
+        )
+      }
+      v <- p$values
+      v$threshold <- input$trial_threshold
+      v$preference <- sprintf(
+        "Require %s %s more for protocol B under linear utility.",
+        format(v$threshold, digits = 15, trim = TRUE),
+        p$fit$units
+      )
+      workbench_form_preview(current(), "design", v)
+    })
+    output$trial_result <- shiny::renderUI({
+      shiny::req(preview(), input$trial_threshold != preview()$fit$threshold)
+      tryCatch(
+        {
+          other <- alternative()
+          shiny::tagList(
+            decision_summary(other$fit),
+            shiny::tags$p(
+              "The fit, observations, options and costs are unchanged. Only the required advantage changed."
+            ),
+            inquiry_field("Proposed preference", other$values$preference),
+            shiny::actionButton(
+              session$ns("use_trial"),
+              "Use this preference for review"
+            )
+          )
+        },
+        suppose_error = function(e) {
+          shiny::tags$p(cli::ansi_strip(conditionMessage(e)))
+        }
+      )
+    })
+    shiny::observeEvent(
+      input$use_trial,
+      safely({
+        guard()
+        other <- alternative()
+        update(other$values)
+        source(NULL)
+        preview(other)
+        shiny::updateCheckboxInput(session, "reviewed", value = FALSE)
+        status(
+          "New preview. Check the preference and choose where to measure before saving."
+        )
+      })
+    )
     output$preview_card <- shiny::renderUI({
       shiny::req(preview())
       d <- preview()$fit
+      if (
+        !identical(d$basis_id, proposal_basis_id(current())) ||
+          !identical(form_state()$version, object_id(preview()$values))
+      ) {
+        return(shiny::tags$p(
+          "The record or settings changed. Compare candidates again to review the new scores."
+        ))
+      }
       ids <- vapply(
         Filter(function(r) r$eligible, d$candidates),
         `[[`,
@@ -425,6 +561,20 @@ research_design_server <- function(
       )
       shiny::tagList(
         form_draft_notice(source()),
+        if (d$purpose == "decide") {
+          shiny::tags$div(
+            shiny::tags$h4("Would another measurement change my decision?"),
+            shiny::numericInput(
+              session$ns("trial_threshold"),
+              sprintf("Try a different required advantage for B (%s)", d$units),
+              d$threshold
+            ),
+            shiny::tags$div(
+              `aria-live` = "polite",
+              shiny::uiOutput(session$ns("trial_result"))
+            )
+          )
+        },
         research_design_details(d),
         shiny::selectInput(
           session$ns("choice"),
