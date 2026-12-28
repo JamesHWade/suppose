@@ -45,7 +45,7 @@ test_that("tool failures persist their message without R execution internals", {
   expect_s3_class(inquiry_history_store(tempdir()), "FileConversationStore")
 })
 
-test_that("initial portable conversations open with persistent history enabled", {
+test_that("portable conversations reopen with their exact reviewed design", {
   skip_if_no_deputy()
   skip_if_not_installed("shinychat")
   messages <- list(
@@ -57,10 +57,26 @@ test_that("initial portable conversations open with persistent history enabled",
     m$created_at <- now_utc()
     m
   })
-  x <- record_conversation(
-    elicitation_record(claim("A coating may help", "You")),
-    messages
+  f <- research_design_fixture()
+  f$record <- record_conversation(f$record, messages)
+  x <- record_research_design(
+    f$record,
+    research_design_test_preview(f),
+    "low",
+    "Reviewer",
+    "Save material",
+    TRUE
   )
+  prepare <- function(record) {
+    planner_review(
+      record,
+      x$research_designs[[1]]$id,
+      "12345678-1234-4321-aaaa-123456789abc",
+      strrep("a", 64),
+      3L
+    )
+  }
+  expected <- prepare(x)
   directory <- tempfile()
   shiny::testServer(
     function(input, output, session) {
@@ -82,6 +98,8 @@ test_that("initial portable conversations open with persistent history enabled",
     },
     {
       session$setInputs(inquiry_history_browser_token = "research-loop-test")
+      # The browser can report the absence of a selected URL in a later flush.
+      session$setInputs(inquiry_history_url_id = "")
       session$flushReact()
       expect_identical(state$record(), x)
       expect_identical(state$transcript(), messages)
@@ -93,6 +111,7 @@ test_that("initial portable conversations open with persistent history enabled",
       session$setInputs(reopen = list(datapath = path))
       expect_match(state$status(), "record reopened")
       expect_identical(json_data(state$record()), json_data(x))
+      expect_identical(prepare(state$record()), expected)
       expect_length(state$client()$get_turns(), 2)
     }
   )
