@@ -151,6 +151,8 @@ reference:
   - planner_review
   - inspect_planner_receipt
   - design_regression
+  - compare_batches
+  - record_batch_choice
   - record_research_design
   - record_regression
   - plot_regression

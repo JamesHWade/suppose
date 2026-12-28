@@ -6,6 +6,7 @@ research_design_ui <- function(id) {
     shiny::tags$p(
       "Compare exact expected learning or decision benefits. Chat can prepare settings for review. Each row is an alternative experiment; saving a choice does not execute or freeze a test."
     ),
+    batch_comparison_ui(ns("batches")),
     shiny::uiOutput(ns("saved_plans")),
     shiny::uiOutput(ns("model")),
     shiny::uiOutput(ns("walkthrough")),
@@ -702,6 +703,7 @@ research_design_server <- function(
       },
       ignoreInit = TRUE
     )
+    batch_comparison_server("batches", current, guard, author)
     planner_review_server(input, output, session, current, guard)
     output$status <- shiny::renderText(status())
     list(
