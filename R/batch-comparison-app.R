@@ -6,6 +6,7 @@ batch_comparison_ui <- function(id) {
     shiny::tags$summary("Compare complete batches"),
     shiny::uiOutput(ns("context")),
     shiny::uiOutput(ns("history")),
+    shiny::uiOutput(ns("simulation")),
     shiny::uiOutput(ns("controls")),
     shiny::div(role = "status", shiny::textOutput(ns("status"))),
     shiny::uiOutput(ns("result"))
@@ -410,6 +411,7 @@ batch_comparison_server <- function(id, current, guard, author) {
         error = function(e) status(cli::ansi_strip(conditionMessage(e)))
       )
     })
+    simulation_server(input, output, session, current, guard)
     output$history <- shiny::renderUI(lapply(
       rev(current()$batch_reviews),
       function(e) {
