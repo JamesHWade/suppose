@@ -58,6 +58,16 @@ stopifnot(identical(
   request$receipt$report_sha256
 ))
 report <- jsonlite::read_json(path)
+# Both installed parts must reassemble the exact service report. In particular,
+# a later result cannot be substituted when the decision is first opened.
+parts <- c(
+  decision_example_read("original"),
+  decision_example_read("correction")
+)
+stopifnot(
+  length(parts) == length(report),
+  identical(parts[names(report)], report)
+)
 view <- inspect(request, report)
 stopifnot(
   identical(view$decision, report$decision),
