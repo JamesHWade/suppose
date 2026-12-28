@@ -12,7 +12,8 @@
 #' @param spec_sha256 Lowercase SHA-256 of the planner's campaign specification.
 #' @param base_intent_version Positive integer version of the campaign intent.
 #' @param receipt A named list from an independently authorized planner read.
-#'   Supply the `reviewed-design-receipt/1` object for the committed version.
+#'   Supply the `reviewed-design-receipt/2` object for the reviewed intent.
+#'   Legacy version 1 receipts identify the incremented intent instead.
 #' @return `planner_review()` returns a list with the exact UTF-8 string
 #'   `review_json` and its `review_sha256`, or `NULL` for a choice of `none`.
 #'   Retain those bytes. Reformatting the JSON changes its digest.
@@ -73,7 +74,7 @@ review_payload <- function(
 ) {
   check_text(campaign_id, "campaign_id")
   check_text(spec_sha256, "spec_sha256")
-  check_count(base_intent_version, "base_intent_version", upper = 2^31 - 2)
+  check_count(base_intent_version, "base_intent_version", upper = 2^31 - 1)
   if (
     !grepl("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$", campaign_id) ||
       !grepl("^[a-f0-9]{64}$", spec_sha256)
@@ -157,8 +158,14 @@ inspect_planner_receipt <- function(
     spec_sha256,
     base_intent_version
   )
+  legacy <- is.list(receipt) &&
+    identical(receipt[["version"]], "reviewed-design-receipt/1")
   expected <- list(
-    version = "reviewed-design-receipt/1",
+    version = if (legacy) {
+      "reviewed-design-receipt/1"
+    } else {
+      "reviewed-design-receipt/2"
+    },
     operation = "link_review",
     campaign_id = campaign_id,
     spec_sha256 = spec_sha256,
@@ -182,7 +189,10 @@ inspect_planner_receipt <- function(
   check_text(receipt$receipt_id, "receipt_id")
   check_count(receipt$intent_version, "intent_version", upper = 2^31 - 1)
   check_count(receipt$campaign_version, "campaign_version", upper = 2^53 - 1)
-  if (receipt$intent_version != base_intent_version + 1) {
+  if (
+    receipt$intent_version !=
+      as.numeric(base_intent_version) + as.integer(legacy)
+  ) {
     abort_suppose("The receipt names a different intent version.", "reference")
   }
   receipt

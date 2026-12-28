@@ -10,7 +10,8 @@ suppose_app(
   agent_factory = NULL,
   history_dir = getOption("suppose.history_dir"),
   chat = NULL,
-  model = NULL
+  model = NULL,
+  planner = NULL
 )
 }
 \arguments{
@@ -38,6 +39,11 @@ Use a constructor for custom Chat subclasses or session-specific resources.}
 
 \item{model}{Optional snapshot from \code{\link[=inspect_model]{inspect_model()}} or
 \code{\link[=suppose_model_example]{suppose_model_example()}}. Opens the model-world walkthrough on startup.}
+
+\item{planner}{Optional function of the Shiny session. Return \code{NULL} to keep
+reviews local or a list with a trusted \code{endpoint} ending in \verb{/api/v1/},
+\code{campaign_id} and the session member's \code{api_key}. See \code{\link[=planner_review]{planner_review()}}.
+Never obtain these from the browser or a record. Requires httr2.}
 }
 \value{
 A Shiny app object.

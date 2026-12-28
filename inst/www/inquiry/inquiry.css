@@ -822,3 +822,26 @@ button[aria-label="Edit message"],
   margin: 14px 0 6px;
   font-size: 1.05rem;
 }
+
+/* Separate the reversible comparison from the settings that will be retained. */
+.inquiry-record .decision-trial {
+  background: #f8f4fc;
+  border-inline-start: 3px solid #76508d;
+  margin-block: 1rem;
+  padding: 1rem;
+  border-radius: 0 .55rem .55rem 0;
+}
+.inquiry-record .decision-trial h4 {
+  font-size: 1.12rem;
+  margin-block: 0 .65rem;
+}
+.inquiry-record .decision-label {
+  display: block;
+  color: #633b83;
+  font-size: .82rem;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  margin-block: .65rem .35rem;
+}
+.inquiry-record .decision-summary p { margin-block: .45rem; }
+.inquiry-record .decision-summary { margin-bottom: .75rem; }

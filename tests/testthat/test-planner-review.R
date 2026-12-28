@@ -136,3 +136,82 @@ test_that("a new review replaces only the choice available for sharing", {
     second$review_sha256
   ))
 })
+
+
+test_that("a link binds the unchanged intent and cannot masquerade as a legacy receipt", {
+  args <- reviewed_fixture()
+  args$base_intent_version <- 1L
+  review <- do.call(planner_review, args)
+  receipt <- review_receipt(args, review)
+  receipt$version <- "reviewed-design-receipt/2"
+  receipt$intent_version <- 1L
+  check <- function(r) {
+    do.call(inspect_planner_receipt, c(args, list(receipt = r)))
+  }
+  expect_identical(check(receipt), receipt)
+  receipt$intent_version <- 2L
+  expect_error(check(receipt), class = "suppose_reference")
+})
+
+test_that("only explicit sharing sends a draft and a lost reply is resolved by a read", {
+  args <- reviewed_fixture()
+  config <- list(
+    endpoint = "https://planner.example/api/v1/",
+    api_key = "secret",
+    campaign_id = args$campaign_id
+  )
+  audit <- new.env()
+  audit$calls <- character()
+  review <- do.call(planner_review, args)
+  receipt <- review_receipt(args, review)
+  receipt$version <- "reviewed-design-receipt/2"
+  receipt$intent_version <- args$base_intent_version
+  local_mocked_bindings(planner_exchange = function(
+    config,
+    action,
+    body = NULL,
+    query = NULL
+  ) {
+    audit$calls <- c(audit$calls, if (is.null(body)) action else "post")
+    if (action == "intent") {
+      return(list(
+        spec = list(sha256 = args$spec_sha256),
+        intent = list(intent_version = 3L)
+      ))
+    }
+    if (!is.null(body)) {
+      expect_identical(body, review)
+      stop("Dropped acknowledgement")
+    }
+    expect_identical(query$review_id, args$plan_id)
+    list(
+      status = "committed",
+      proposal_id = receipt$receipt_id,
+      review_sha256 = receipt$review_sha256,
+      review_receipt = receipt
+    )
+  })
+  shiny::testServer(
+    function(input, output, session) {
+      session$userData$suppose_planner <- function(session) config
+      current <- shiny::reactiveVal(args$x)
+      planner_review_server(input, output, session, current, function() NULL)
+    },
+    {
+      session$setInputs(plan_id = args$plan_id)
+      session$setInputs(prepare_review = 1)
+      expect_match(output$planner$html, "including viewers")
+      expect_false(grepl("secret", output$planner$html))
+      session$setInputs(keep_local = 1)
+      expect_identical(audit$calls, "intent")
+      session$setInputs(prepare_review = 2)
+      session$setInputs(share_review = 1)
+      expect_match(output$planner$html, "unconfirmed")
+      session$setInputs(share_review = 2)
+      session$setInputs(check_review = 1)
+      expect_match(output$planner$html, "receipt matches")
+      expect_identical(audit$calls, c("intent", "intent", "post", "reviews"))
+      expect_identical(current(), args$x)
+    }
+  )
+})

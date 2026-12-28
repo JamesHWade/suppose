@@ -28,7 +28,8 @@ inspect_planner_receipt(
 \item{base_intent_version}{Positive integer version of the campaign intent.}
 
 \item{receipt}{A named list from an independently authorized planner read.
-Supply the \code{reviewed-design-receipt/1} object for the committed version.}
+Supply the \code{reviewed-design-receipt/2} object for the reviewed intent.
+Legacy version 1 receipts identify the incremented intent instead.}
 }
 \value{
 \code{planner_review()} returns a list with the exact UTF-8 string

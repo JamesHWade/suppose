@@ -112,6 +112,18 @@ reviewed plan, freeze a regression prediction, attach future measurements, or
 review assumption dependence. Multi-setting batch optimization and general
 nonlinear models remain outside the planning method.
 
+## Walk through the decision in the workbench
+
+```{r interactive-review, eval=FALSE}
+suppose_app(suppose_worked_example("regression", seed = 1))
+```
+
+Open **Record**, then **Plan the next measurement**. Choose **Try the
+synthetic coating decision**. Try 8 MPa, select **Use this preference for
+review**, then choose `low-6`. Check the assumptions, explain the tie break
+and retain the review. Save the record and reopen it to inspect both
+recommendations. All of this works offline.
+
 ## Share one reviewed choice with a planner
 
 The two six-preparation options tie in this example. Choosing the cooler one
@@ -154,3 +166,32 @@ inspect_planner_receipt(reviewed, review_id, campaign, spec, intent, receipt)
 
 A match tells you which review the receipt identifies. The planner still
 needs a separate decision to reserve resources or request a run.
+
+### Share from a connected workbench
+
+A host can pass `planner = function(session) ...` to `suppose_app()`.
+The function must supply the current member's trusted `endpoint` ending
+in `/api/v1/`, `campaign_id` and `api_key` as a named list. Use HTTPS or
+a disposable server at `http://127.0.0.1`. Use a per-session identity.
+Keep credentials on the server. The optional planner needs to support
+review drafts and version 2 receipts. Leave the argument unset to keep
+the workbench local.
+
+Select the latest reviewed plan. **Preview planner draft** reads the
+current campaign intent. Check the destination, reviewer, claim, settings,
+costs, preference and reason under **Inspect the exact review and digest**.
+Choose **Keep local** to cancel. **Share draft** exposes that information
+to campaign members immediately, including viewers. Declining the draft
+cannot undo that disclosure.
+
+The owner approves in the planner. The comparison's 8 MPa preference
+stays with the review. The planner can still look for the strongest
+coating. Its evaluation budget and your preparation allowance have
+different meanings. Any request for experiments needs separate review.
+
+After a lost reply, choose **Check existing link**. On reopening the same
+record and campaign, preview the review and check the existing link
+without sharing again. A successful check offers **Save receipt**.
+If the goal has changed, verify the saved receipt using the original
+campaign details and `inspect_planner_receipt()`. A missing confirmation
+leaves the outcome unknown.

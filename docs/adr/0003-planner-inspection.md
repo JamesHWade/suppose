@@ -41,11 +41,23 @@ Use [the coating workflow](../../vignettes/research-design.Rmd) to prepare
 the message. A choice of `none` yields no message. A newer review or changed
 basis requires a fresh review. The planner must check the settings and units
 it supports and show the choice to an owner before committing a link. Keep
-the request bytes and the returned `reviewed-design-receipt/1` with the
-original record. The receipt names the operation `link_review`, both IDs,
-the specification, campaign and intent versions after approval, and the
-planner's receipt ID. An authorized history read must match the retained
-receipt even after a later change.
+the request bytes and the returned `reviewed-design-receipt/2` with the
+original record. It names the operation `link_review`, both IDs, the request
+digest, the specification, the campaign and intent versions at approval
+and the receipt ID. The authorized reader checks that proposal by ID. A
+later change to the goal cannot rewrite the receipt. For legacy version 1
+receipts only, the intent must be the successor of the reviewed version.
+
+The host may supply a session-specific destination to `suppose_app()`.
+Previewing reads the current goal at the trusted address. Before submission
+the workbench shows the exact material that will become visible to all
+campaign members. A contributor can share a draft. Only an owner can link
+it. A link changes no success criteria and never schedules a run.
+
+A fresh read of the original review ID and intent version can recover the
+same proposal after a lost reply. A failed or forbidden read leaves the
+outcome unknown. Use the original scope with the standalone receipt reader
+after the campaign goal or local review changes.
 
 [The R client check](../../dev/verify-review-receipt.R) has two modes.
 In a fresh directory, supply `scope.json` with `campaign_id`, `spec_sha256`

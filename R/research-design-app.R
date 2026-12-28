@@ -8,6 +8,7 @@ research_design_ui <- function(id) {
     ),
     shiny::uiOutput(ns("saved_plans")),
     shiny::uiOutput(ns("model")),
+    shiny::uiOutput(ns("walkthrough")),
     shiny::tags$details(
       id = ns("settings"),
       shiny::tags$summary("Adjust candidate settings and assumptions"),
@@ -60,7 +61,8 @@ research_design_ui <- function(id) {
     shiny::uiOutput(ns("incoming")),
     shiny::uiOutput(ns("preview_card")),
     shiny::textOutput(ns("status")),
-    shiny::uiOutput(ns("retained"))
+    shiny::uiOutput(ns("retained")),
+    shiny::uiOutput(ns("planner"))
   )
 }
 
@@ -484,6 +486,36 @@ research_design_server <- function(
         )
       })
     )
+    can_try_example <- shiny::reactive({
+      coating_example(current()) &&
+        isTRUE(all.equal(values(), research_design_defaults(current())))
+    })
+    output$walkthrough <- shiny::renderUI({
+      if (can_try_example()) {
+        shiny::actionButton(
+          session$ns("coating"),
+          "Try the synthetic coating decision"
+        )
+      }
+    })
+    shiny::observeEvent(
+      input$coating,
+      safely({
+        guard()
+        shiny::req(can_try_example())
+        p <- workbench_form_preview(
+          current(),
+          "design",
+          coating_design_values(current())
+        )
+        update(p$values)
+        source(NULL)
+        preview(p)
+        status(
+          "Synthetic example. Try 8 MPa and compare the decision with the 7 MPa preview."
+        )
+      })
+    )
     # A what-if calculation never replaces the preview being reviewed.
     alternative <- shiny::reactive({
       p <- shiny::req(preview())
@@ -512,6 +544,7 @@ research_design_server <- function(
         {
           other <- alternative()
           shiny::tagList(
+            shiny::tags$strong(class = "decision-label", "What if"),
             decision_summary(other$fit),
             shiny::tags$p(
               "The fit, observations, options and costs are unchanged. Only the required advantage changed."
@@ -563,7 +596,8 @@ research_design_server <- function(
         form_draft_notice(source()),
         if (d$purpose == "decide") {
           shiny::tags$div(
-            shiny::tags$h4("Would another measurement change my decision?"),
+            class = "decision-trial",
+            shiny::tags$h4("Would measuring again change my choice?"),
             shiny::numericInput(
               session$ns("trial_threshold"),
               sprintf("Try a different required advantage for B (%s)", d$units),
@@ -573,6 +607,12 @@ research_design_server <- function(
               `aria-live` = "polite",
               shiny::uiOutput(session$ns("trial_result"))
             )
+          )
+        },
+        if (d$purpose == "decide") {
+          shiny::tags$strong(
+            class = "decision-label",
+            sprintf("For review \u00b7 %g %s", d$threshold, d$units)
           )
         },
         research_design_details(d),
@@ -651,6 +691,7 @@ research_design_server <- function(
       },
       ignoreInit = TRUE
     )
+    planner_review_server(input, output, session, current, guard)
     output$status <- shiny::renderText(status())
     list(
       resume_plan = resume_plan,

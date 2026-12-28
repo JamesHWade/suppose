@@ -233,6 +233,34 @@ worked_plants <- function(seed) {
   )
 }
 
+coating_example <- function(x) {
+  length(x$observations) == 1L &&
+    length(x$regressions) == 2L &&
+    identical(x$observations[[1]]$data$source, "synthetic:worked-example") &&
+    identical(
+      x$regressions[[2]]$result$spec$predictor_units,
+      list(temperature = "degC", duration = "minutes")
+    )
+}
+
+coating_design_values <- function(x) {
+  v <- research_design_defaults(x)
+  v$purpose <- "decide"
+  v$threshold <- 7
+  v$preference <- "Require 7 MPa more strength for the hotter protocol."
+  v$rationale <- "Compare independent preparations after 60 minutes. Each alternative costs 0.01 MPa equivalent in total."
+  v$contrast_csv <- "temperature,duration\n140,60\n160,60"
+  v$candidates_csv <- paste(
+    "candidate_id,temperature,duration,repeats,cost,feasible",
+    "low-1,140,60,1,0.01,TRUE",
+    "high-1,160,60,1,0.01,TRUE",
+    "low-6,140,60,6,0.01,TRUE",
+    "high-6,160,60,6,0.01,TRUE",
+    sep = "\n"
+  )
+  v
+}
+
 worked_regression <- function(seed) {
   temperature <- rep(c(140, 150, 160, 150), length.out = 40)
   duration <- rep(c(50, 50, 70, 70, 60), length.out = 40)
