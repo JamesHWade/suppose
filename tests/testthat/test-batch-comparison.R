@@ -227,3 +227,61 @@ test_that("a failed comparison and a changed evidence basis both retire the prev
     }
   )
 })
+
+test_that("only a fresh review of a sealed choice can prepare simulator settings", {
+  x <- batch_example()
+  d <- compare_example(x, split_at(0.02))
+  dest <- list(
+    version = "simulation/1",
+    profile = "coating",
+    campaign_id = "demo",
+    scope = list(revision = 1L),
+    capabilities = list(draft = TRUE),
+    available = 6
+  )
+  make <- function(
+    x,
+    id = x$batch_reviews[[1]]$id,
+    note = "Use the original fit.",
+    confirmed = TRUE,
+    to = dest
+  ) {
+    simulation_draft(x, id, to, note, confirmed)
+  }
+  save <- function(choice) {
+    record_batch_choice(x, d, choice, "B", "Direct comparison", TRUE)
+  }
+  expect_null(make(x, "absent"))
+  expect_null(make(save("stop")))
+  split <- save("split")
+  expect_error(make(split, confirmed = FALSE), "Review")
+  expect_error(make(split, note = " "), "Review")
+  expect_error(
+    make(split, to = utils::modifyList(dest, list(available = 5))),
+    "Review"
+  )
+  expect_error(
+    make(
+      split,
+      to = utils::modifyList(dest, list(capabilities = list(draft = FALSE)))
+    ),
+    "Review"
+  )
+  draft <- make(split)
+  request <- jsonlite::fromJSON(draft$request_json)
+  expect_equal(request$settings$preparations, c(3, 3))
+  expect_equal(request$settings$temperature_C, c(140, 160))
+  expect_equal(request$cost, 0.02)
+  expect_equal(request$recommended, c("low-6", "high-6"))
+  expect_equal(
+    draft$request_sha256,
+    digest::digest(draft$request_json, algo = "sha256", serialize = FALSE)
+  )
+  expect_false(identical(draft, make(split, note = "Refit elsewhere.")))
+  expect_equal(
+    nrow(jsonlite::fromJSON(make(save("low-6"))$request_json)$settings),
+    1
+  )
+  split$batch_reviews[[1]]$choice <- "low-6"
+  expect_error(make(split))
+})
