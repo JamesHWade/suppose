@@ -148,6 +148,8 @@ reference:
   - fit_regression
   - predict_regression
   - research_design_settings
+  - planner_review
+  - inspect_planner_receipt
   - design_regression
   - record_research_design
   - record_regression

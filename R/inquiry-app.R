@@ -17,6 +17,10 @@ suppose_app_packages <- c(
 #' Without a chat or agent, a labeled local guide and record editor remain usable.
 #' @param model Optional snapshot from [inspect_model()] or
 #'   [suppose_model_example()]. Opens the model-world walkthrough on startup.
+#' @param planner Optional function of the Shiny session. Return `NULL` to keep
+#'   reviews local or a list with a trusted `endpoint` ending in `/api/v1/`,
+#'   `campaign_id` and the session member's `api_key`. See [planner_review()].
+#'   Never obtain these from the browser or a record. Requires httr2.
 #' @param record Optional existing record or JSON path. Defaults to an empty conversation.
 #' @param chat An ellmer Chat used as a provider/model configuration template, or
 #'   a zero-argument function creating a fresh Chat per session. For example,
@@ -42,7 +46,8 @@ suppose_app <- function(
   agent_factory = NULL,
   history_dir = getOption("suppose.history_dir"),
   chat = NULL,
-  model = NULL
+  model = NULL,
+  planner = NULL
 ) {
   rlang::check_installed(suppose_app_packages)
   if (!is.null(model)) {
@@ -323,6 +328,7 @@ suppose_app <- function(
     )
   )
   shiny::shinyApp(ui, function(input, output, session) {
+    session$userData$suppose_planner <- planner
     learning <- worked_example_session(
       shiny::isolate(session$clientData$url_search),
       record,

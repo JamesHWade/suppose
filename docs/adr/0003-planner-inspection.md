@@ -23,14 +23,63 @@ choice confers no authority to run an experiment.
 The version 2 example carries an intent revision and input references. It does
 not carry the full reviewed question, the linked Suppose model or a signed
 authorization. Keep that context on the inquiry side. The association in the
-example is synthetic. Proving that a planner received a particular reviewed
-intent still requires a receipt for that intent.
+example is synthetic. The review receipt below answers which question a
+planner received. Linking that question to an accepted action and its
+evidence needs a separate decision record.
+
+## Bind the review to one destination
+
+Keep two identifiers. The local review ID covers the sealed choice, including
+the original design, reviewer, reason and time. The request digest covers
+the exact UTF-8 bytes of a `reviewed-design/1` message. It includes the review
+ID, the destination campaign UUID, specification digest and starting intent
+version. The same review sent to another campaign has a different digest.
+Keep the trusted planner address separately. Never route a request using
+an address supplied in a reply.
+
+Use [the coating workflow](../../vignettes/research-design.Rmd) to prepare
+the message. A choice of `none` yields no message. A newer review or changed
+basis requires a fresh review. The planner must check the settings and units
+it supports and show the choice to an owner before committing a link. Keep
+the request bytes and the returned `reviewed-design-receipt/2` with the
+original record. It names the operation `link_review`, both IDs, the request
+digest, the specification, the campaign and intent versions at approval
+and the receipt ID. The authorized reader checks that proposal by ID. A
+later change to the goal cannot rewrite the receipt. For legacy version 1
+receipts only, the intent must be the successor of the reviewed version.
+
+The host may supply a session-specific destination to `suppose_app()`.
+Previewing reads the current goal at the trusted address. Before submission
+the workbench shows the exact material that will become visible to all
+campaign members. A contributor can share a draft. Only an owner can link
+it. A link changes no success criteria and never schedules a run.
+
+A fresh read of the original review ID and intent version can recover the
+same proposal after a lost reply. A failed or forbidden read leaves the
+outcome unknown. Use the original scope with the standalone receipt reader
+after the campaign goal or local review changes.
+
+[The R client check](../../dev/verify-review-receipt.R) has two modes.
+In a fresh directory, supply `scope.json` with `campaign_id`, `spec_sha256`
+and `base_intent_version`. Run `prepare` to create a synthetic record and
+the request. After a separate owner approval, put the matched history
+receipt in `receipt.json` and run `inspect` in a new process.
+
+```sh
+Rscript --vanilla dev/verify-review-receipt.R prepare "$review_dir"
+Rscript --vanilla dev/verify-review-receipt.R inspect "$review_dir"
+```
+
+The client checks consistency. Authentication, membership and approval
+belong to the planner. The link grants no authority to reserve a resource,
+dispatch, or count a result as consumed.
 
 ## Capability decisions
 
 | Capability | Available evidence | Remaining work |
 | --- | --- | --- |
-| Inspect current state | The [public BO-MCP](https://github.com/AccelerationConsortium/bo-mcp) REST adapter in [measure-service #186](https://github.com/JamesHWade/measure-service/pull/186) reads configuration, suggestions, results and reported uncertainty. HTTP tests use fixtures. | Check access as two different principals. Do not infer historical evidence from current parameter values or iteration. |
+| Inspect current state | The [public BO-MCP](https://github.com/AccelerationConsortium/bo-mcp) REST adapter in [measure-service #186](https://github.com/JamesHWade/measure-service/pull/186) reads configuration, suggestions, results and reported uncertainty. Two local users exercised these routes across restart. | Check the deployed identity boundary. Current settings and iteration cannot identify historical evidence. |
+| Link a review | A second planner accepted the synthetic coating review through its existing owner approval. Two restarted applications returned the same receipt to the measurement client, denied a nonmember and preserved the budget. R checked the saved record in a fresh process. | The link conveys one choice and the alternatives. A batch needs a joint score. |
 | Recover a decision | A read-only planner fixture and the installed measurement service reopen the two snapshots after restart. The R check below inspects a saved report. | Require an independently authorized historical read and receipt. A second planner can supply the same scoped reply through its own reader. If it lacks history, show that limit. |
 | Draft | A local reviewed design supplies candidate settings, reasons and constraints. | Negotiate support for the actual action, units, observation model, eligibility and costs. Preserve an explicit stop reason when no option is worthwhile. |
 | Commit and deliver | Neither operation is enabled by the review. | Require separate confirmation and permissions, expected revisions, retry keys and receipts. Settle one charge per accepted action. Keep delivery and recovery in [measure-service #7](https://github.com/JamesHWade/measure-service/issues/7). |
@@ -39,6 +88,32 @@ Evaluate the optional upstream engine on its moving `main` branch. Record
 observed versions, source digest and revision when available. Leave an unknown
 revision unset. A locally scored candidate supplies no evidence of a persistent
 remote campaign.
+
+### Local observations on December 27, 2026
+
+The API, server and engine all reported 0.1.0 at upstream
+[`56d590b`](https://github.com/AccelerationConsortium/bo-mcp/commit/56d590b91ac120d0f22a3e41e770843d271808cd).
+The API Python source digest was
+`46f468699bace0887ccfe7d4435b0bcd8d549cf0fc85ad151993ffa8ef3a69a5`.
+The local MCP server listed 22 tools, including generation, submission,
+diagnostics and lifecycle operations. The inspection client uses REST
+with an API key. It issues no generation or submission requests.
+
+On the disposable campaign, all four reads returned HTTP 403 for a second
+authenticated user before and after restart. The owner saw an initial design,
+one pending suggestion and one reported zero with standard deviation 0.3.
+Diagnostics identified BoTorch as the campaign backend and warned about
+limited data. The capabilities response described BoTorch while its
+metadata identified BayBE as the server default. Use campaign provenance
+to say what ran. The intent route returned HTTP 404.
+
+Separately, the installed local synthetic campaign used three training
+points, a single-task Gaussian process and log expected improvement
+(`qLogExpectedImprovement`). It consumed four evaluations in total.
+The engine reported BoTorch 0.19.0, GPyTorch 1.15.2, Torch 2.16.0 and source
+tree digest `f7f9b9003ff61e05e0f93629e07e0a21b0b6947ff9fafbc7428822c1e6887fb9`.
+That installation reported no source revision. These observations do
+not constrain future installations.
 
 ## Reproduce the two checks
 
@@ -84,9 +159,9 @@ the review preserves the tie and the single choice of `low-6`.
 
 ## Consequences
 
-The probe changes no package API or accepted record schema. The existing
-record retains the reviewed design. A future adapter needs an explicit link
-between that review and a planner receipt, with an independent positive check
-for measured-table import. Keep record changes and dispatch in
+The existing record retains the reviewed design. The request and receipt
+stay alongside it, so reopening a record needs no planner. An independent
+positive check for measured-table import is still needed. Keep record
+changes and dispatch in
 [#23](https://github.com/JamesHWade/suppose/issues/23) and the broader decision
 case in [#22](https://github.com/JamesHWade/suppose/issues/22).
