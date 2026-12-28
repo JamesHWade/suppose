@@ -207,6 +207,11 @@ evidence_check_row <- function(r, scope) {
   }
 }
 
+# Specimen numbers and reading numbers restart in each experiment.
+measurement_key <- function(row) {
+  list(row$experiment_id, row$measurement_id)
+}
+
 # Resolve every correction against the one active version, including on reopen.
 evidence_extend <- function(history, rows, scope) {
   # Refuse a lossy table as a whole, even when an earlier row is a retry.
@@ -214,12 +219,13 @@ evidence_extend <- function(history, rows, scope) {
     evidence_check_row(r, scope)
   }
   for (r in rows) {
+    key <- measurement_key(r)
     for (old in history) {
       if (
         identical(old$result_id, r$result_id) ||
           ((identical(old$attempt_id, r$attempt_id) ||
             identical(old$raw_sha256, r$raw_sha256)) &&
-            !identical(old$measurement_id, r$measurement_id)) ||
+            !identical(measurement_key(old), key)) ||
           (identical(old$scope$review_id, scope$review_id) &&
             !identical(old$experiment_id, r$experiment_id))
       ) {
@@ -229,10 +235,7 @@ evidence_extend <- function(history, rows, scope) {
         )
       }
     }
-    same <- Filter(
-      function(a) identical(a$measurement_id, r$measurement_id),
-      history
-    )
+    same <- Filter(function(a) identical(measurement_key(a), key), history)
     prior <- if (length(same)) utils::tail(same, 1)[[1]]
     fixed <- c(
       "scope",
@@ -296,7 +299,7 @@ evidence_rows <- function(x) {
 }
 
 active_readings <- function(rows) {
-  rows[!duplicated(vapply(rows, `[[`, "", "measurement_id"), fromLast = TRUE)]
+  rows[!duplicated(lapply(rows, measurement_key), fromLast = TRUE)]
 }
 
 validate_review_evidence <- function(x) {

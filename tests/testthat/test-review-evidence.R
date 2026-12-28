@@ -206,3 +206,47 @@ test_that("zero, missing and unavailable uncertainty survive separately", {
     class = "suppose_stale"
   )
 })
+
+test_that("specimen numbers can restart without replacing an earlier experiment", {
+  x <- coating_review()
+  x <- attach_review_evidence(x, preview_delivery(x, 1), TRUE)
+  original <- evidence_rows(x)[[1]]
+  design <- research_design_form_preview(x, coating_design_values(x))
+  x <- record_research_design(x, design, "low-6", "A", "New batch", TRUE)
+  second <- function(r) {
+    r$scope <- evidence_review(x, x$research_designs[[2]]$id, FALSE)
+    r$experiment_id <- "second"
+    r$attempt_id <- paste0("second-", r$attempt_id)
+    r$raw_sha256 <- evidence_hash(r$attempt_id)
+    r$processing_revision <- r$result_id <- paste0("second-", r$result_id)
+    r$observation_id <- paste0("obs-", r$result_id)
+    if (!is.null(r$supersedes)) {
+      r$supersedes <- paste0("second-", r$supersedes)
+    }
+    r
+  }
+  expect_error(
+    preview_delivery(x, 1, function(r) {
+      r <- second(r)
+      r$attempt_id <- original$attempt_id
+      r
+    }),
+    class = "suppose_duplicate"
+  )
+  x <- attach_review_evidence(x, preview_delivery(x, 1, second), TRUE)
+  expect_error(
+    preview_delivery(x, 3, function(r) {
+      r <- second(r)
+      r$supersedes <- original$result_id
+      r
+    }),
+    class = "suppose_stale"
+  )
+  correction <- preview_delivery(x, 3, second)
+  expect_length(correction$active, 1)
+  x <- attach_review_evidence(x, correction, TRUE)
+  path <- withr::local_tempfile()
+  write_record(x, path)
+  active <- active_readings(evidence_rows(read_record(path)))
+  expect_identical(active, list(original, correction$active[[1]]))
+})
