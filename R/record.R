@@ -203,10 +203,10 @@ validate_record <- function(x) {
       !is.numeric(x$schema_version) ||
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
-      !x$schema_version %in% 1:19
+      !x$schema_version %in% 1:20
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 19.",
+      "Unsupported bundle schema; this version reads schemas 1 through 20.",
       "schema"
     )
   }
@@ -217,6 +217,7 @@ validate_record <- function(x) {
         c(
           "conversation",
           "observations",
+          "review_evidence",
           "updates",
           "analyses",
           "commitments",
@@ -298,6 +299,7 @@ validate_record <- function(x) {
   validate_extensions(x)
   validate_regressions(x)
   validate_research_designs(x)
+  validate_review_evidence(x)
   validate_model_references(x)
   validate_regression_tests(x)
   validate_regression_sensitivities(x)
@@ -422,6 +424,7 @@ restore_record_types <- function(z) {
           "suppose_assistance",
           "suppose_observations",
           "suppose_evidence",
+          "suppose_review_evidence",
           "suppose_update",
           "suppose_update_entry",
           "suppose_analysis",

@@ -165,3 +165,12 @@ positive check for measured-table import is still needed. Keep record
 changes and dispatch in
 [#23](https://github.com/JamesHWade/suppose/issues/23) and the broader decision
 case in [#22](https://github.com/JamesHWade/suppose/issues/22).
+
+### Follow-up on measured evidence
+
+The [synthetic coating replay](../../dev/review-evidence.md) now exercises
+positive import under #23 with a separate manual table. Schema 20 keeps a
+reviewed attachment beside its ordered snapshot. Existing model inputs and
+assessments retain their original evidence versions. The simulated
+chromatography check remains read-only. The example establishes neither a
+physical source identity nor permission to dispatch work.
