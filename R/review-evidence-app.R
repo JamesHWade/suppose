@@ -1,3 +1,35 @@
+review_report_fields <- function(ns) {
+  shiny::tagList(
+    shiny::tags$p(
+      "Synthetic exercise only. Use a trusted coating report. The file cannot verify the laboratory's identity."
+    ),
+    shiny::fileInput(ns("report"), "Measurement report", accept = ".json"),
+    shiny::textInput(ns("reviewer"), "Reviewed by"),
+    shiny::selectInput(
+      ns("use"),
+      "Intended use of this report",
+      c(
+        "Exploration" = "exploration",
+        "Model update" = "update",
+        "Assessment" = "assessment"
+      )
+    ),
+    shiny::selectInput(
+      ns("seen"),
+      "When forming this claim, these outcomes were",
+      c(
+        "Unknown" = "unknown",
+        "Unseen" = "unseen",
+        "Already explored" = "explored",
+        "Used in the prior" = "prior"
+      )
+    ),
+    shiny::textInput(ns("why"), "Why attach this evidence?"),
+    shiny::actionButton(ns("inspect"), "Preview import"),
+    shiny::uiOutput(ns("evidence_preview"))
+  )
+}
+
 review_evidence_ui <- function(ns) {
   shiny::conditionalPanel(
     "output.has_review",
@@ -6,33 +38,7 @@ review_evidence_ui <- function(ns) {
     shiny::tags$details(
       id = ns("incoming"),
       shiny::tags$summary("Review incoming measurements"),
-      shiny::tags$p(
-        "Synthetic exercise only. Use a trusted coating report. The file cannot verify the laboratory's identity."
-      ),
-      shiny::fileInput(ns("report"), "Measurement report", accept = ".json"),
-      shiny::textInput(ns("reviewer"), "Reviewed by"),
-      shiny::selectInput(
-        ns("use"),
-        "Intended use of this report",
-        c(
-          "Exploration" = "exploration",
-          "Model update" = "update",
-          "Assessment" = "assessment"
-        )
-      ),
-      shiny::selectInput(
-        ns("seen"),
-        "When forming this claim, these outcomes were",
-        c(
-          "Unknown" = "unknown",
-          "Unseen" = "unseen",
-          "Already explored" = "explored",
-          "Used in the prior" = "prior"
-        )
-      ),
-      shiny::textInput(ns("why"), "Why attach this evidence?"),
-      shiny::actionButton(ns("inspect"), "Preview import"),
-      shiny::uiOutput(ns("evidence_preview"))
+      review_report_fields(ns)
     ),
     shiny::div(role = "status", shiny::textOutput(ns("evidence_status"))),
     shiny::tags$hr(),
@@ -105,7 +111,14 @@ reading_card <- function(r, snapshot, label) {
   )
 }
 
-review_evidence_server <- function(input, output, session, current, guard) {
+review_evidence_server <- function(
+  input,
+  output,
+  session,
+  current,
+  guard,
+  compact = FALSE
+) {
   ns <- session$ns
   staged <- shiny::reactiveVal(NULL)
   status <- shiny::reactiveVal("")
@@ -124,6 +137,26 @@ review_evidence_server <- function(input, output, session, current, guard) {
     )
     if (length(plans)) utils::tail(plans, 1)[[1]]
   })
+  if (compact) {
+    # Keep the review context across reports from this plan only.
+    context <- shiny::reactiveVal(NULL)
+    shiny::observeEvent(
+      review()$id,
+      {
+        if (!identical(context(), review()$id)) {
+          context(review()$id)
+          status("")
+          staged(NULL)
+        }
+      },
+      ignoreNULL = FALSE,
+      priority = 10
+    )
+    output$report_form <- shiny::renderUI({
+      shiny::req(context())
+      review_report_fields(ns)
+    })
+  }
   history <- shiny::reactive({
     if (is.null(review())) {
       return(list())
@@ -143,7 +176,38 @@ review_evidence_server <- function(input, output, session, current, guard) {
     ids <- vapply(active, `[[`, "", "result_id")
     d <- review()$design
     preparations <- length(unique(vapply(active, `[[`, "", "preparation")))
+    t <- shiny::tags
+    reports <- function(items) {
+      if (compact) {
+        t$details(t$summary("All reports and corrections"), items)
+      } else {
+        items
+      }
+    }
     shiny::tagList(
+      if (compact) {
+        shiny::tagList(
+          t$div(
+            class = "spread",
+            t$h2("Evidence since the decision"),
+            t$span(class = "badge-study", "Original fit retained")
+          ),
+          t$div(
+            class = "budget",
+            t$span("Active readings", t$b(length(active))),
+            t$span("Preparations", t$b(preparations))
+          ),
+          lapply(active, function(r) {
+            t$div(
+              class = "reading",
+              t$b(r$preparation),
+              t$span(paste("Reading", r$reading)),
+              t$strong(strength_value(r))
+            )
+          }),
+          t$hr()
+        )
+      },
       shiny::tags$h3("At the decision"),
       shiny::tags$p(
         "Synthetic coating \u00b7 Six at 140 \u00b0C for 60 minutes."
@@ -156,7 +220,7 @@ review_evidence_server <- function(input, output, session, current, guard) {
         ))
       },
       shiny::tags$p(review()$reason),
-      shiny::tags$h3("Evidence since then"),
+      if (!compact) shiny::tags$h3("Evidence since then"),
       shiny::tags$progress(
         max = 6,
         value = min(6, preparations),
@@ -170,7 +234,7 @@ review_evidence_server <- function(input, output, session, current, guard) {
           shiny::tags$p(
             "Original recommendation is historical. Your fit and choice are unchanged."
           ),
-          lapply(history(), function(e) {
+          reports(lapply(history(), function(e) {
             a <- e$attachment
             shiny::tagList(
               lapply(evidence_packet(e$packet), function(r) {
@@ -188,7 +252,7 @@ review_evidence_server <- function(input, output, session, current, guard) {
                 sep = " \u00b7 "
               ))
             )
-          }),
+          })),
           shiny::actionButton(ns("reassess"), "Review for reassessment"),
           shiny::actionButton(ns("keep"), "Keep original decision"),
           shiny::uiOutput(ns("reassessment"))

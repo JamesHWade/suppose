@@ -49,7 +49,14 @@ planner_exchange <- function(config, action, body = NULL, query = NULL) {
   result
 }
 
-planner_review_server <- function(input, output, session, current, guard) {
+planner_review_server <- function(
+  input,
+  output,
+  session,
+  current,
+  guard,
+  plan_id = function() input$plan_id
+) {
   provider <- session$userData$suppose_planner
   if (is.null(provider)) {
     return(invisible(NULL))
@@ -63,7 +70,7 @@ planner_review_server <- function(input, output, session, current, guard) {
     state(NULL)
     notice("")
   }
-  shiny::observeEvent(list(current(), input$plan_id), clear(), priority = 20)
+  shiny::observeEvent(list(current(), plan_id()), clear(), priority = 20)
   shiny::observeEvent(input$keep_local, clear())
   shiny::observeEvent(input$prepare_review, {
     clear()
@@ -76,7 +83,7 @@ planner_review_server <- function(input, output, session, current, guard) {
         }
         doc <- planner_exchange(config, "intent")
         scope <- list(
-          plan_id = input$plan_id,
+          plan_id = plan_id(),
           campaign_id = config$campaign_id,
           spec_sha256 = doc$spec$sha256,
           base_intent_version = doc$intent$intent_version
@@ -111,7 +118,7 @@ planner_review_server <- function(input, output, session, current, guard) {
         if (
           !identical(config$endpoint, p$endpoint) ||
             !identical(config$campaign_id, p$scope$campaign_id) ||
-            !identical(input$plan_id, p$scope$plan_id)
+            !identical(plan_id(), p$scope$plan_id)
         ) {
           abort_suppose("Destination changed.")
         }
@@ -171,9 +178,9 @@ planner_review_server <- function(input, output, session, current, guard) {
     }
   )
   output$planner <- shiny::renderUI({
-    shiny::req(input$plan_id, length(current()$research_designs) > 0L)
+    shiny::req(plan_id(), length(current()$research_designs) > 0L)
     entry <- utils::tail(current()$research_designs, 1)[[1]]
-    shiny::req(identical(entry$id, input$plan_id), entry$choice != "none")
+    shiny::req(identical(entry$id, plan_id()), entry$choice != "none")
     p <- prepared()
     s <- state()
     shiny::tagList(

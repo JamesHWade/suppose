@@ -35,7 +35,8 @@ async function main() {
     page = await browser.newPage({viewport:{width:1360, height:980}});
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
-    const at = name => page.locator("#design-" + name);
+    const advanced = process.env.REVIEW_ADVANCED === "1";
+    const at = name => page.locator((advanced ? "#design-" : "#study-") + name);
     const wait = async (name,text) => at(name).filter({hasText:text}).waitFor({timeout:60000});
     const download = async (button,file) => {
       const event = page.waitForEvent("download");
@@ -43,27 +44,71 @@ async function main() {
       await (await event).saveAs(file);
     };
     await page.goto(url);
-    await page.locator("#toggle_record").click();
-    const summary = page.locator("#design-panel>summary");
-    if (!await summary.isVisible()) await page.locator(".drawer-more-toggle").click();
-    await summary.click();
-    if (phase === "share") {
-      await at("coating").click();
-      await wait("preview_card","Stop for now");
-      await at("trial_threshold").fill("8");
-      await wait("trial_result","low-6 or high-6");
-      await at("trial_result").scrollIntoViewIfNeeded();
-      await capture("thresholds");
-      await at("use_trial").click();
-      await wait("preview_card","For review · 8 MPa");
-      await at("choice").evaluate(el => el.selectize.setValue("low-6"));
-      await at("reason").fill("Prefer the cooler setting in a tie.");
-      await at("reviewed").check();
-      await at("retain").click();
-      await wait("retained","Prefer the cooler setting");
-      await download(page.locator("#save"),record);
+    if (advanced) {
+      await page.locator("#toggle_record").click();
+      const summary = page.locator("#design-panel>summary");
+      if (!await summary.isVisible()) await page.locator(".drawer-more-toggle").click();
+      await summary.click();
+      if (phase === "share") {
+        await at("coating").click();
+        await wait("preview_card","Stop for now");
+        await at("trial_threshold").fill("8");
+        await wait("trial_result","low-6 or high-6");
+        await at("trial_result").scrollIntoViewIfNeeded();
+        await capture("thresholds");
+        await at("use_trial").click();
+        await wait("preview_card","For review · 8 MPa");
+        await at("choice").evaluate(el => el.selectize.setValue("low-6"));
+        await at("reason").fill("Prefer the cooler setting in a tie.");
+        await at("reviewed").check();
+        await at("retain").click();
+        await wait("retained","Prefer the cooler setting");
+        await download(page.locator("#save"),record);
+      }
+      await wait("retained","low-6");
+    } else {
+      const control = name => page.locator('[data-study="' + name + '"]:visible');
+      const option = value => page.locator('[data-value="' + value + '"]:visible');
+      if (phase === "share") {
+        await wait("decision", "Keep the hotter");
+        await option("8").press("Enter");
+        await wait("decision", "Another batch is worthwhile");
+        await capture("thresholds");
+        await option("low-6").click();
+        await wait("next_decision", "Selected");
+        await control("review").click();
+        await control("commit").click();
+        await wait("message", "confirm your review");
+        await at("reason").fill("Prefer the cooler setting in a tie.");
+        await at("confirmed").check();
+        await control("commit").click();
+        await wait("next_decision", "Prefer the cooler setting");
+        await download(at("save_file"),record);
+      }
+      await wait("next_decision", "Prefer the cooler setting");
+      await control("history").click();
+      await wait("history", "Unknown");
+      await control("compare").click();
+      await wait("history", "Not accepted");
+      const row = at("history").locator("tr").nth(1);
+      assert.deepEqual((await row.locator("td").allTextContents()).map(t=>t.trim()), ["1.6","0"]);
+      await at("history").getByText("Planned and actual",{exact:true}).click();
+      await wait("history", "9 minutes simulated");
+      await control("back").click();
+      await at("heading").getByRole("button", {name: /Batches/}).click();
+      await wait("scores", "+0.12827");
+      await option("split").click();
+      await wait("next_batch", "Selected");
+      await page.setViewportSize({width:390,height:844});
+      await option("2").click();
+      await wait("scores", "+0.11827");
+      await wait("next_batch", "Select one");
+      assert(await control("review").isDisabled());
+      assert(await at("workspace").evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+      await page.setViewportSize({width:1360,height:980});
+      await option("decision").click();
+      await wait("next_decision", "Prefer the cooler setting");
     }
-    await wait("retained","low-6");
     await at("prepare_review").click();
     await wait("planner","including viewers");
     const raw = await at("planner").locator("pre").textContent();
@@ -89,8 +134,8 @@ async function main() {
     for (const width of [1360,390]) {
       await page.setViewportSize({width,height:960});
       await at("check_review").evaluate(el => el.scrollIntoView({block:"end",behavior:"instant"}));
-      const overflow = await page.locator(".inquiry-record").evaluate(el => el.scrollWidth-el.clientWidth);
-      assert.ok(overflow <= 1, "Drawer overflow of " + overflow + "px");
+      const overflow = await page.locator(advanced ? ".inquiry-record" : "#study-workspace").evaluate(el => el.scrollWidth-el.clientWidth);
+      assert.ok(overflow <= 1, "Page overflow of " + overflow + "px");
       await capture(phase + "-" + width);
     }
     assert.deepEqual(errors,[]);
@@ -99,7 +144,7 @@ async function main() {
   } catch(error) {
     if (page) {
       await capture("failure");
-      console.error((await page.locator("#design-panel").innerText()).slice(-1200));
+      console.error((await page.locator("#study-workspace").innerText()).slice(-1200));
     }
     throw error;
   } finally {

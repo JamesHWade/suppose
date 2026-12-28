@@ -168,6 +168,9 @@ inquiry_forms_server <- function(
       )
     }
   }
+  decision_workspace_server("study", current, research_guard, function() {
+    input$author %||% "You"
+  })
   world_controller <- model_world_server(
     "world",
     current,
