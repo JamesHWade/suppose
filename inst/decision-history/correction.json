@@ -1,0 +1,21 @@
+{
+  "corrected_acceptance": "not_accepted",
+  "correction": {
+    "snapshot_id": "2b0d7d2d-100f-487a-aa5d-b6082ee18028",
+    "snapshot_sha256": "0a03b027d2a11c6330131ebc922c3514878de1de7222174170f2b7cca8fa1078",
+    "contract_id": "7e828d92-8373-4f71-ba16-b7ae9890a2f5",
+    "members": [
+      {
+        "observation_id": "89551d0c-a6ab-4e67-a51a-c7d03df995b9",
+        "attempt_id": "62f7d6eb-a4b6-4d81-b4bf-e40d6756a2b7",
+        "attempt_revision": 1,
+        "input_sha256": "47dfc7990d534db65f4f5f8fe6d8297ea7871d664d32794c93d210c3e1ec1dd0",
+        "evidence_sha256": "5d9275560315593ffc276372c1411888d1a6ba6fd4e2d39bbe3b5c38f42bc16e",
+        "assessment_sha256": "7fe7fb109fe06a8008381cad29f6cf17f1f530708cdd8b2328a7f959578967f5"
+      }
+    ]
+  },
+  "supersedes_result": "84290a30-8ddb-447f-9514-0e647d6ccd9f",
+  "corrected_result": "6fb12f61-cd96-4c35-a417-461a05aca6e0",
+  "corrected_resolution_b": 0.0
+}

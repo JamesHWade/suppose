@@ -845,3 +845,35 @@ button[aria-label="Edit message"],
 }
 .inquiry-record .decision-summary p { margin-block: .45rem; }
 .inquiry-record .decision-summary { margin-bottom: .75rem; }
+
+.decision-history h3 {
+  font-size: 1.06rem;
+  font-weight: 650;
+}
+.decision-kicker {
+  color: #633b83;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.decision-readings {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  margin-bottom: 0.8rem;
+}
+.decision-readings th,
+.decision-readings td {
+  padding: 0.55rem 0.4rem;
+  vertical-align: top;
+  border-bottom: 1px solid #e4dce9;
+}
+.decision-readings thead {
+  background-color: #f2ecf7;
+}
+.decision-history code,
+.decision-history .btn,
+.decision-readings {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

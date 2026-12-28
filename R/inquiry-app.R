@@ -190,6 +190,7 @@ suppose_app <- function(
       shiny::tags$summary("Saved analyses"),
       shiny::uiOutput("analyses")
     ),
+    decision_history_ui("decision"),
     shiny::tags$details(
       id = "history-panel",
       shiny::tags$summary("History and conversation"),
@@ -481,6 +482,7 @@ inquiry_server <- function(
       model
     )
   }
+  decision_history_server("decision")
   state <- inquiry_state(input, initial)
   current <- state$current
   proposal <- state$proposal

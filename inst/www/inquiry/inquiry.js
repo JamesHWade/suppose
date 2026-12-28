@@ -149,6 +149,9 @@ $(document).on("shiny:inputchanged", function (e) {
         e.target.tagName === "DETAILS" &&
         e.target.closest(".inquiry-record")
       ) {
+        if (e.target.id === "decision-panel" && !e.target.open && window.Shiny) {
+          Shiny.setInputValue("decision-collapsed", true, { priority: "event" });
+        }
         syncGroupVisibility();
       }
     },
