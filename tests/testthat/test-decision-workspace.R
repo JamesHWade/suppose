@@ -112,7 +112,7 @@ test_that("a status lookup never posts and access loss clears the previous recei
     "One oven",
     TRUE
   )
-  id <- x$batch_reviews[[1]]$id
+  review_id <- x$batch_reviews[[1]]$id
   audit <- new.env()
   audit$calls <- 0
   local_mocked_bindings(planner_exchange = function(
@@ -133,7 +133,7 @@ test_that("a status lookup never posts and access loss clears the previous recei
       available = 0,
       actions = list(list(
         status = "consumed",
-        request = list(review_id = id),
+        request = list(review_id = review_id),
         held = 0,
         spent = 6,
         units = 6,
@@ -141,31 +141,36 @@ test_that("a status lookup never posts and access loss clears the previous recei
       ))
     )
   })
+  mock <- shiny::MockShinySession$new()
+  mock$userData$suppose_planner <- function(session) {
+    list(
+      endpoint = "https://planner.example/api/v1/",
+      campaign_id = "00000000-0000-4000-8000-000000000001",
+      api_key = "test"
+    )
+  }
   shiny::testServer(
-    function(input, output, session) {
-      session$userData$suppose_planner <- function(session) {
-        list(
-          endpoint = "https://planner.example/api/v1/",
-          campaign_id = "00000000-0000-4000-8000-000000000001",
-          api_key = "test"
-        )
-      }
-      follow <- shiny::reactiveVal(NULL)
-      simulation_server(
-        input,
-        output,
-        session,
-        shiny::reactiveVal(x),
-        function() NULL,
-        follow
-      )
-    },
+    decision_workspace_server,
+    args = list(
+      current = shiny::reactiveVal(x),
+      guard = function() NULL,
+      author = function() "A"
+    ),
+    session = mock,
     {
       session$flushReact()
       expect_equal(audit$calls, 0)
       session$setInputs(check_request = 1)
-      expect_identical(follow(), id)
+      expect_identical(follow(), review_id)
       expect_match(output$budget$html, "previous-receipt")
+      session$setInputs(batch_decision = review_id)
+      session$setInputs(open = 1)
+      expect_null(follow())
+      expect_match(output$simulation$html, 'value="" selected')
+      expect_match(output$request_choice$html, "Find a matching request")
+      expect_false(grepl("previous-receipt", output$budget$html %||% ""))
+      expect_equal(audit$calls, 1)
+      session$setInputs(batch_decision = review_id)
       session$setInputs(check_request = 2)
       expect_match(output$request_notice, "unavailable")
       expect_false(grepl("previous-receipt", output$budget$html))

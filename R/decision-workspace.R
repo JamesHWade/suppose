@@ -341,11 +341,16 @@ decision_workspace_server <- function(id, current, guard, author) {
       page(name)
       session$sendCustomMessage("suppose-study", name)
     }
-    # Start a fresh review context after a file import, even if the same
-    # inquiry was reopened. No remote lookup runs on page load.
+    # Reopening the same inquiry must also reset the picker and cached receipt.
+    openings <- shiny::reactiveVal(0L)
+    simulation_record <- shiny::reactive({
+      openings()
+      current()
+    })
     open <- function() {
       entries <- current()$batch_reviews
       follow(if (length(entries) == 1) entries[[1]]$id)
+      openings(shiny::isolate(openings()) + 1L)
       threshold(7)
       setups(1)
       editing(FALSE)
@@ -386,7 +391,7 @@ decision_workspace_server <- function(id, current, guard, author) {
       guard,
       compact = TRUE
     )
-    simulation_server(input, output, session, current, guard, follow)
+    simulation_server(input, output, session, simulation_record, guard, follow)
     output$can_save <- shiny::reactive(!is.null(current()))
     shiny::outputOptions(output, "can_save", suspendWhenHidden = FALSE)
     output$project <- shiny::renderText(
