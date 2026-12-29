@@ -557,7 +557,7 @@ print.suppose_record <- function(x, ...) {
     }
   }
   if (length(x$support_updates)) {
-    cli::cli_h3("Synthetic NMR results")
+    cli::cli_h3("Synthetic measurement results")
     for (entry in x$support_updates) {
       cli::cli_text(
         "Revision {entry$revision}, saved by {entry$author}. {entry$reason}"

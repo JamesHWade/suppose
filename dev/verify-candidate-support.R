@@ -70,10 +70,12 @@ freeze <- function() {
     parse_weights(opts$weights)
   }
   author <- if (is.null(opts$author)) "Synthetic check" else opts$author
-  reason <- if (is.null(opts$reason)) {
+  reason <- if (!is.null(opts$reason)) {
+    opts$reason
+  } else if (is.null(opts$weights)) {
     "Equal starting weights. No earlier evidence is used."
   } else {
-    opts$reason
+    "The synthetic example supplied the starting weights."
   }
   frozen <- commit_support(
     offer,

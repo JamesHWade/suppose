@@ -1,8 +1,8 @@
 # suppose (development version)
 
-* `record_support()` saves a synthetic blind measurement result with the frozen belief, planner choice and outcome. Each record permits one result per offer, including failed runs.
+* `record_support()` saves a synthetic blind measurement result with the frozen belief, planner choice and outcome. Each record permits one result per offer, including failed runs. `read_record()` can also reopen earlier `nmr-blind-*/1` results that predate planner approval.
 
-* `commit_support()` freezes starting weights and per-experiment outcome probabilities for a `blind-measurement-offer/1` menu, and `update_support()` updates the weights from one approved `blind-measurement-outcome/1` result while retaining its receipt reference. The result shows how well each candidate predicted the outcome beside its relative support. Only files marked synthetic are accepted.
+* `commit_support()` freezes starting weights and per-experiment outcome probabilities for a `blind-measurement-offer/1` menu, and `update_support()` updates the weights from one `blind-measurement-outcome/1` result and retains its receipt reference. The simulator verifies approval with the planner before revealing the result. The result shows how well each candidate predicted the outcome beside its relative support. Only files marked synthetic are accepted.
 
 * Preview synthetic coating reports and attach them to the reviewed choice. The record retains both versions of a correction and counts repeated readings separately from independent preparations (#23).
 

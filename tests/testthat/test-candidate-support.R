@@ -140,6 +140,18 @@ test_that("the files must chain from the outcome back to the frozen belief", {
   refused(choice, blind_outcome_fixture(frozen, choice, "H1", "failed"))
   refused(choice, blind_outcome_fixture(frozen, choice, review_sha256 = "bad"))
   refused(choice, blind_outcome_fixture(frozen, choice, receipt_id = " "))
+  missing <- blind_choice_fixture(frozen, policy = NULL)
+  refused(missing, blind_outcome_fixture(frozen, missing), "suppose_record")
+  refused(
+    choice,
+    blind_outcome_fixture(frozen, choice, receipt_id = NULL),
+    "suppose_record"
+  )
+  refused(
+    choice,
+    blind_outcome_fixture(frozen, choice, review_sha256 = NULL),
+    "suppose_record"
+  )
   none <- blind_choice_fixture(frozen, "none")
   refused(none, blind_outcome_fixture(frozen, none, experiment = "none"))
   refused(
@@ -160,6 +172,8 @@ test_that("an offer that leaks, omits or miscounts is refused before freezing", 
   expect_error(freeze(version = "coating-evidence/1"), class = "suppose_source")
   expect_error(freeze(assumptions = NULL), class = "suppose_record")
   expect_error(freeze(question = " "), class = "suppose_input")
+  candidates <- list(list(id = "H1", label = "One"), list(id = "H2"))
+  expect_error(freeze(hypotheses = candidates), class = "suppose_input")
   expect_error(
     freeze(
       experiments = list(
@@ -187,7 +201,13 @@ test_that("an offer that leaks, omits or miscounts is refused before freezing", 
     )
   }
   expect_no_error(freeze(counts = counts(row(160, 0, 40))))
-  for (bad in list(row(0.8, 0, 0.2), row(-1, 1, 200), row(0, 0, 0))) {
+  for (bad in list(
+    row(0.8, 0, 0.2),
+    row(-1, 1, 200),
+    row(0, 0, 0),
+    row(TRUE, 1, 2),
+    row(list(1), 1, 2)
+  )) {
     expect_error(freeze(counts = counts(bad)), class = "suppose_input")
   }
   expect_error(freeze(counts = counts(NULL)), class = "suppose_input")
@@ -250,7 +270,7 @@ test_that("a saved synthetic result reopens on its original claim revision", {
   expect_identical(entry$result$outcome_json, outcome)
   expect_identical(entry$result$choice_json, choice)
   expect_equal(entry$result$support, fit$support, tolerance = 1e-12)
-  expect_message(print(out), "Synthetic NMR results")
+  expect_message(print(out), "Synthetic measurement results")
 
   keep <- function(f, result) {
     record_support(out, f, result, "Reviewer", "Retry")
@@ -344,4 +364,67 @@ test_that("bundle validation catches duplicate, damaged or unrelated results", {
   e$result$choice_json <- paste0(choice, " ")
   e$result <- reseal(e$result)
   expect_error(reopen(list(reseal(e))), class = "suppose_reference")
+})
+
+test_that("only feasible experiments can supply a new result", {
+  menu <- evidence_json(blind_offer_fixture())$experiments
+  menu[[1]]$feasible <- 1
+  expect_error(
+    blind_frozen_fixture(experiments = menu),
+    class = "suppose_input"
+  )
+  menu[[1]]$feasible <- FALSE
+  frozen <- blind_frozen_fixture(experiments = menu)
+  choice <- blind_choice_fixture(frozen)
+  expect_error(
+    update_support(frozen, choice, blind_outcome_fixture(frozen, choice)),
+    class = "suppose_reference"
+  )
+  for (bad in list(list(), list(minutes = -1), list(minutes = TRUE))) {
+    menu[[1]]$resources <- bad
+    expect_error(
+      blind_frozen_fixture(experiments = menu),
+      class = "suppose_input"
+    )
+  }
+})
+
+test_that("historical NMR records reopen without admitting unapproved new results", {
+  saved <- read_record(test_path("nmr-blind-step", "record.json"))
+  entry <- saved$support_updates[[1]]
+  fit <- entry$result
+  expect_identical(fit$experiment, "HMBC")
+  expect_identical(fit$outcome, "unresolved")
+  expect_null(fit$receipt_id)
+  path <- withr::local_tempfile()
+  write_record(saved, path)
+  expect_identical(read_record(path)$support_updates, saved$support_updates)
+
+  old <- entry$commitment
+  expect_error(
+    commit_support(old$offer_json, unlist(fit$starting), "A", "Retry"),
+    class = "suppose_source"
+  )
+  expect_error(
+    update_support(old, fit$choice_json, fit$outcome_json),
+    class = "suppose_source"
+  )
+  expect_error(
+    record_support(saved, old, fit, "A", "Retry"),
+    class = "suppose_reference"
+  )
+
+  frozen <- blind_frozen_fixture()
+  choice <- blind_choice_fixture(frozen)
+  outcome <- blind_outcome_fixture(frozen, choice)
+  update <- update_support(frozen, choice, outcome)
+  mixed <- record_support(saved, frozen, update, "Reviewer", "New offer")
+  write_record(mixed, path, overwrite = TRUE)
+  expect_identical(read_record(path)$support_updates[[1]], entry)
+
+  entry$result$outcome_json <- outcome
+  entry$result <- reseal(entry$result)
+  saved$support_updates[[1]] <- reseal(entry)
+  writeLines(json_data(saved), path)
+  expect_error(read_record(path), class = "suppose_source")
 })
