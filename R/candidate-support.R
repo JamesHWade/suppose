@@ -127,9 +127,9 @@ blind_offer <- function(json, call = rlang::caller_env()) {
 #'
 #' The outcome names the choice, the choice names the frozen belief, and the
 #' belief names the offer. That chain shows the order of the files. It does not
-#' show that nobody had seen the answer, and nothing here detects a second outcome
-#' for the same choice. A further step needs its own offer and reasons to treat
-#' the outcomes as independent given the structure.
+#' show that nobody had seen the answer. Use [record_support()] to keep one
+#' outcome per offer in a record. A further step needs its own offer and reasons
+#' to treat the outcomes as independent given the structure.
 #'
 #' @param offer One string holding the exact text of an `nmr-blind-offer/1`
 #'   file. Digests cover the UTF-8 bytes, so don't reformat it.
@@ -206,19 +206,25 @@ commit_support <- function(
   )
 }
 
-#' @rdname commit_support
-#' @export
-update_support <- function(
-  commitment,
-  choice,
-  outcome,
-  diagnostic_level = 0.01
-) {
+# Validate the file chain both at calculation time and when reopening a record.
+support_files <- function(commitment, choice, outcome) {
   check_seal(commitment, "suppose_support_commitment")
-  check_number(diagnostic_level, "diagnostic_level", 0, 1)
   offer <- blind_offer(commitment$offer_json)
   # The planner scored these bytes, so the update reads the same ones.
-  belief <- evidence_json(commitment$belief_json)
+  belief <- blind_file(
+    commitment$belief_json,
+    "nmr-blind-belief/1",
+    c("synthetic", "offer_sha256", "prior", "probability")
+  )
+  if (
+    !identical(belief$offer_sha256, evidence_hash(commitment$offer_json)) ||
+      !identical(
+        commitment$belief_sha256,
+        evidence_hash(commitment$belief_json)
+      )
+  ) {
+    abort_suppose("The frozen belief and offer disagree.", "reference")
+  }
   chosen <- blind_file(
     choice,
     "nmr-blind-choice/1",
@@ -256,7 +262,7 @@ update_support <- function(
     )
   }
   experiment <- seen[["experiment"]]
-  if (!isTRUE(experiment %in% offer$experiments)) {
+  if (!rlang::is_string(experiment) || !experiment %in% offer$experiments) {
     abort_suppose(
       "The choice names no offered experiment, so there is nothing to learn from.",
       "reference"
@@ -265,18 +271,37 @@ update_support <- function(
   status <- seen[["status"]]
   result <- seen[["outcome"]]
   completed <- identical(status, "completed") &&
-    isTRUE(result %in% offer$outcomes)
+    rlang::is_string(result) &&
+    result %in% offer$outcomes
   if (!completed && !(identical(status, "failed") && is.null(result))) {
     abort_suppose(
       "Expected a completed run with an offered outcome, or a failed run without one. Nothing was updated.",
       "reference"
     )
   }
+  list(offer = offer, belief = belief, seen = seen)
+}
+
+#' @rdname commit_support
+#' @export
+update_support <- function(
+  commitment,
+  choice,
+  outcome,
+  diagnostic_level = 0.01
+) {
+  check_number(diagnostic_level, "diagnostic_level", 0, 1)
+  step <- support_files(commitment, choice, outcome)
+  offer <- step$offer
+  belief <- step$belief
+  experiment <- step$seen$experiment
+  status <- step$seen$status
+  result <- step$seen$outcome
   prior <- unlist(belief$prior)[offer$hypotheses]
   support <- prior
   likelihood <- tail_area <- NULL
   check <- "not_applicable"
-  if (completed) {
+  if (status == "completed") {
     rows <- lapply(belief$probability[[experiment]][offer$hypotheses], unlist)
     likelihood <- vapply(rows, `[[`, 0, result)
     score <- log(prior) + log(likelihood)
@@ -337,6 +362,107 @@ print.suppose_support_update <- function(x, ...) {
   if (identical(x$diagnostics$status, "no_candidate_fits")) {
     cli::cli_alert_warning(
       "Every candidate predicted this outcome badly. The weights only say which was least bad."
+    )
+  }
+  invisible(x)
+}
+
+#' Save one synthetic NMR result with its frozen belief
+#'
+#' Attach a simulation result to the current claim revision. The entry keeps the
+#' exact offer, belief, choice and outcome, separate from measured observations.
+#' Each record permits one result per offer across all revisions. A failed run
+#' counts, as does an unresolved outcome. This matches the simulator's limit of
+#' one reveal per offer, even if the planner issues a different choice.
+#'
+#' [update_support()] remains a calculation. The duplicate check applies to the
+#' record passed here, including one reopened with [read_record()]. Separate
+#' copies of a record do not share a history of later writes.
+#'
+#' @param x An elicitation record.
+#' @param commitment The result of [commit_support()] used for the choice.
+#' @param update The result of [update_support()] for this commitment.
+#' @param author,reason Who retained this result and why.
+#' @return A new record with an entry in `support_updates`. Its `commitment`
+#'   holds the offer and belief. Its `result` holds the choice, outcome,
+#'   candidate weights and diagnostics. Use [write_record()] to save it.
+#' @export
+record_support <- function(x, commitment, update, author, reason) {
+  validate_record(x)
+  check_seal(commitment, "suppose_support_commitment")
+  check_seal(update, "suppose_support_update")
+  i <- length(x$revisions)
+  entry <- seal(
+    list(
+      record_id = x$record_id,
+      revision = i,
+      claim_id = x$revisions[[i]]$claim$id,
+      commitment = commitment,
+      result = update,
+      author = author,
+      reason = reason,
+      created_at = now_utc()
+    ),
+    "suppose_support_entry"
+  )
+  x$support_updates <- c(x$support_updates, list(entry))
+  x$schema_version <- max(x$schema_version, 22L)
+  validate_record(x)
+  x
+}
+
+validate_support_updates <- function(x) {
+  entries <- x$support_updates
+  if (is.null(entries)) {
+    return(invisible(x))
+  }
+  if (x$schema_version < 22L || !is.list(entries)) {
+    abort_suppose("Invalid synthetic NMR results.", "record")
+  }
+  offers <- vapply(
+    entries,
+    function(entry) {
+      check_seal(entry, "suppose_support_entry")
+      check_count(
+        entry$revision,
+        "support revision",
+        upper = length(x$revisions)
+      )
+      check_text(entry$author, "author")
+      check_text(entry$reason, "reason")
+      if (
+        !identical(entry$record_id, x$record_id) ||
+          !identical(entry$claim_id, x$revisions[[entry$revision]]$claim$id)
+      ) {
+        abort_suppose(
+          "The NMR result belongs to a different claim or record.",
+          "revision"
+        )
+      }
+      frozen <- entry$commitment
+      fit <- entry$result
+      check_seal(fit, "suppose_support_update")
+      step <- support_files(frozen, fit$choice_json, fit$outcome_json)
+      if (
+        !identical(fit$commitment_id, frozen$id) ||
+          !identical(fit$belief_sha256, frozen$belief_sha256) ||
+          !identical(fit$experiment, step$seen$experiment) ||
+          !identical(fit$status, step$seen$status) ||
+          !identical(fit$outcome, step$seen$outcome)
+      ) {
+        abort_suppose(
+          "The NMR result disagrees with its commitment or outcome.",
+          "reference"
+        )
+      }
+      step$belief$offer_sha256
+    },
+    character(1)
+  )
+  if (anyDuplicated(offers)) {
+    abort_suppose(
+      "This record already has a result for that NMR offer.",
+      "duplicate"
     )
   }
   invisible(x)

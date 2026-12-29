@@ -176,3 +176,141 @@ test_that("files written by the simulator and the planner still join", {
     class = "suppose_reference"
   )
 })
+
+test_that("a saved synthetic result reopens on its original claim revision", {
+  original <- claim(
+    "One candidate accounts for the simulated plane.",
+    "Analyst"
+  )
+  x <- elicitation_record(original, "Synthetic example")
+  frozen <- blind_frozen_fixture()
+  choice <- blind_choice_fixture(frozen)
+  outcome <- blind_outcome_fixture(frozen, choice, "unresolved")
+  fit <- update_support(frozen, choice, outcome)
+  saved <- record_support(
+    x,
+    frozen,
+    fit,
+    "Reviewer",
+    "Keep the inconclusive run."
+  )
+  revised <- revise_claim(
+    original,
+    "Analyst",
+    "Expand scope",
+    scope = "Two runs"
+  )
+  saved <- record_revision(saved, revised, reason = "Consider a second offer.")
+  path <- withr::local_tempfile()
+  write_record(saved, path)
+  out <- read_record(path)
+  expect_identical(x$schema_version, 1L)
+  expect_null(x$support_updates)
+  expect_identical(out$schema_version, 22L)
+  expect_null(out$observations)
+  expect_identical(json_data(out), json_data(saved))
+  entry <- out$support_updates[[1]]
+  expect_s3_class(entry, "suppose_support_entry")
+  expect_identical(entry$claim_id, original$id)
+  expect_identical(entry$author, "Reviewer")
+  expect_identical(entry$reason, "Keep the inconclusive run.")
+  expect_identical(entry$commitment, frozen)
+  expect_s3_class(entry$result, "suppose_support_update")
+  expect_identical(entry$result$outcome_json, outcome)
+  expect_identical(entry$result$choice_json, choice)
+  expect_equal(entry$result$support, fit$support, tolerance = 1e-12)
+  expect_message(print(out), "Synthetic NMR results")
+
+  keep <- function(f, result) {
+    record_support(out, f, result, "Reviewer", "Retry")
+  }
+  expect_error(keep(frozen, fit), class = "suppose_duplicate")
+  conflict <- blind_outcome_fixture(frozen, choice, "H2")
+  expect_error(
+    keep(frozen, update_support(frozen, choice, conflict)),
+    class = "suppose_duplicate"
+  )
+  other <- blind_choice_fixture(frozen, "COSY")
+  changed <- blind_outcome_fixture(frozen, other, experiment = "COSY")
+  expect_error(
+    keep(frozen, update_support(frozen, other, changed)),
+    class = "suppose_duplicate"
+  )
+  fresh <- blind_frozen_fixture(assumptions = list(note = "New simulation"))
+  next_choice <- blind_choice_fixture(fresh)
+  next_fit <- update_support(
+    fresh,
+    next_choice,
+    blind_outcome_fixture(fresh, next_choice)
+  )
+  second <- keep(fresh, next_fit)
+  expect_length(second$support_updates, 2L)
+  expect_identical(second$support_updates[[1]], entry)
+  expect_identical(second$support_updates[[2]]$claim_id, revised$id)
+  expect_error(keep(fresh, fit), class = "suppose_reference")
+  expect_error(
+    record_support(x, frozen, fit, "", "No author"),
+    class = "suppose_input"
+  )
+})
+
+test_that("a failed run consumes its offer even though weights do not change", {
+  x <- elicitation_record(claim("A simulated run.", "A"))
+  frozen <- blind_frozen_fixture()
+  choice <- blind_choice_fixture(frozen)
+  failed <- blind_outcome_fixture(frozen, choice, NULL, "failed")
+  saved <- record_support(
+    x,
+    frozen,
+    update_support(frozen, choice, failed),
+    "A",
+    "Failure"
+  )
+  path <- withr::local_tempfile()
+  write_record(saved, path)
+  out <- read_record(path)
+  fit <- out$support_updates[[1]]$result
+  expect_identical(fit$status, "failed")
+  expect_null(fit$outcome)
+  expect_identical(fit$support, fit$starting)
+  success <- update_support(
+    frozen,
+    choice,
+    blind_outcome_fixture(frozen, choice)
+  )
+  expect_error(
+    record_support(out, frozen, success, "A", "Replacement"),
+    class = "suppose_duplicate"
+  )
+})
+
+test_that("bundle validation catches duplicate, damaged or unrelated NMR results", {
+  x <- elicitation_record(claim("A simulated run.", "A"))
+  frozen <- blind_frozen_fixture()
+  choice <- blind_choice_fixture(frozen)
+  fit <- update_support(frozen, choice, blind_outcome_fixture(frozen, choice))
+  saved <- record_support(x, frozen, fit, "Reviewer", "First run")
+  path <- withr::local_tempfile()
+  reopen <- function(entries, version = 22L) {
+    saved$support_updates <- entries
+    saved$schema_version <- version
+    writeLines(json_data(saved), path)
+    read_record(path)
+  }
+  e <- saved$support_updates[[1]]
+  expect_error(reopen(list(e), 21L), class = "suppose_record")
+  expect_error(reopen(list(e, e)), class = "suppose_duplicate")
+  damaged <- e
+  damaged$result$support$H1 <- 0
+  expect_error(reopen(list(damaged)), class = "suppose_integrity")
+  swapped <- e
+  swapped$claim_id <- "other claim"
+  expect_error(reopen(list(reseal(swapped))), class = "suppose_revision")
+  mismatch <- e
+  mismatch$result$outcome <- "H2"
+  mismatch$result <- reseal(mismatch$result)
+  expect_error(reopen(list(reseal(mismatch))), class = "suppose_reference")
+  e$result$choice_json <- paste0(choice, " ")
+  e$result <- reseal(e$result)
+  expect_error(reopen(list(reseal(e))), class = "suppose_reference")
+})

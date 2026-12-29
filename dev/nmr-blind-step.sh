@@ -36,3 +36,4 @@ PYTHONPATH="$MEASURE/src" "$measure_python" "$example.py" reveal \
   "$dir/offer.json" "$dir/choice.json" "${example}_sealed.json" "$dir/outcomes" > /dev/null
 cp "$dir"/outcomes/*.json "$dir/outcome.json"
 Rscript --vanilla dev/verify-candidate-support.R update "$dir"
+Rscript --vanilla dev/verify-candidate-support.R inspect "$dir"

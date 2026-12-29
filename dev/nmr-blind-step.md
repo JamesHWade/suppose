@@ -20,15 +20,43 @@ MEASURE=../measure-service PLANNER=../bo-mcp-crucible dev/nmr-blind-step.sh /tmp
 
 The first command needs only Suppose and writes stand-ins for the other two
 packages. The second needs checkouts that contain `examples/nmr_blind_step.py`
-and `scripts/nmr_blind_choice.py`.
+and `scripts/nmr_blind_choice.py`. Set `MEASURE_PYTHON` or `PLANNER_PYTHON` if
+a checkout shares another directory's virtual environment.
+
+## Reopen the result
+
+After the update, `record_support()` attaches the frozen commitment and result
+to the current claim revision. The script writes `record.json`, starts a fresh
+R process, checks all four files against the saved entry and tries to save the
+same result again. To repeat just that check, run
+`Rscript --vanilla dev/verify-candidate-support.R inspect /tmp/new-directory`.
+
+The record keeps the simulation separate from measured observations. Reopen
+the record without either of the other packages using the R API.
+
+```r
+saved <- suppose::read_record("/tmp/new-directory/record.json")
+entry <- saved$support_updates[[1]]
+entry$result
+```
+
+One offer can yield one result per record, even across revisions. The rule
+uses the digest of the exact offer bytes, as the simulator does. Retrying,
+changing the choice or replacing a failure with a completed run raises
+`suppose_duplicate`. New results need new offers. Independent copies of a
+record cannot detect each other's later writes.
 
 ## The recorded run
 
 The planner valued HMBC at 0.360, NOESY at 0.340 and HSQC at 0.328, as the drop
 in the chance of reporting the wrong structure from 0.75. HMBC came back
 unresolved. Support moved from 0.25 each to 0.222, 0.364, 0.070 and 0.344 for H1
-to H4. H3 lost ground. H2 and H4 remain too close to call. The files are in
-`tests/testthat/nmr-blind-step/`. The answer stays sealed.
+to H4. H3 lost ground. H2 and H4 remain too close to call.
+
+The [contract test](../tests/testthat/test-candidate-support.R) rebuilds the
+belief from the offer and checks it against the planner's choice. The
+[fixtures](../tests/testthat/nmr-blind-step/) contain the other three files.
+The answer stays sealed.
 
 ## Limits
 
@@ -36,7 +64,5 @@ to H4. H3 lost ground. H2 and H4 remain too close to call. The files are in
   same model, so this cannot show how support would behave on real spectra.
 - Digests show the order of the files. Anyone who has read the sealed file can
   still build a valid chain.
-- The result is not kept in a Suppose record. Nothing detects a second outcome
-  for the same choice.
 - The starting weights must not come from a 1D fit of the same sample. The offer
   does not model shift errors shared between 1D and 2D spectra.

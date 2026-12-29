@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* `record_support()` saves a synthetic NMR result with the frozen belief, planner choice and outcome. Each record permits one result per offer, including failed runs.
+
 * `commit_support()` freezes starting weights and outcome probabilities for a set of candidate structures, and `update_support()` updates the weights from one synthetic blind NMR outcome. The result shows how well each candidate predicted the outcome beside its relative support. Only files marked synthetic are accepted.
 
 * Preview synthetic coating reports and attach them to the reviewed choice. The record retains both versions of a correction and counts repeated readings separately from independent preparations (#23).

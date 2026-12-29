@@ -65,7 +65,7 @@ outcome and does update them.
 
 The outcome names the choice, the choice names the frozen belief, and the
 belief names the offer. That chain shows the order of the files. It does not
-show that nobody had seen the answer, and nothing here detects a second outcome
-for the same choice. A further step needs its own offer and reasons to treat
-the outcomes as independent given the structure.
+show that nobody had seen the answer. Use \code{\link[=record_support]{record_support()}} to keep one
+outcome per offer in a record. A further step needs its own offer and reasons
+to treat the outcomes as independent given the structure.
 }

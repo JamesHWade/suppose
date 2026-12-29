@@ -203,10 +203,10 @@ validate_record <- function(x) {
       !is.numeric(x$schema_version) ||
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
-      !x$schema_version %in% 1:21
+      !x$schema_version %in% 1:22
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 21.",
+      "Unsupported bundle schema; this version reads schemas 1 through 22.",
       "schema"
     )
   }
@@ -220,6 +220,7 @@ validate_record <- function(x) {
           "review_evidence",
           "batch_reviews",
           "updates",
+          "support_updates",
           "analyses",
           "commitments",
           "assessments",
@@ -294,6 +295,7 @@ validate_record <- function(x) {
   }
   validate_evidence(x)
   validate_updates(x)
+  validate_support_updates(x)
   validate_analyses(x)
   validate_tests(x)
   validate_sensitivities(x)
@@ -431,6 +433,9 @@ restore_record_types <- function(z) {
           "suppose_batch_comparison",
           "suppose_update",
           "suppose_update_entry",
+          "suppose_support_commitment",
+          "suppose_support_update",
+          "suppose_support_entry",
           "suppose_analysis",
           "suppose_test_commitment",
           "suppose_test_assessment",
@@ -549,6 +554,15 @@ print.suppose_record <- function(x, ...) {
       cli::cli_text(
         "Revision {a$revision}: {length(d$rows)} rows from {d$source}; {length(d$missing_ids)} missing; use {d$role}, exposure {d$exposure}."
       )
+    }
+  }
+  if (length(x$support_updates)) {
+    cli::cli_h3("Synthetic NMR results")
+    for (entry in x$support_updates) {
+      cli::cli_text(
+        "Revision {entry$revision}, saved by {entry$author}. {entry$reason}"
+      )
+      print(entry$result)
     }
   }
   if (length(x$cohorts)) {
