@@ -31,4 +31,7 @@ one reveal per offer, even if the planner issues a different choice.
 \code{\link[=update_support]{update_support()}} remains a calculation. The duplicate check applies to the
 record passed here, including one reopened with \code{\link[=read_record]{read_record()}}. Separate
 copies of a record do not share a history of later writes.
+
+\code{\link[=read_record]{read_record()}} also opens historical \verb{nmr-blind-*/1} results. These predate
+approval receipts. New entries require the \verb{blind-measurement-*/1} files.
 }

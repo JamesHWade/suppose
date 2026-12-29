@@ -28,7 +28,9 @@ from JSON.}
 \code{blind-measurement-choice/1} file, which must include \code{belief_sha256}.}
 
 \item{outcome}{One string holding the exact text of the
-\code{blind-measurement-outcome/1} file.}
+\code{blind-measurement-outcome/1} file. The simulator verifies approval with
+the planner before revealing a result. Suppose checks and retains the
+outcome's \code{review_sha256} and \code{receipt_id} references offline.}
 
 \item{diagnostic_level}{Tail area below which a candidate is flagged.}
 }

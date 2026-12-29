@@ -33,7 +33,8 @@ blind_file <- function(json, version, fields, call = rlang::caller_env()) {
 blind_ids <- function(x, arg, least, call = rlang::caller_env()) {
   ids <- if (is.list(x)) x
   if (
-    length(ids) < least ||
+    !is.null(names(ids)) ||
+      length(ids) < least ||
       !all(vapply(ids, rlang::is_string, NA)) ||
       !all(nzchar(trimws(unlist(ids)))) ||
       anyDuplicated(unlist(ids))
@@ -46,17 +47,18 @@ blind_ids <- function(x, arg, least, call = rlang::caller_env()) {
   unlist(ids)
 }
 
-blind_offer <- function(json, call = rlang::caller_env()) {
+blind_offer <- function(json, legacy = FALSE, call = rlang::caller_env()) {
   fields <- c(
     "synthetic",
-    "question",
+    if (legacy) "outcomes" else "question",
     "hypotheses",
     "experiments",
     "counts",
     "assumptions",
     "commitments"
   )
-  x <- blind_file(json, "blind-measurement-offer/1", fields, call = call)
+  version <- if (legacy) "nmr-blind-offer/1" else "blind-measurement-offer/1"
+  x <- blind_file(json, version, fields, call = call)
   # An unexpected field could carry the answer that the step has to hide.
   extra <- setdiff(names(x), c("version", fields))
   if (length(extra)) {
@@ -66,22 +68,24 @@ blind_offer <- function(json, call = rlang::caller_env()) {
       call = call
     )
   }
-  if (!rlang::is_string(x$question) || !nzchar(trimws(x$question))) {
+  if (
+    !legacy && (!rlang::is_string(x$question) || !nzchar(trimws(x$question)))
+  ) {
     abort_suppose("The offer needs a non-empty question.", call = call)
   }
   id <- function(rows) lapply(rows, function(r) if (is.list(r)) r[["id"]])
   hypotheses <- blind_ids(id(x$hypotheses), "hypotheses", 2L, call = call)
   experiments <- blind_ids(id(x$experiments), "experiments", 1L, call = call)
-  if ("none" %in% experiments) {
+  if (any(experiments %in% c("none", "answer"))) {
     abort_suppose(
-      "The experiment name {.val none} is reserved for stopping.",
+      "The experiment names {.val none} and {.val answer} are reserved.",
       call = call
     )
   }
   outcomes <- stats::setNames(
     lapply(x$experiments, function(e) {
       blind_ids(
-        if (is.list(e)) e[["outcomes"]],
+        if (legacy) x$outcomes else e[["outcomes"]],
         "outcomes",
         2L,
         call = call
@@ -92,28 +96,43 @@ blind_offer <- function(json, call = rlang::caller_env()) {
   matches <- function(z, names) {
     is.list(z) && !anyDuplicated(names(z)) && setequal(names(z), names)
   }
-  counts <- x$counts
-  complete <- matches(counts, experiments) &&
-    all(vapply(
-      experiments,
-      function(exp) {
-        rows <- counts[[exp]]
-        outs <- outcomes[[exp]]
-        matches(rows, hypotheses) &&
-          all(vapply(
-            rows[hypotheses],
-            function(row) {
-              n <- if (matches(row, outs)) unlist(row)
-              is.numeric(n) &&
-                length(n) == length(outs) &&
-                all(is.finite(n) & n >= 0 & n == floor(n)) &&
-                sum(n) > 0
-            },
-            NA
-          ))
-      },
-      NA
-    ))
+  amount <- function(n) {
+    is.numeric(n) && length(n) == 1L && is.finite(n) && n >= 0
+  }
+  if (!legacy) {
+    valid_experiment <- function(e) {
+      r <- e[["resources"]]
+      rlang::is_bool(e[["feasible"]]) &&
+        is.list(r) &&
+        length(r) > 0L &&
+        !is.null(names(r)) &&
+        !anyDuplicated(names(r)) &&
+        all(nzchar(trimws(names(r)))) &&
+        all(vapply(r, amount, NA))
+    }
+    if (!all(vapply(x$experiments, valid_experiment, NA))) {
+      abort_suppose(
+        "Each experiment needs a feasibility flag and nonnegative resource amounts.",
+        call = call
+      )
+    }
+    for (h in x$hypotheses) {
+      check_text(h[["label"]], "hypothesis label")
+    }
+  }
+  # Check each scalar before unlist() can coerce a boolean or flatten a list.
+  count <- function(n) amount(n) && n == floor(n)
+  valid_counts <- function(exp) {
+    rows <- x$counts[[exp]]
+    valid_row <- function(row) {
+      matches(row, outcomes[[exp]]) &&
+        all(vapply(row, count, NA)) &&
+        sum(unlist(row)) > 0
+    }
+    matches(rows, hypotheses) && all(vapply(rows, valid_row, NA))
+  }
+  complete <- matches(x$counts, experiments) &&
+    all(vapply(experiments, valid_counts, NA))
   if (!complete) {
     abort_suppose(
       "Every experiment needs a whole-number count of each outcome under each hypothesis.",
@@ -124,8 +143,13 @@ blind_offer <- function(json, call = rlang::caller_env()) {
     question = x$question,
     hypotheses = hypotheses,
     experiments = experiments,
+    feasible = if (legacy) {
+      experiments
+    } else {
+      experiments[vapply(x$experiments, `[[`, NA, "feasible")]
+    },
     outcomes = outcomes,
-    counts = counts
+    counts = x$counts
   )
 }
 
@@ -172,7 +196,9 @@ blind_offer <- function(json, call = rlang::caller_env()) {
 #' @param choice One string holding the exact text of the planner's
 #'   `blind-measurement-choice/1` file, which must include `belief_sha256`.
 #' @param outcome One string holding the exact text of the
-#'   `blind-measurement-outcome/1` file.
+#'   `blind-measurement-outcome/1` file. The simulator verifies approval with
+#'   the planner before revealing a result. Suppose checks and retains the
+#'   outcome's `review_sha256` and `receipt_id` references offline.
 #' @param diagnostic_level Tail area below which a candidate is flagged.
 #' @return `commit_support()` returns a sealed `suppose_support_commitment`. Its
 #'   `belief_json` is the exact `blind-measurement-belief/1` text for the
@@ -242,14 +268,29 @@ commit_support <- function(
   )
 }
 
+check_support_receipt <- function(seen) {
+  if (
+    !rlang::is_string(seen[["review_sha256"]]) ||
+      !grepl("^[0-9a-f]{64}$", seen[["review_sha256"]]) ||
+      !rlang::is_string(seen[["receipt_id"]]) ||
+      !nzchar(trimws(seen[["receipt_id"]]))
+  ) {
+    abort_suppose(
+      "The outcome lacks a valid approval receipt reference. Nothing was updated.",
+      "reference"
+    )
+  }
+}
+
 # Validate the file chain both at calculation time and when reopening a record.
-support_files <- function(commitment, choice, outcome) {
+support_files <- function(commitment, choice, outcome, legacy = FALSE) {
   check_seal(commitment, "suppose_support_commitment")
-  offer <- blind_offer(commitment$offer_json)
+  family <- if (legacy) "nmr-blind-" else "blind-measurement-"
+  offer <- blind_offer(commitment$offer_json, legacy = legacy)
   # The planner scored these bytes, so the update reads the same ones.
   belief <- blind_file(
     commitment$belief_json,
-    "blind-measurement-belief/1",
+    paste0(family, "belief/1"),
     c("synthetic", "offer_sha256", "prior", "probability")
   )
   if (
@@ -263,33 +304,31 @@ support_files <- function(commitment, choice, outcome) {
   }
   chosen <- blind_file(
     choice,
-    "blind-measurement-choice/1",
-    c("offer_sha256", "belief_sha256", "experiment")
+    paste0(family, "choice/1"),
+    c(
+      "offer_sha256",
+      "belief_sha256",
+      "experiment",
+      if (!legacy) c("policy", "reason")
+    )
   )
   seen <- blind_file(
     outcome,
-    "blind-measurement-outcome/1",
+    paste0(family, "outcome/1"),
     c(
       "synthetic",
       "offer_sha256",
       "choice_sha256",
-      "review_sha256",
-      "receipt_id",
+      if (!legacy) c("review_sha256", "receipt_id"),
       "experiment",
       "status",
       "outcome"
     )
   )
-  if (
-    !rlang::is_string(seen[["review_sha256"]]) ||
-      !grepl("^[0-9a-f]{64}$", seen[["review_sha256"]]) ||
-      !rlang::is_string(seen[["receipt_id"]]) ||
-      !nzchar(trimws(seen[["receipt_id"]]))
-  ) {
-    abort_suppose(
-      "The outcome lacks a valid approval receipt reference. Nothing was updated.",
-      "reference"
-    )
+  if (!legacy) {
+    check_text(chosen[["policy"]], "choice policy")
+    check_text(chosen[["reason"]], "choice reason")
+    check_support_receipt(seen)
   }
   if (
     !identical(chosen[["offer_sha256"]], belief[["offer_sha256"]]) ||
@@ -311,9 +350,9 @@ support_files <- function(commitment, choice, outcome) {
     )
   }
   experiment <- seen[["experiment"]]
-  if (!rlang::is_string(experiment) || !experiment %in% offer$experiments) {
+  if (!rlang::is_string(experiment) || !experiment %in% offer$feasible) {
     abort_suppose(
-      "The choice names no offered experiment, so there is nothing to learn from.",
+      "The choice names no feasible offered experiment, so there is nothing to learn from.",
       "reference"
     )
   }
@@ -430,6 +469,9 @@ print.suppose_support_update <- function(x, ...) {
 #' record passed here, including one reopened with [read_record()]. Separate
 #' copies of a record do not share a history of later writes.
 #'
+#' [read_record()] also opens historical `nmr-blind-*/1` results. These predate
+#' approval receipts. New entries require the `blind-measurement-*/1` files.
+#'
 #' @param x An elicitation record.
 #' @param commitment The result of [commit_support()] used for the choice.
 #' @param update The result of [update_support()] for this commitment.
@@ -442,6 +484,7 @@ record_support <- function(x, commitment, update, author, reason) {
   validate_record(x)
   check_seal(commitment, "suppose_support_commitment")
   check_seal(update, "suppose_support_update")
+  check_support_receipt(update)
   i <- length(x$revisions)
   entry <- seal(
     list(
@@ -493,7 +536,15 @@ validate_support_updates <- function(x) {
       frozen <- entry$commitment
       fit <- entry$result
       check_seal(fit, "suppose_support_update")
-      step <- support_files(frozen, fit$choice_json, fit$outcome_json)
+      # Only old, already sealed entries can use the pre-approval NMR format.
+      # Require all four files to belong to that family and preserve their bytes.
+      legacy <- !any(c("review_sha256", "receipt_id") %in% names(fit))
+      step <- support_files(
+        frozen,
+        fit$choice_json,
+        fit$outcome_json,
+        legacy = legacy
+      )
       if (
         !identical(fit$commitment_id, frozen$id) ||
           !identical(fit$belief_sha256, frozen$belief_sha256) ||
