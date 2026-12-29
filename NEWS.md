@@ -1,5 +1,9 @@
 # suppose (development version)
 
+* `record_support()` saves a synthetic blind measurement result with the frozen belief, planner choice and outcome. Each record permits one result per offer, including failed runs.
+
+* `commit_support()` freezes starting weights and per-experiment outcome probabilities for a `blind-measurement-offer/1` menu, and `update_support()` updates the weights from one approved `blind-measurement-outcome/1` result while retaining its receipt reference. The result shows how well each candidate predicted the outcome beside its relative support. Only files marked synthetic are accepted.
+
 * Preview synthetic coating reports and attach them to the reviewed choice. The record retains both versions of a correction and counts repeated readings separately from independent preparations (#23).
 
 * `planner_review()` prepares a reviewed choice for a specific campaign. `inspect_planner_receipt()` checks the returned link against the original review without changing the record (#21).
