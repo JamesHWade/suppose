@@ -1,35 +1,37 @@
-# One blind NMR step across three packages
+# One blind measurement step across three packages
 
 A synthetic check of the handoff between measure-service, Suppose and the
-planner. It uses no spectra, network, instrument or campaign.
+planner using the technique-neutral `blind-measurement-*/1` files (both the
+cross-technique batch-release case and the 4-isomer 2D NMR case). Each
+experiment declares its own observable outcome labels and resources, and
+`measure-service` requires a live planner-verified `reviewed-design-receipt/2`
+before opening a sealed result.
 
 | File | Written by | Names the digest of |
 | --- | --- | --- |
-| `offer.json` | measure-service | |
-| `belief.json` | `commit_support()` | the offer |
-| `choice.json` | the planner | the offer and the belief |
-| `outcome.json` | measure-service | the offer and the choice |
+| `offer.json` (`blind-measurement-offer/1`) | measure-service | |
+| `belief.json` (`blind-measurement-belief/1`) | `commit_support()` | the offer |
+| `choice.json` (`blind-measurement-choice/1`) | the planner | the offer and the belief |
+| `outcome.json` (`blind-measurement-outcome/1`) | measure-service | the offer, choice, and approved review receipt |
 
 `update_support()` follows those digests back before it changes a weight. Each
 digest covers the exact bytes of a file, so don't reformat one.
 
 ```sh
 Rscript --vanilla dev/verify-candidate-support.R demo "$(mktemp -d)"
-MEASURE=../measure-service PLANNER=../bo-mcp-crucible dev/nmr-blind-step.sh /tmp/new-directory
 ```
 
-The first command needs only Suppose and writes stand-ins for the other two
-packages. The second needs checkouts that contain `examples/nmr_blind_step.py`
-and `scripts/nmr_blind_choice.py`. Set `MEASURE_PYTHON` or `PLANNER_PYTHON` if
-a checkout shares another directory's virtual environment.
+For the full three-package replay with a local loopback planner, owner approval,
+live receipt verification and Suppose `freeze`/`update`/`inspect`, run
+`packages/bo-mcp-server/tests/crucible/test_reviewed_measurement.py` from
+`bo-mcp-crucible` with `SUPPOSE_PATH`, `MEASURE_PATH` and `MEASURE_PYTHON` set.
 
-## Reproduce the original file formats
+## Reproduce the original NMR v0 file formats (`nmr-blind-*/1`)
 
-The run below uses measure-service `fcdcd70` and planner `d046e2d2`. A newer
-`blind-measurement-choice/1` file cannot replace `nmr-blind-choice/1`. If
-either checkout has moved on, set `MEASURE` and `PLANNER` to their local
-repositories and extract the original files into scratch space. This leaves
-both working trees alone.
+The historical run below used measure-service `fcdcd70`, planner `d046e2d2` and
+Suppose `7714504` before the switch to `blind-measurement-*/1` and live approval
+gating. If you need that historical replay, check out those three commits in
+scratch space:
 
 ```sh
 replay=$(mktemp -d)

@@ -1,6 +1,6 @@
-# One synthetic blind NMR step, seen from Suppose. Two stages in separate R
+# One synthetic blind measurement step, seen from Suppose. Two stages in separate R
 # processes, so the belief is on disk before any choice or outcome exists.
-#   Rscript --vanilla dev/verify-candidate-support.R freeze DIR   offer.json -> belief.json, commitment.json
+#   Rscript --vanilla dev/verify-candidate-support.R freeze DIR [--weights k=v,...] [--author A] [--reason R]
 #   Rscript --vanilla dev/verify-candidate-support.R update DIR   choice.json, outcome.json -> support.json, record.json
 #   Rscript --vanilla dev/verify-candidate-support.R inspect DIR  reopen record.json and test duplicate refusal
 #   Rscript --vanilla dev/verify-candidate-support.R demo DIR     both stages with stand-in files
@@ -8,7 +8,7 @@
 # `demo` writes all three itself, so it checks Suppose and not the other packages.
 suppressMessages(pkgload::load_all(quiet = TRUE))
 args <- commandArgs(TRUE)
-stopifnot(length(args) == 2L, dir.exists(args[2]))
+stopifnot(length(args) >= 2L, dir.exists(args[2]))
 file <- function(name) file.path(args[2], name)
 # Digests cover exact bytes: read and write without touching line endings.
 get <- function(name) {
@@ -23,6 +23,37 @@ put <- function(text, name) {
   writeBin(charToRaw(enc2utf8(text)), file(name))
 }
 
+parse_options <- function(extra) {
+  out <- list(weights = NULL, author = NULL, reason = NULL)
+  i <- 1L
+  while (i <= length(extra)) {
+    flag <- extra[[i]]
+    if (
+      !flag %in% c("--weights", "--author", "--reason") || i == length(extra)
+    ) {
+      stop("Unknown or incomplete option: ", flag, call. = FALSE)
+    }
+    key <- sub("^--", "", flag)
+    out[[key]] <- extra[[i + 1L]]
+    i <- i + 2L
+  }
+  out
+}
+
+parse_weights <- function(spec) {
+  pairs <- strsplit(spec, ",", fixed = TRUE)[[1]]
+  parts <- strsplit(pairs, "=", fixed = TRUE)
+  if (!all(lengths(parts) == 2L)) {
+    stop(
+      "Expected --weights as name=value pairs separated by commas.",
+      call. = FALSE
+    )
+  }
+  names <- vapply(parts, `[[`, character(1), 1L)
+  vals <- as.numeric(vapply(parts, `[[`, character(1), 2L))
+  stats::setNames(vals, names)
+}
+
 freeze <- function() {
   if (any(file.exists(file(c("choice.json", "outcome.json"))))) {
     stop(
@@ -30,13 +61,25 @@ freeze <- function() {
       call. = FALSE
     )
   }
+  opts <- parse_options(args[-c(1L, 2L)])
   offer <- get("offer.json")
   h <- blind_offer(offer)$hypotheses
+  weights <- if (is.null(opts$weights)) {
+    stats::setNames(rep(1 / length(h), length(h)), h)
+  } else {
+    parse_weights(opts$weights)
+  }
+  author <- if (is.null(opts$author)) "Synthetic check" else opts$author
+  reason <- if (is.null(opts$reason)) {
+    "Equal starting weights. No earlier evidence is used."
+  } else {
+    opts$reason
+  }
   frozen <- commit_support(
     offer,
-    stats::setNames(rep(1 / length(h), length(h)), h),
-    author = "Synthetic check",
-    reason = "Equal starting weights. No earlier evidence is used."
+    weights,
+    author = author,
+    reason = reason
   )
   put(frozen$belief_json, "belief.json")
   put(json_data(frozen), "commitment.json")
@@ -76,10 +119,10 @@ update <- function() {
   } else {
     elicitation_record(
       claim(
-        "One of the listed structures generated the simulated plane.",
+        blind_offer(get("offer.json"))$question,
         "Synthetic check"
       ),
-      record_id = "One blind NMR step"
+      record_id = "One blind measurement step"
     )
   }
   record <- record_support(

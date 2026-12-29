@@ -20,30 +20,119 @@ blind_replace <- function(x, changes) {
 blind_offer_fixture <- function(...) {
   row <- function(...) stats::setNames(list(...), c("H1", "H2", "unresolved"))
   offer <- list(
-    version = "nmr-blind-offer/1",
+    version = "blind-measurement-offer/1",
     synthetic = TRUE,
+    question = "Which synthetic candidate matches the sample?",
     hypotheses = list(
-      list(id = "H1", structure = "invented A"),
-      list(id = "H2", structure = "invented B")
+      list(id = "H1", label = "Invented A", structure = "invented A"),
+      list(id = "H2", label = "Invented B", structure = "invented B")
     ),
     experiments = list(
-      list(id = "HMBC", minutes = 60),
-      list(id = "COSY", minutes = 10)
+      list(
+        id = "HMBC",
+        resources = list(minutes = 60),
+        feasible = TRUE,
+        outcomes = list("H1", "H2", "unresolved")
+      ),
+      list(
+        id = "COSY",
+        resources = list(minutes = 10),
+        feasible = TRUE,
+        outcomes = list("H1", "H2", "unresolved")
+      )
     ),
-    outcomes = list("H1", "H2", "unresolved"),
     counts = list(
       HMBC = list(H1 = row(160, 0, 40), H2 = row(10, 150, 40)),
       COSY = list(H1 = row(0, 0, 200), H2 = row(0, 0, 200))
     ),
     assumptions = list(note = "invented rates"),
-    commitments = list(HMBC = strrep("a", 64), COSY = strrep("b", 64))
+    commitments = list(
+      HMBC = strrep("a", 64),
+      COSY = strrep("b", 64),
+      answer = strrep("c", 64)
+    )
+  )
+  blind_replace(offer, list(...))
+}
+
+batch_identity_offer_fixture <- function(...) {
+  hrms <- function(...) {
+    stats::setNames(list(...), c("mass_F1", "mass_F2", "ion_suppression"))
+  }
+  ftir <- function(...) {
+    stats::setNames(list(...), c("ester_band", "acid_oh_band", "broad_overlap"))
+  }
+  raman <- function(...) {
+    stats::setNames(
+      list(...),
+      c("ester_ring", "acid_ring", "byproduct_ring", "fluorescence_masked")
+    )
+  }
+  offer <- list(
+    version = "blind-measurement-offer/1",
+    synthetic = TRUE,
+    question = "Which candidate matches synthetic batch B-42?",
+    hypotheses = list(
+      list(id = "target_ester", label = "Target ester (formula F1)"),
+      list(id = "acid_isomer", label = "Hydrolysis acid isomer (formula F1)"),
+      list(id = "byproduct_f2", label = "Ester byproduct (formula F2)")
+    ),
+    experiments = list(
+      list(
+        id = "HRMS",
+        resources = list(mg = 1, minutes = 10),
+        feasible = TRUE,
+        outcomes = list("mass_F1", "mass_F2", "ion_suppression")
+      ),
+      list(
+        id = "FTIR",
+        resources = list(mg = 2, minutes = 5),
+        feasible = TRUE,
+        outcomes = list("ester_band", "acid_oh_band", "broad_overlap")
+      ),
+      list(
+        id = "Raman",
+        resources = list(mg = 5, minutes = 15),
+        feasible = TRUE,
+        outcomes = list(
+          "ester_ring",
+          "acid_ring",
+          "byproduct_ring",
+          "fluorescence_masked"
+        )
+      )
+    ),
+    counts = list(
+      HRMS = list(
+        target_ester = hrms(900, 20, 80),
+        acid_isomer = hrms(900, 20, 80),
+        byproduct_f2 = hrms(40, 880, 80)
+      ),
+      FTIR = list(
+        target_ester = ftir(880, 40, 80),
+        acid_isomer = ftir(40, 880, 80),
+        byproduct_f2 = ftir(840, 40, 120)
+      ),
+      Raman = list(
+        target_ester = raman(850, 20, 30, 100),
+        acid_isomer = raman(20, 850, 30, 100),
+        byproduct_f2 = raman(30, 20, 850, 100)
+      )
+    ),
+    assumptions = list(reading = "declared_label", note = "invented counts"),
+    commitments = list(
+      HRMS = strrep("1", 64),
+      FTIR = strrep("2", 64),
+      Raman = strrep("3", 64),
+      answer = strrep("4", 64)
+    )
   )
   blind_replace(offer, list(...))
 }
 
 blind_choice_fixture <- function(frozen, experiment = "HMBC", ...) {
   choice <- list(
-    version = "nmr-blind-choice/1",
+    version = "blind-measurement-choice/1",
     offer_sha256 = evidence_hash(frozen$offer_json),
     belief_sha256 = frozen$belief_sha256,
     experiment = experiment,
@@ -62,10 +151,12 @@ blind_outcome_fixture <- function(
   ...
 ) {
   x <- list(
-    version = "nmr-blind-outcome/1",
+    version = "blind-measurement-outcome/1",
     synthetic = TRUE,
     offer_sha256 = evidence_hash(frozen$offer_json),
     choice_sha256 = evidence_hash(choice),
+    review_sha256 = strrep("e", 64),
+    receipt_id = "00000000-0000-0000-0000-000000000001",
     experiment = experiment,
     status = status
   )

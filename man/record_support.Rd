@@ -2,7 +2,7 @@
 % Please edit documentation in R/candidate-support.R
 \name{record_support}
 \alias{record_support}
-\title{Save one synthetic NMR result with its frozen belief}
+\title{Save one synthetic blind measurement result with its frozen belief}
 \usage{
 record_support(x, commitment, update, author, reason)
 }

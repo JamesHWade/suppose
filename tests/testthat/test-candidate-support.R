@@ -11,16 +11,64 @@ test_that("one outcome updates support by Bayes' rule from the published belief"
   )
   # The planner reads the same probabilities from the file it is given.
   belief <- jsonlite::parse_json(frozen$belief_json)
+  expect_identical(belief$version, "blind-measurement-belief/1")
   expect_equal(
     unlist(belief$probability$HMBC$H2),
     c(H1 = 10.5, H2 = 150.5, unresolved = 40.5) / 201.5,
     tolerance = 1e-14
   )
   expect_identical(frozen$belief_sha256, evidence_hash(frozen$belief_json))
+  expect_identical(fit$review_sha256, strrep("e", 64))
+  expect_identical(fit$receipt_id, "00000000-0000-0000-0000-000000000001")
   expect_identical(fit$diagnostics$status, "not_flagged")
 })
 
-test_that("an outcome the simulation never produced cannot rule out a structure", {
+test_that("per-experiment outcomes work for cross-technique batch release", {
+  prior <- c(target_ester = 0.60, acid_isomer = 0.35, byproduct_f2 = 0.05)
+  frozen <- commit_support(
+    batch_identity_offer_fixture(),
+    prior,
+    author = "Synthetic analyst",
+    reason = "Batch history favors ester."
+  )
+  choice <- blind_choice_fixture(frozen, experiment = "FTIR")
+  fit <- update_support(
+    frozen,
+    choice,
+    blind_outcome_fixture(
+      frozen,
+      choice,
+      outcome = "ester_band",
+      experiment = "FTIR"
+    )
+  )
+  p <- c(target_ester = 880.5, acid_isomer = 40.5, byproduct_f2 = 840.5) /
+    1001.5
+  expect_equal(
+    unlist(fit$support),
+    prior * p / sum(prior * p),
+    tolerance = 1e-12
+  )
+  expect_equal(fit$support$target_ester, 0.9038, tolerance = 1e-3)
+  expect_equal(fit$support$acid_isomer, 0.0243, tolerance = 1e-2)
+  expect_equal(fit$support$byproduct_f2, 0.0719, tolerance = 1e-2)
+  # An outcome belonging to HRMS cannot be accepted for an FTIR choice.
+  expect_error(
+    update_support(
+      frozen,
+      choice,
+      blind_outcome_fixture(
+        frozen,
+        choice,
+        outcome = "mass_F1",
+        experiment = "FTIR"
+      )
+    ),
+    class = "suppose_reference"
+  )
+})
+
+test_that("an outcome the simulation never produced cannot rule out a hypothesis", {
   frozen <- blind_frozen_fixture()
   choice <- blind_choice_fixture(frozen)
   fit <- update_support(
@@ -90,6 +138,8 @@ test_that("the files must chain from the outcome back to the frozen belief", {
   refused(choice, blind_outcome_fixture(frozen, choice, "H9"))
   refused(choice, blind_outcome_fixture(frozen, choice, NULL))
   refused(choice, blind_outcome_fixture(frozen, choice, "H1", "failed"))
+  refused(choice, blind_outcome_fixture(frozen, choice, review_sha256 = "bad"))
+  refused(choice, blind_outcome_fixture(frozen, choice, receipt_id = " "))
   none <- blind_choice_fixture(frozen, "none")
   refused(none, blind_outcome_fixture(frozen, none, experiment = "none"))
   refused(
@@ -109,7 +159,26 @@ test_that("an offer that leaks, omits or miscounts is refused before freezing", 
   expect_error(freeze(synthetic = FALSE), class = "suppose_source")
   expect_error(freeze(version = "coating-evidence/1"), class = "suppose_source")
   expect_error(freeze(assumptions = NULL), class = "suppose_record")
-  expect_error(freeze(outcomes = list("H1", "H2")), class = "suppose_input")
+  expect_error(freeze(question = " "), class = "suppose_input")
+  expect_error(
+    freeze(
+      experiments = list(
+        list(
+          id = "HMBC",
+          resources = list(minutes = 60),
+          feasible = TRUE,
+          outcomes = list("H1", "H2")
+        ),
+        list(
+          id = "COSY",
+          resources = list(minutes = 10),
+          feasible = TRUE,
+          outcomes = list("H1", "H2", "unresolved")
+        )
+      )
+    ),
+    class = "suppose_input"
+  )
   row <- function(...) stats::setNames(list(...), c("H1", "H2", "unresolved"))
   counts <- function(first) {
     list(
@@ -139,47 +208,9 @@ test_that("a commitment saved as JSON gives the same update in a later session",
   )
 })
 
-test_that("files written by the simulator and the planner still join", {
-  # Exact bytes from one synthetic run: measure-service wrote the offer and the
-  # outcome, the planner wrote the choice. The hidden answer is not among them.
-  read <- function(name) {
-    path <- test_path("nmr-blind-step", name)
-    rawToChar(readBin(path, "raw", file.size(path)))
-  }
-  prior <- c(H1 = 0.25, H2 = 0.25, H3 = 0.25, H4 = 0.25)
-  freeze <- function(prior) {
-    commit_support(
-      read("offer.json"),
-      prior,
-      author = "Synthetic check",
-      reason = "Equal starting weights. No earlier evidence is used."
-    )
-  }
-  # The choice names a digest, so the belief must be rebuilt byte for byte.
-  frozen <- freeze(prior)
-  choice <- read("choice.json")
-  expect_identical(
-    jsonlite::parse_json(choice)$belief_sha256,
-    frozen$belief_sha256
-  )
-  fit <- update_support(frozen, choice, read("outcome.json"))
-  unresolved <- c(H1 = 887, H2 = 1454, H3 = 280, H4 = 1375) + 0.5
-  expect_equal(
-    unlist(fit$support),
-    unresolved / sum(unresolved),
-    tolerance = 1e-12
-  )
-  # Weights revised after the choice cannot use its outcome.
-  later <- freeze(c(H1 = 0.1, H2 = 0.7, H3 = 0.1, H4 = 0.1))
-  expect_error(
-    update_support(later, choice, read("outcome.json")),
-    class = "suppose_reference"
-  )
-})
-
 test_that("a saved synthetic result reopens on its original claim revision", {
   original <- claim(
-    "One candidate accounts for the simulated plane.",
+    "One candidate accounts for the simulated reading.",
     "Analyst"
   )
   x <- elicitation_record(original, "Synthetic example")
@@ -284,7 +315,7 @@ test_that("a failed run consumes its offer even though weights do not change", {
   )
 })
 
-test_that("bundle validation catches duplicate, damaged or unrelated NMR results", {
+test_that("bundle validation catches duplicate, damaged or unrelated results", {
   x <- elicitation_record(claim("A simulated run.", "A"))
   frozen <- blind_frozen_fixture()
   choice <- blind_choice_fixture(frozen)
