@@ -23,6 +23,31 @@ packages. The second needs checkouts that contain `examples/nmr_blind_step.py`
 and `scripts/nmr_blind_choice.py`. Set `MEASURE_PYTHON` or `PLANNER_PYTHON` if
 a checkout shares another directory's virtual environment.
 
+## Reproduce the original file formats
+
+The run below uses measure-service `fcdcd70` and planner `d046e2d2`. A newer
+`blind-measurement-choice/1` file cannot replace `nmr-blind-choice/1`. If
+either checkout has moved on, set `MEASURE` and `PLANNER` to their local
+repositories and extract the original files into scratch space. This leaves
+both working trees alone.
+
+```sh
+replay=$(mktemp -d)
+mkdir "$replay/measure" "$replay/planner"
+git -C "$MEASURE" archive fcdcd70 src examples/nmr_blind_step.py \
+  examples/nmr_blind_step_case.json examples/nmr_blind_step_sealed.json | \
+  tar -xf - -C "$replay/measure"
+git -C "$PLANNER" archive d046e2d2 scripts/nmr_blind_choice.py \
+  packages/bo-engine/src packages/bo-mcp-server/src | tar -xf - -C "$replay/planner"
+MEASURE_PYTHON="${MEASURE_PYTHON:-$MEASURE/.venv/bin/python}" \
+PLANNER_PYTHON="${PLANNER_PYTHON:-$PLANNER/.venv/bin/python}" \
+MEASURE="$replay/measure" PLANNER="$replay/planner" \
+  dev/nmr-blind-step.sh "$replay/run"
+```
+
+The simulator alone reads the sealed file. The replay writes its record to
+`$replay/run/record.json`.
+
 ## Reopen the result
 
 After the update, `record_support()` attaches the frozen commitment and result
@@ -66,3 +91,6 @@ The answer stays sealed.
   still build a valid chain.
 - The starting weights must not come from a 1D fit of the same sample. The offer
   does not model shift errors shared between 1D and 2D spectra.
+
+See the separate [public spectra check](nmr-public-check.md) for the observed
+HSQC and HMBC signal counts and why the simulation still uses invented rates.
