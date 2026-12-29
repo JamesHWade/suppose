@@ -1,0 +1,343 @@
+# One blind step crosses three packages as files. The simulator writes the offer
+# and the outcome, the planner writes the choice, and this file writes the belief
+# between them. Each file names the digest of the one before it, taken over its
+# exact bytes, so nobody has to reproduce another language's number formatting.
+# Digests show order and detect edits. They cannot show who wrote a file.
+
+blind_file <- function(json, version, fields, call = rlang::caller_env()) {
+  if (rlang::is_string(json) && nchar(json, type = "bytes") > 1e6) {
+    abort_suppose("The {version} file exceeds 1 MB.", call = call)
+  }
+  x <- evidence_json(json)
+  if (!is.list(x) || !identical(x[["version"]], version)) {
+    abort_suppose("Expected a {version} file.", "source", call = call)
+  }
+  missing <- setdiff(c("version", fields), names(x))
+  if (length(missing) || anyDuplicated(names(x))) {
+    abort_suppose(
+      "The {version} file has repeated fields or lacks {.field {missing}}.",
+      "record",
+      call = call
+    )
+  }
+  if ("synthetic" %in% fields && !isTRUE(x[["synthetic"]])) {
+    abort_suppose(
+      "Only files marked synthetic are accepted. Measured spectra need calibrated rates that this exchange does not carry.",
+      "source",
+      call = call
+    )
+  }
+  x
+}
+
+blind_ids <- function(x, arg, least, call = rlang::caller_env()) {
+  ids <- if (is.list(x)) x
+  if (
+    length(ids) < least ||
+      !all(vapply(ids, rlang::is_string, NA)) ||
+      !all(nzchar(trimws(unlist(ids)))) ||
+      anyDuplicated(unlist(ids))
+  ) {
+    abort_suppose(
+      "The offer needs at least {least} distinct {arg}.",
+      call = call
+    )
+  }
+  unlist(ids)
+}
+
+blind_offer <- function(json, call = rlang::caller_env()) {
+  fields <- c(
+    "synthetic",
+    "hypotheses",
+    "experiments",
+    "outcomes",
+    "counts",
+    "assumptions",
+    "commitments"
+  )
+  x <- blind_file(json, "nmr-blind-offer/1", fields, call = call)
+  # An unexpected field could carry the answer that the step has to hide.
+  extra <- setdiff(names(x), c("version", fields))
+  if (length(extra)) {
+    abort_suppose(
+      "The offer has unexpected field{?s} {.field {extra}}. Nothing was frozen.",
+      "exposure",
+      call = call
+    )
+  }
+  id <- function(rows) lapply(rows, function(r) if (is.list(r)) r[["id"]])
+  hypotheses <- blind_ids(id(x$hypotheses), "hypotheses", 2L, call = call)
+  experiments <- blind_ids(id(x$experiments), "experiments", 1L, call = call)
+  outcomes <- blind_ids(x$outcomes, "outcomes", 2L, call = call)
+  matches <- function(z, names) {
+    is.list(z) && !anyDuplicated(names(z)) && setequal(names(z), names)
+  }
+  counts <- x$counts
+  complete <- matches(counts, experiments) &&
+    all(vapply(counts, matches, NA, hypotheses)) &&
+    all(vapply(
+      unlist(counts, recursive = FALSE),
+      function(row) {
+        n <- if (matches(row, outcomes)) unlist(row)
+        is.numeric(n) &&
+          length(n) == length(outcomes) &&
+          all(is.finite(n) & n >= 0 & n == floor(n)) &&
+          sum(n) > 0
+      },
+      NA
+    ))
+  if (!complete) {
+    abort_suppose(
+      "Every experiment needs a whole-number count of each outcome under each hypothesis.",
+      call = call
+    )
+  }
+  list(
+    hypotheses = hypotheses,
+    experiments = experiments,
+    outcomes = outcomes,
+    counts = counts
+  )
+}
+
+#' Weigh candidate structures against one synthetic blind NMR outcome
+#'
+#' `commit_support()` freezes what is believed before a measurement is chosen: a
+#' starting weight for each candidate structure, and the probability of each
+#' outcome if that candidate were correct. A planner chooses a measurement from
+#' those same numbers. `update_support()` then applies Bayes' rule to the one
+#' outcome: each weight is multiplied by the probability its candidate gave that
+#' outcome, and the products are rescaled to sum to one.
+#'
+#' Outcome probabilities come from the simulated counts in the offer, as
+#' `(count + pseudo_count) / (total + pseudo_count * outcomes)`. The pseudo-count
+#' stops an outcome that never occurred in a finite simulation from ruling out a
+#' structure for good. It is a modeling assumption, as are the rates behind the
+#' simulation. Neither is a calibrated detection probability.
+#'
+#' Support is relative to the listed candidates. One candidate can approach a
+#' weight of one while every candidate predicts the outcome badly, so the result
+#' also gives a tail area for each: the total probability of outcomes no more
+#' likely than the one observed. Read the two together.
+#'
+#' A failed run leaves the weights unchanged, on the assumption that failure does
+#' not depend on the structure. A completed run that settles nothing is an
+#' outcome and does update them.
+#'
+#' The outcome names the choice, the choice names the frozen belief, and the
+#' belief names the offer. That chain shows the order of the files. It does not
+#' show that nobody had seen the answer, and nothing here detects a second outcome
+#' for the same choice. A further step needs its own offer and reasons to treat
+#' the outcomes as independent given the structure.
+#'
+#' @param offer One string holding the exact text of an `nmr-blind-offer/1`
+#'   file. Digests cover the UTF-8 bytes, so don't reformat it.
+#' @param weights Named numeric vector with a positive starting weight for each
+#'   hypothesis, summing to one. A ranking score is not a probability.
+#' @param author,reason Who chose the weights, and why.
+#' @param pseudo_count Positive number added to every simulated count.
+#' @param commitment A result of `commit_support()`, or the same object read back
+#'   from JSON.
+#' @param choice One string holding the exact text of the planner's
+#'   `nmr-blind-choice/1` file, which must include `belief_sha256`.
+#' @param outcome One string holding the exact text of the
+#'   `nmr-blind-outcome/1` file.
+#' @param diagnostic_level Tail area below which a candidate is flagged.
+#' @return `commit_support()` returns a sealed `suppose_support_commitment`. Its
+#'   `belief_json` is the exact `nmr-blind-belief/1` text for the planner, with
+#'   digest `belief_sha256`. `update_support()` returns a sealed
+#'   `suppose_support_update` with starting and updated weights and a check for
+#'   each candidate. Neither changes a record, chooses a measurement or
+#'   authorizes one.
+#' @export
+commit_support <- function(
+  offer,
+  weights,
+  author,
+  reason,
+  pseudo_count = 0.5
+) {
+  check_text(author, "author")
+  check_text(reason, "reason")
+  check_number(pseudo_count, "pseudo_count", 0)
+  if (pseudo_count == 0) {
+    abort_suppose("{.arg pseudo_count} must be above zero.")
+  }
+  o <- blind_offer(offer)
+  if (
+    !is.numeric(weights) ||
+      length(weights) != length(o$hypotheses) ||
+      !setequal(names(weights), o$hypotheses) ||
+      any(!is.finite(weights) | weights <= 0) ||
+      abs(sum(weights) - 1) > 1e-9
+  ) {
+    abort_suppose(
+      "Give each hypothesis ({o$hypotheses}) one positive starting weight, summing to one."
+    )
+  }
+  json <- enc2utf8(as.character(jsonlite::toJSON(
+    list(
+      version = "nmr-blind-belief/1",
+      synthetic = TRUE,
+      offer_sha256 = evidence_hash(offer),
+      prior = as.list(weights[o$hypotheses]),
+      pseudo_count = pseudo_count,
+      probability = lapply(o$counts[o$experiments], function(rows) {
+        lapply(rows[o$hypotheses], function(row) {
+          n <- unlist(row)[o$outcomes] + pseudo_count
+          as.list(n / sum(n))
+        })
+      }),
+      author = author,
+      reason = reason
+    ),
+    auto_unbox = TRUE,
+    digits = NA
+  )))
+  seal(
+    list(
+      offer_json = enc2utf8(offer),
+      belief_json = json,
+      belief_sha256 = evidence_hash(json),
+      created_at = now_utc()
+    ),
+    "suppose_support_commitment"
+  )
+}
+
+#' @rdname commit_support
+#' @export
+update_support <- function(
+  commitment,
+  choice,
+  outcome,
+  diagnostic_level = 0.01
+) {
+  check_seal(commitment, "suppose_support_commitment")
+  check_number(diagnostic_level, "diagnostic_level", 0, 1)
+  offer <- blind_offer(commitment$offer_json)
+  # The planner scored these bytes, so the update reads the same ones.
+  belief <- evidence_json(commitment$belief_json)
+  chosen <- blind_file(
+    choice,
+    "nmr-blind-choice/1",
+    c("offer_sha256", "belief_sha256", "experiment")
+  )
+  seen <- blind_file(
+    outcome,
+    "nmr-blind-outcome/1",
+    c(
+      "synthetic",
+      "offer_sha256",
+      "choice_sha256",
+      "experiment",
+      "status",
+      "outcome"
+    )
+  )
+  if (
+    !identical(chosen[["offer_sha256"]], belief[["offer_sha256"]]) ||
+      !identical(chosen[["belief_sha256"]], commitment$belief_sha256)
+  ) {
+    abort_suppose(
+      "The choice was not made from this frozen belief. Nothing was updated.",
+      "reference"
+    )
+  }
+  if (
+    !identical(seen[["offer_sha256"]], belief[["offer_sha256"]]) ||
+      !identical(seen[["choice_sha256"]], evidence_hash(choice)) ||
+      !identical(seen[["experiment"]], chosen[["experiment"]])
+  ) {
+    abort_suppose(
+      "The outcome does not answer this choice. Nothing was updated.",
+      "reference"
+    )
+  }
+  experiment <- seen[["experiment"]]
+  if (!isTRUE(experiment %in% offer$experiments)) {
+    abort_suppose(
+      "The choice names no offered experiment, so there is nothing to learn from.",
+      "reference"
+    )
+  }
+  status <- seen[["status"]]
+  result <- seen[["outcome"]]
+  completed <- identical(status, "completed") &&
+    isTRUE(result %in% offer$outcomes)
+  if (!completed && !(identical(status, "failed") && is.null(result))) {
+    abort_suppose(
+      "Expected a completed run with an offered outcome, or a failed run without one. Nothing was updated.",
+      "reference"
+    )
+  }
+  prior <- unlist(belief$prior)[offer$hypotheses]
+  support <- prior
+  likelihood <- tail_area <- NULL
+  check <- "not_applicable"
+  if (completed) {
+    rows <- lapply(belief$probability[[experiment]][offer$hypotheses], unlist)
+    likelihood <- vapply(rows, `[[`, 0, result)
+    score <- log(prior) + log(likelihood)
+    score <- exp(score - max(score))
+    support <- score / sum(score)
+    tail_area <- vapply(
+      rows,
+      function(p) min(1, sum(p[p <= p[[result]] * (1 + 1e-9)])),
+      0
+    )
+    flagged <- tail_area < diagnostic_level
+    check <- if (all(flagged)) {
+      "no_candidate_fits"
+    } else if (any(flagged)) {
+      "some_candidates_flagged"
+    } else {
+      "not_flagged"
+    }
+  }
+  seal(
+    list(
+      commitment_id = commitment$id,
+      belief_sha256 = commitment$belief_sha256,
+      choice_json = enc2utf8(choice),
+      outcome_json = enc2utf8(outcome),
+      experiment = experiment,
+      status = status,
+      outcome = result,
+      starting = as.list(prior),
+      likelihood = as.list(likelihood),
+      support = as.list(support),
+      diagnostics = list(
+        level = diagnostic_level,
+        tail_area = as.list(tail_area),
+        status = check,
+        interpretation = "Support compares the listed candidates only. Tail areas are checks against the frozen simulation, not probabilities that a structure is correct."
+      ),
+      method = "discrete-outcome-counts-v1",
+      created_at = now_utc()
+    ),
+    "suppose_support_update"
+  )
+}
+
+#' @export
+print.suppose_support_update <- function(x, ...) {
+  check_seal(x, "suppose_support_update")
+  cli::cli_h2("Support among the listed candidates")
+  cli::cli_text(
+    "Synthetic {.val {x$experiment}} run {x$status}{if (!is.null(x$outcome)) paste0(': ', x$outcome)}."
+  )
+  for (id in names(x$support)) {
+    area <- x$diagnostics$tail_area[[id]]
+    cli::cli_text(
+      "{id}: {round(x$starting[[id]], 3)} to {round(x$support[[id]], 3)}{if (!is.null(area)) paste0(' (tail area ', signif(area, 2), ')')}"
+    )
+  }
+  if (identical(x$diagnostics$status, "no_candidate_fits")) {
+    cli::cli_alert_warning(
+      "Every candidate predicted this outcome badly. The weights only say which was least bad."
+    )
+  }
+  invisible(x)
+}

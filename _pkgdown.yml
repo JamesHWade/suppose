@@ -121,6 +121,7 @@ reference:
   - assess_regression_test
   - commit_test
   - assess_test
+  - commit_support
   - plot_test
 - title: Review sensitivity
   desc: Perturb joint-prior strength and likelihood weight separately to see which conclusions depend on them.
