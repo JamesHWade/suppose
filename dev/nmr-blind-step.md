@@ -35,16 +35,17 @@ scratch space:
 
 ```sh
 replay=$(mktemp -d)
-mkdir "$replay/measure" "$replay/planner"
+mkdir "$replay/measure" "$replay/planner" "$replay/suppose"
 git -C "$MEASURE" archive fcdcd70 src examples/nmr_blind_step.py \
   examples/nmr_blind_step_case.json examples/nmr_blind_step_sealed.json | \
   tar -xf - -C "$replay/measure"
 git -C "$PLANNER" archive d046e2d2 scripts/nmr_blind_choice.py \
   packages/bo-engine/src packages/bo-mcp-server/src | tar -xf - -C "$replay/planner"
+git -C . archive 7714504 | tar -xf - -C "$replay/suppose"
 MEASURE_PYTHON="${MEASURE_PYTHON:-$MEASURE/.venv/bin/python}" \
 PLANNER_PYTHON="${PLANNER_PYTHON:-$PLANNER/.venv/bin/python}" \
 MEASURE="$replay/measure" PLANNER="$replay/planner" \
-  dev/nmr-blind-step.sh "$replay/run"
+  "$replay/suppose/dev/nmr-blind-step.sh" "$replay/run"
 ```
 
 The simulator alone reads the sealed file. The replay writes its record to
@@ -80,10 +81,11 @@ in the chance of reporting the wrong structure from 0.75. HMBC came back
 unresolved. Support moved from 0.25 each to 0.222, 0.364, 0.070 and 0.344 for H1
 to H4. H3 lost ground. H2 and H4 remain too close to call.
 
-The [contract test](../tests/testthat/test-candidate-support.R) rebuilds the
-belief from the offer and checks it against the planner's choice. The
-[fixtures](../tests/testthat/nmr-blind-step/) contain the other three files.
-The answer stays sealed.
+The [fixtures](../tests/testthat/nmr-blind-step/) retain those three v0
+(`nmr-blind-*/1`) files from the `7714504` run; the answer stays sealed. The
+current [contract test](../tests/testthat/test-candidate-support.R) exercises
+the generalized `blind-measurement-*/1` format, including per-experiment
+outcome sets and approval receipt references.
 
 ## Limits
 
