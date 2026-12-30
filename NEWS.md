@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* In `suppose_app()`, open a synthetic chromatography report with its separate decision receipt. Decision history shows what informed the choice and keeps it visible if a later correction fails its checks (#23).
+
 * `record_support()` saves a synthetic blind measurement result with the frozen belief, planner choice and outcome. Each record permits one result per offer, including failed runs. `read_record()` can also reopen earlier `nmr-blind-*/1` results that predate planner approval.
 
 * `commit_support()` freezes starting weights and per-experiment outcome probabilities for a `blind-measurement-offer/1` menu, and `update_support()` updates the weights from one `blind-measurement-outcome/1` result and retains its receipt reference. The simulator verifies approval with the planner before revealing the result. The result shows how well each candidate predicted the outcome beside its relative support. Only files marked synthetic are accepted.
