@@ -87,6 +87,8 @@ async function main() {
       }
       await wait("next_decision", "Prefer the cooler setting");
       await control("history").click();
+      await page.getByText("Examples and local reports", {exact: true}).click();
+      await control("demo").click();
       await wait("history", "Unknown");
       await control("compare").click();
       await wait("history", "Not accepted");

@@ -15,7 +15,8 @@ suppose_app(
 )
 }
 \arguments{
-\item{record}{Optional existing record or JSON path. Defaults to an empty conversation.}
+\item{record}{Optional existing record or JSON path. Defaults to an empty conversation.
+Pass the path for an investigation saved with an offline decision.}
 
 \item{chat_factory}{Compatibility argument for a Chat constructor. Prefer
 \code{chat = constructor}. Supply only one of \code{chat}, \code{chat_factory}, or
@@ -43,7 +44,12 @@ Use a constructor for custom Chat subclasses or session-specific resources.}
 \item{planner}{Optional function of the Shiny session. Return \code{NULL} to keep
 reviews local or a list with a trusted \code{endpoint} ending in \verb{/api/v1/},
 \code{campaign_id} and the session member's \code{api_key}. See \code{\link[=planner_review]{planner_review()}}.
-Never obtain these from the browser or a record. Requires httr2.}
+Never obtain these from the browser or a record. Requires httr2.
+To link decision history, include a \code{history} list with the trusted
+\code{record_id}, initial \code{claim_id}, independent \code{receipts} (a list), and
+absolute paths \code{python} (with measure-service installed) and \code{data_dir}
+(the member's local evidence store). Requires processx. The host must
+retain the link across sessions and authorize each member separately.}
 }
 \value{
 A Shiny app object.

@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* In a linked investigation, choose **History** and select a decision to check its original evidence and any correction. You can save the investigation and the selected review in one offline file.
+
 * In `suppose_app()`, open a synthetic chromatography report with its separate decision receipt. Decision history shows what informed the choice and keeps it visible if a later correction fails its checks (#23).
 
 * `record_support()` saves a synthetic blind measurement result with the frozen belief, planner choice and outcome. Each record permits one result per offer, including failed runs. `read_record()` can also reopen earlier `nmr-blind-*/1` results that predate planner approval.

@@ -18,6 +18,7 @@ Suggests:
     ggdist,
     plotly,
     callr,
+    processx,
     later,
     httr2,
     httpuv,
