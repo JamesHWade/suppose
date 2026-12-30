@@ -36,6 +36,7 @@ async function visit(library, restart) {
     await page.goto(url);
     if (restart) {
       await page.locator('[data-study="history"]:visible').first().click();
+      await page.getByText("Examples and local reports", {exact: true}).click();
       await page.locator('[data-study="report"]:visible').click();
     } else {
       await page.locator("#toggle_record").click();

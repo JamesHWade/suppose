@@ -10,6 +10,7 @@ $(document).one("shiny:connected", function () {
     Shiny.setInputValue("study-" + name, value, { priority: "event" });
   function close() {
     if (root.hidden) return;
+    event("closed", true);
     home.append(record);
     root.hidden = true;
     background.splice(0).forEach(node => { node.inert = false; });
@@ -22,6 +23,14 @@ $(document).one("shiny:connected", function () {
     if (!el) return;
     const {study: action, key, value} = el.dataset;
     if (action === "close") return close();
+    if (["history", "select-history", "more-history"].includes(action)) {
+      const panel = root.querySelector("#study-history");
+      panel.setAttribute("aria-busy", "true");
+      $(document).one("shiny:idle", function () {
+        panel.removeAttribute("aria-busy");
+        if (action !== "more-history") root.scrollTop = 0;
+      });
+    }
     event("action", {action, key, value});
   });
   // Restore keyboard focus after Shiny replaces a choice or its review form.

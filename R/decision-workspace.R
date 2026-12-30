@@ -131,7 +131,7 @@ decision_workspace_ui <- function(id) {
             class = "primary"
           ),
           workspace_example_link(),
-          workspace_button("history", "Explore a chromatography correction")
+          workspace_button("demo", "Explore a chromatography example")
         )
       ),
       panel(
@@ -202,7 +202,7 @@ workspace_heading <- function(page, pages) {
     evidence = "Synthetic coating reports \u00b7 Strength in MPa",
     batches = "Original decision replay \u00b7 Later readings excluded",
     simulation = "Separate synthetic campaign \u00b7 Simulator only",
-    history = "Simulated chromatography \u00b7 One attempt \u00b7 Separate from your inquiry"
+    history = "Simulated chromatography \u00b7 Read-only review"
   )
   icons <- c(
     decision = "file-lines",
@@ -260,6 +260,7 @@ workspace_history <- function(compare, x) {
     class = "study-grid",
     t$div(
       class = "sheet",
+      t$span(class = "eyebrow", "Bundled example"),
       if (!is.null(v$error)) t$p(role = "alert", v$error),
       decision_history_summary(old, v$correction, example = TRUE),
       workspace_button(
@@ -325,6 +326,10 @@ decision_workspace_server <- function(id, current, guard, author) {
     reviewing <- shiny::reactiveVal(FALSE)
     editing <- shiny::reactiveVal(FALSE)
     compare <- shiny::reactiveVal(FALSE)
+    example <- shiny::reactiveVal(FALSE)
+    history <- connected_history(session, current)
+    session$userData$clear_history <- history$clear
+    session$userData$review_for_download <- history$download
     message <- shiny::reactiveVal("")
     follow <- shiny::reactiveVal(NULL)
     reset <- function() {
@@ -332,10 +337,15 @@ decision_workspace_server <- function(id, current, guard, author) {
       reviewing(FALSE)
       message("")
     }
-    show <- function(name) {
+    show <- function(name, demo = FALSE) {
       shiny::req(name %in% c(pages(), "history"))
       reset()
       compare(FALSE)
+      example(demo)
+      history$clear()
+      if (name == "history" && !demo) {
+        history$load()
+      }
       if (name == "history" && page() != "history") {
         prior_page(page())
       }
@@ -358,8 +368,11 @@ decision_workspace_server <- function(id, current, guard, author) {
       show(workspace_landing(current(), connected))
     }
     shiny::observeEvent(input$open, open())
-    shiny::observeEvent(input$chromatography, show("history"))
+    shiny::observeEvent(input$history_open, show("history"))
+    shiny::observeEvent(input$chromatography, show("history", demo = TRUE))
+    shiny::observeEvent(input$closed, history$clear())
     session$userData$workspace_restored <- function() {
+      history$clear()
       if ("decision" %in% pages()) {
         shinychat::chat_drawer_hide("inquiry", session = session$rootScope())
         open()
@@ -368,6 +381,7 @@ decision_workspace_server <- function(id, current, guard, author) {
     shiny::observeEvent(
       current(),
       {
+        history$clear()
         reset()
         if (!page() %in% c(pages(), "history")) {
           page(pages()[1])
@@ -396,15 +410,26 @@ decision_workspace_server <- function(id, current, guard, author) {
     output$can_save <- shiny::reactive(!is.null(current()))
     shiny::outputOptions(output, "can_save", suspendWhenHidden = FALSE)
     output$project <- shiny::renderText(
-      if (page() == "history") {
-        "Chromatography"
+      if (page() == "history" && example()) {
+        "Chromatography example"
       } else {
         current()$record_id %||% "New inquiry"
       }
     )
     output$heading <- shiny::renderUI(workspace_heading(page(), pages()))
     output$message <- shiny::renderText(message())
-    output$history <- shiny::renderUI(workspace_history(compare(), current()))
+    output$history <- shiny::renderUI({
+      if (example()) {
+        workspace_history(compare(), current())
+      } else {
+        history_workspace(
+          history$state(),
+          ns,
+          !is.null(session$userData$offline_review)
+        )
+      }
+    })
+    shiny::outputOptions(output, "history", suspendWhenHidden = FALSE)
     editable <- shiny::reactive(is.null(plan()) || editing())
     design <- shiny::reactive({
       shiny::req("decision" %in% pages())
@@ -519,6 +544,13 @@ decision_workspace_server <- function(id, current, guard, author) {
       }
       if (a$action == "history") {
         return(show("history"))
+      }
+      if (a$action == "demo") {
+        return(show("history", demo = TRUE))
+      }
+      if (a$action %in% c("select-history", "more-history", "offline-review")) {
+        shiny::req(page() == "history", !example())
+        return(history$load(a$action, a$value, a$key))
       }
       if (a$action == "report") {
         session$sendCustomMessage("suppose-study", "close")

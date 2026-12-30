@@ -48,7 +48,7 @@ decision_history_ui <- function(id) {
   shiny::tags$details(
     id = ns("panel"),
     class = "decision-history",
-    shiny::tags$summary("Decision history"),
+    shiny::tags$summary("Inspect a local decision report"),
     shiny::conditionalPanel(
       "!output.loaded",
       ns = ns,
@@ -174,18 +174,28 @@ decision_history_server <- function(id, read = decision_example_read) {
   })
 }
 
-decision_history_summary <- function(old, new, example = FALSE) {
+decision_option <- function(id) {
+  switch(
+    id,
+    accept_method = "Accept the method",
+    review_evidence = "Review the evidence",
+    revise_method = "Revise the method",
+    id
+  )
+}
+
+decision_history_summary <- function(old, new, example = FALSE, review = NULL) {
   tag <- shiny::tags
   decision <- old$decision
   comparing <- !is.null(new)
-  option <- function(id) {
-    switch(
-      id,
-      accept_method = "Accept the method",
-      review_evidence = "Review the evidence",
-      revise_method = "Revise the method",
-      id
-    )
+  missing <- function(x) {
+    if (is.null(x)) {
+      return("Not reported")
+    }
+    if (!length(x)) {
+      return("None")
+    }
+    paste(x, collapse = ", ")
   }
   row <- function(label, value, corrected) {
     tag$tr(
@@ -195,7 +205,7 @@ decision_history_summary <- function(old, new, example = FALSE) {
     )
   }
   shiny::tagList(
-    tag$h3(option(decision$choice)),
+    tag$h3(decision_option(decision$choice)),
     tag$p(decision$reason),
     if (!example) {
       shiny::tagList(
@@ -203,14 +213,16 @@ decision_history_summary <- function(old, new, example = FALSE) {
           tag$strong("Options considered"),
           tag$br(),
           paste(
-            vapply(decision$alternatives, option, ""),
+            vapply(decision$alternatives, decision_option, ""),
             collapse = " \u00b7 "
           )
         ),
-        tag$p(
-          "The decision and its evidence references match the receipt offline. Live access was not checked. ",
-          "The receipt does not cover readings, run times or corrections."
-        )
+        if (is.null(review)) {
+          tag$p(
+            "The decision and its evidence references match the receipt offline. Live access was not checked. ",
+            "The receipt does not cover readings, run times or corrections."
+          )
+        }
       )
     },
     tag$table(
@@ -227,6 +239,13 @@ decision_history_summary <- function(old, new, example = FALSE) {
           tag$strong(new$corrected_resolution_b)
         ),
         if (example) row("C assignment", "Missing", "Missing"),
+        if (!is.null(review)) {
+          row(
+            "Missing assignments",
+            missing(review$missing),
+            missing(review$corrected)
+          )
+        },
         row(
           "Method acceptance",
           decision_acceptance[[old$original_acceptance]],
@@ -242,10 +261,12 @@ decision_history_summary <- function(old, new, example = FALSE) {
     if (!example && comparing) {
       tag$p(
         "The correction refers to the same attempt. The original choice used the earlier snapshot. ",
-        "The report omits individual assignments after correction."
+        if (is.null(review)) {
+          "The report omits individual assignments after correction."
+        }
       )
     },
-    decision_history_timing(old, example),
+    if (is.null(review)) decision_history_timing(old, example),
     decision_history_references(old, new)
   )
 }
@@ -301,13 +322,14 @@ decision_history_references <- function(old, new) {
   )
 }
 
-decision_history_timing <- function(old, example = FALSE) {
+decision_history_timing <- function(old, example = FALSE, expanded = FALSE) {
   tag <- shiny::tags
   planned <- decision_duration(old$intended)
   actual <- decision_duration(old$actual)
   remaining <- old$decision$remaining_min
   delta <- actual - planned
   tag$details(
+    open = if (expanded) NA,
     tag$summary("Planned and actual"),
     tag$p(tag$strong(sprintf(
       "%s minutes planned \u00b7 %s minutes simulated",

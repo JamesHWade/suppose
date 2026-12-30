@@ -124,8 +124,22 @@ decision_reading <- function(result, resolution, acceptance) {
   )
 }
 
-check_history_decision <- function(d, receipt, sha) {
+check_decision_receipt <- function(receipt) {
   decision_fields(receipt, c("scope", "decision_sha256"))
+  ids <- c("planner", "campaign_id", "action_id", "decision_id")
+  revisions <- c("campaign_revision", "intent_revision", "decision_revision")
+  decision_fields(receipt$scope, c(ids, revisions))
+  for (key in ids) {
+    decision_id(receipt$scope[[key]])
+  }
+  for (key in revisions) {
+    decision_revision(receipt$scope[[key]])
+  }
+  decision_sha(receipt$decision_sha256)
+}
+
+check_history_decision <- function(d, receipt, sha) {
+  check_decision_receipt(receipt)
   decision_fields(
     d,
     c(
@@ -145,17 +159,7 @@ check_history_decision <- function(d, receipt, sha) {
     identical(d$version, "measurement-decision/2"),
     identical(d$origin, "simulator_latent")
   )
-  ids <- c("planner", "campaign_id", "action_id", "decision_id")
-  revisions <- c("campaign_revision", "intent_revision", "decision_revision")
-  decision_fields(d$scope, c(ids, revisions))
-  decision_fields(receipt$scope, c(ids, revisions))
-  for (key in ids) {
-    decision_id(d$scope[[key]])
-  }
-  for (key in revisions) {
-    decision_revision(d$scope[[key]])
-  }
-  decision_sha(sha)
+  decision_fields(d$scope, names(receipt$scope))
   stopifnot(
     identical(d$scope, receipt$scope[names(d$scope)]),
     identical(sha, receipt$decision_sha256)
@@ -201,8 +205,10 @@ check_history_decision <- function(d, receipt, sha) {
 # Freeze the parsed pair for this view. Only the decision (including the
 # original references) is covered by the receipt. Check the later part separately.
 decision_report_reader <- function(report_path, receipt_path) {
-  report <- decision_file(report_path)
-  receipt <- decision_file(receipt_path)
+  decision_report_parts(decision_file(report_path), decision_file(receipt_path))
+}
+
+decision_report_parts <- function(report, receipt) {
   fields <- c(
     "decision",
     "decision_sha256",

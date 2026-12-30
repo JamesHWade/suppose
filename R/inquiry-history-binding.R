@@ -48,6 +48,10 @@ inquiry_history_binding <- function(
       })
       chat$history$on_restore(function(values) {
         saved <- decode_inquiry_history(values$suppose)
+        session$userData$offline_review <- NULL
+        if (is.function(session$userData$clear_history)) {
+          session$userData$clear_history()
+        }
         forms(saved$forms %||% list())
         assistant$reset()
         assistant$messages <- saved$messages
@@ -100,6 +104,7 @@ inquiry_history_binding <- function(
         {
           id <- chat$history$conversation_id()
           if (is.null(id) && !is.null(previous_id)) {
+            session$userData$offline_review <- NULL
             assistant$reset()
             forms(list())
             current(NULL)
@@ -264,6 +269,18 @@ inquiry_history_binding <- function(
     }
     output$save <- download_record()
     output[["study-save_file"]] <- download_record()
+    output[["study-offline"]] <- shiny::downloadHandler(
+      filename = "investigation.json",
+      content = function(path) {
+        result <- session$userData$review_for_download()
+        write_offline_review(
+          record_conversation(current(), assistant$messages),
+          result,
+          path
+        )
+      },
+      contentType = "application/json"
+    )
     shiny::observeEvent(
       input$reopen,
       tryCatch(
@@ -278,7 +295,9 @@ inquiry_history_binding <- function(
               "Start a new conversation before importing a saved record."
             )
           }
-          out <- read_record(input$reopen$datapath)
+          saved <- read_investigation(input$reopen$datapath)
+          out <- saved$record
+          session$userData$offline_review <- saved$review
           forms(list())
           assistant$reset()
           assistant$messages <- out$conversation %||%

@@ -1,11 +1,83 @@
 # Inspect a decision after a correction
 
-Open `suppose_app()` locally and select **Record** → **Decision history**.
-From the decision workspace, choose **History** → **Open a local report in
-Record**. The files stay outside your conversation and inquiry. This view
-cannot attach measurements, refit a model or send work to a planner.
+Reopen the linked investigation and choose **History**. Select a decision
+to see the original choice, reason and alternatives alongside any correction.
+The list shows previews. Selecting one checks current access, the exact
+decision revision and the evidence behind it. No files are needed.
 
-## Open a new synthetic run
+In the synthetic separation study, C was missing when the scientist chose
+to review the evidence. Acceptance was unknown. The correction changes B's
+resolution from 1.6 to zero. C is still missing and the method is now
+unacceptable. Reassess the choice against the corrected evidence. The run
+took nine minutes instead of eight. Twelve minutes remained at the decision,
+but there is no receipt for time spent.
+
+**Evidence references** shows which snapshot informed the choice and which
+result the correction replaced. If the correction fails verification, the
+original stays visible. Use **Refresh history** to check access again.
+Denied access and an unavailable service share a message because the reader
+reports both as unavailable. A failed read clears the live view. History
+cannot attach measurements, refit a model or dispatch work.
+
+## Carry one decision offline
+
+Choose **Save investigation for offline review** while viewing a verified
+decision. Reopen that one file with **Reopen a saved record**, then select
+**History**. With a planner configured, select **View saved offline copy**
+from the history list. The offline copy checks for accidental edits and
+matches the decision against its enclosed receipt. Anyone who can rewrite
+the whole file could also replace that receipt. The copy cannot establish
+current access or independently verify the underlying evidence.
+
+The ordinary **Save file** download still contains only the inquiry.
+Offline review data stays outside the inquiry and its conversation.
+
+## Configure a trusted session
+
+The host supplies the existing `suppose_app(planner = ...)` function.
+Keep the association in trusted host storage across restarts. For each
+member, return the authorized endpoint ending in `/api/v1/`, campaign ID
+and API key, plus a `history` list. For example, a host that already
+resolves the signed-in member's investigation can return this configuration.
+
+```r
+function(session) {
+  link <- lookup_member_investigation(session)
+  if (is.null(link)) return(NULL)
+  list(
+    endpoint = link$endpoint,
+    campaign_id = link$campaign_id,
+    api_key = link$api_key,
+    history = list(
+      record_id = link$record_id,
+      claim_id = link$initial_claim_id,
+      receipts = link$receipts,
+      python = link$python,
+      data_dir = link$data_dir
+    )
+  )
+}
+```
+
+The host retains the record name and the first claim's content ID when
+linking the investigation. It supplies independent receipts as a list of
+`scope` and `decision_sha256` pairs. The planner index can supply receipts for
+new revisions. Conflicting receipts for the same revision stop the review.
+Never obtain the association, paths, destination or credentials from a
+browser or imported record.
+
+Install httr2 and processx in R. Use absolute paths for the member's
+evidence store and a Python interpreter with measure-service installed.
+Suppose invokes `python -I -m measure_service.decision_history` for each
+list or read. The member's key stays in the child environment. The adapter
+needs the planner's member-only decision index and exact revision routes.
+The host must isolate evidence stores between members.
+
+## Inspect a separate report
+
+For an unlinked synthetic run, choose **Record** → **Inspect a local
+decision report**. You can also reach it from **History** → **Examples
+and local reports** → **Open a local report in Record**.
 
 1. Choose the measure-service `decision-history.json` and the separate
    `receipt.json` saved when the planner recorded the choice. Keep that
@@ -19,7 +91,7 @@ cannot attach measurements, refit a model or send work to a planner.
 3. Select **Compare correction**. The replacement must identify the same
    contract, attempt and revision, name the result it supersedes and carry
    new result, observation and snapshot IDs. If this check fails, you can
-   still inspect the original. Collapse and reopen **Decision history** to
+   still inspect the original. Collapse and reopen the report panel to
    return to the original. After restarting the app, select both files again.
 
 Suppose checks one `simulator_latent` observation in a `measurement-decision/2`
@@ -36,8 +108,8 @@ The view quotes the original reason and leaves those gaps open.
 
 ## Try the bundled case
 
-Select **Try the simulated chromatography case**. You can use it offline
-without selecting any files.
+From **History** choose **Examples and local reports** → **Try the
+chromatography example**. You can use it offline without selecting any files.
 
 1. At the decision, B's resolution of 1.6 cleared the minimum of 1.5. C had
    no assignment, so acceptance was unknown. The scientist chose to review
@@ -58,6 +130,25 @@ digest. The labels for C and the timing rules describe the
 [fixed simulation](https://github.com/JamesHWade/measure-service/blob/b491a59992c6ad70e043846bf2cdc6c15f430903/examples/measurement_replay.py).
 
 ## Reproduce
+
+For the connected browser test, set `MEASURE_BO_HISTORY_ROOT` to the
+planner checkout with its installed environment. Run the measure-service
+qualification script in its own installed environment with Chrome and
+Playwright available. The launcher creates a disposable campaign and
+provides the host configuration privately.
+
+```sh
+uv run --project ../measure-service ../measure-service/examples/qualify_bo_decision.py \
+  --client /usr/bin/env NODE_PATH="$NODE_PATH" "$(command -v node)" \
+  "$PWD/dev/verify-connected-history.cjs"
+```
+
+The test reopens the investigation in a fresh Shiny process and Chrome
+profile, revokes membership, checks the cleared view and opens the offline
+copy without credentials. It compares ordinary inquiry downloads and counts
+file pickers. The launcher checks planner and measurement state.
+
+### Local reports and examples
 
 Run from the package root. The first command needs a measure-service checkout
 with the saved report identified by [the receipt](planner-review.json).

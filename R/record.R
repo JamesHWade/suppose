@@ -381,6 +381,10 @@ write_record <- function(x, path, overwrite = FALSE) {
 #' @rdname write_record
 #' @export
 read_record <- function(path) {
+  read_investigation(path)$record
+}
+
+read_investigation <- function(path) {
   check_text(path, "path")
   if (!fs::file_exists(path)) {
     abort_suppose("Bundle not found: {.path {path}}.", "io", path = path)
@@ -401,9 +405,17 @@ read_record <- function(path) {
       )
     }
   )
+  review <- NULL
+  if (is.list(x) && identical(x[["type"]], "suppose_investigation")) {
+    review <- read_offline_review(x)
+    x <- x$record
+  }
   validate_record(x)
-  restore <- restore_record_types
-  structure(restore(x), class = c("suppose_record", "list"))
+  record <- structure(
+    restore_record_types(x),
+    class = c("suppose_record", "list")
+  )
+  list(record = record, review = review)
 }
 
 restore_record_types <- function(z) {

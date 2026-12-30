@@ -21,7 +21,13 @@ suppose_app_packages <- c(
 #'   reviews local or a list with a trusted `endpoint` ending in `/api/v1/`,
 #'   `campaign_id` and the session member's `api_key`. See [planner_review()].
 #'   Never obtain these from the browser or a record. Requires httr2.
+#'   To link decision history, include a `history` list with the trusted
+#'   `record_id`, initial `claim_id`, independent `receipts` (a list), and
+#'   absolute paths `python` (with measure-service installed) and `data_dir`
+#'   (the member's local evidence store). Requires processx. The host must
+#'   retain the link across sessions and authorize each member separately.
 #' @param record Optional existing record or JSON path. Defaults to an empty conversation.
+#'   Pass the path for an investigation saved with an offline decision.
 #' @param chat An ellmer Chat used as a provider/model configuration template, or
 #'   a zero-argument function creating a fresh Chat per session. For example,
 #'   `chat = ellmer::chat_openai()` or `chat = ellmer::chat_openai`.
@@ -53,8 +59,11 @@ suppose_app <- function(
   if (!is.null(model)) {
     validate_model_world(model)
   }
+  review <- NULL
   if (is.character(record)) {
-    record <- read_record(record)
+    saved <- read_investigation(record)
+    record <- saved$record
+    review <- saved$review
   }
   if (!is.null(record)) {
     validate_record(record)
@@ -258,7 +267,7 @@ suppose_app <- function(
       shiny::tags$div(
         class = "welcome-actions",
         workspace_example_link(),
-        shiny::actionButton("study-chromatography", "Compare a correction"),
+        shiny::actionButton("study-chromatography", "Try a correction example"),
         shiny::actionButton(
           "open_examples_welcome",
           "Learn with worked examples",
@@ -300,6 +309,7 @@ suppose_app <- function(
         shiny::uiOutput("runtime_badge", inline = TRUE),
         shiny::actionButton("open_examples", "Examples"),
         shiny::actionButton("study-open", "Workspace"),
+        shiny::actionButton("study-history_open", "History"),
         shiny::actionButton("open_world", "Model worlds"),
         shiny::actionButton(
           "toggle_record",
@@ -334,6 +344,7 @@ suppose_app <- function(
   )
   shiny::shinyApp(ui, function(input, output, session) {
     session$userData$suppose_planner <- planner
+    session$userData$offline_review <- review
     learning <- worked_example_session(
       shiny::isolate(session$clientData$url_search),
       record,
