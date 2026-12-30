@@ -30,6 +30,7 @@ $(document).on("shiny:inputchanged", function (e) {
     "regression_test-panel",
     "regression_sensitivity-panel",
     "analyses-panel",
+    "decision-panel",
     "history-panel",
     "files-panel",
   ]);

@@ -261,7 +261,7 @@ workspace_history <- function(compare, x) {
     t$div(
       class = "sheet",
       if (!is.null(v$error)) t$p(role = "alert", v$error),
-      decision_history_summary(old, v$correction),
+      decision_history_summary(old, v$correction, example = TRUE),
       workspace_button(
         "compare",
         if (compare) "At the decision" else "Compare correction",
@@ -304,7 +304,8 @@ workspace_history <- function(compare, x) {
         "%g minutes left at the decision",
         old$decision$remaining_min
       )),
-      t$p("Spend unverified. There is no receipt for time used.")
+      t$p("Spend unverified. There is no receipt for time used."),
+      workspace_button("report", "Open a local report in Record")
     )
   )
 }
@@ -518,6 +519,14 @@ decision_workspace_server <- function(id, current, guard, author) {
       }
       if (a$action == "history") {
         return(show("history"))
+      }
+      if (a$action == "report") {
+        session$sendCustomMessage("suppose-study", "close")
+        shinychat::chat_drawer_show("inquiry", session = session$rootScope())
+        return(session$sendCustomMessage(
+          "suppose-open-section",
+          "decision-panel"
+        ))
       }
       if (a$action == "back") {
         return(show(

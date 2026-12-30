@@ -871,6 +871,7 @@ button[aria-label="Edit message"],
 .decision-readings thead {
   background-color: #f2ecf7;
 }
+.decision-history,
 .decision-history code,
 .decision-history .btn,
 .decision-readings {

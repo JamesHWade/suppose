@@ -103,7 +103,7 @@ test_that("plan, actual duration and historical resources stay distinct", {
   old <- decision_example_read("original")
   expect_identical(old$intended[[1]]$unit, "min")
   expect_identical(old$actual[[1]]$unit, "min")
-  html <- as.character(decision_history_timing(old))
+  html <- as.character(decision_history_timing(old, example = TRUE))
   expect_match(html, "8 minutes planned .* 9 minutes simulated")
   expect_match(
     html,

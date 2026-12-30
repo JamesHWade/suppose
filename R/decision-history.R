@@ -19,55 +19,25 @@ decision_example_read <- function(part) {
   jsonlite::parse_json(rawToChar(bytes))
 }
 
-# Only this simulation is supported. No values from a local record, uploads
-# or untrusted callbacks are eligible for the example.
 decision_history_view <- function(page, read = decision_example_read) {
-  unavailable <- function(message, original = NULL) {
-    list(error = message, original = original)
-  }
   old <- tryCatch(read("original"), error = function(e) NULL)
   if (is.null(old)) {
-    return(unavailable("The original decision could not be verified."))
+    return(list(error = "The original decision could not be verified."))
   }
   if (page != "compare") {
     return(list(original = old))
   }
-  new <- tryCatch(read("correction"), error = function(e) NULL)
+  new <- tryCatch(
+    check_history_correction(old, read("correction")),
+    error = function(e) NULL
+  )
   if (is.null(new)) {
-    return(unavailable("The correction could not be verified.", old))
-  }
-  before <- old$decision$evidence
-  after <- new$correction
-  if (length(after$members) != 1L || length(before$members) != 1L) {
-    return(unavailable(
-      "The observation reference is missing or ambiguous.",
-      old
-    ))
-  }
-  member <- before$members[[1]]
-  replacement <- after$members[[1]]
-  if (
-    !identical(before$contract_id, after$contract_id) ||
-      !identical(member$attempt_id, replacement$attempt_id) ||
-      !identical(member$attempt_revision, replacement$attempt_revision)
-  ) {
-    return(unavailable(
-      "The correction does not match this attempt and contract.",
-      old
-    ))
-  }
-  if (
-    !identical(old$original_result, new$supersedes_result) ||
-      !nzchar(new$corrected_result %||% "") ||
-      identical(old$original_result, new$corrected_result) ||
-      !nzchar(after$snapshot_id %||% "") ||
-      identical(before$snapshot_id, after$snapshot_id) ||
-      !nzchar(replacement$observation_id %||% "") ||
-      identical(member$observation_id, replacement$observation_id)
-  ) {
-    return(unavailable(
-      "The correction cannot be traced to the original result.",
-      old
+    return(list(
+      original = old,
+      error = paste(
+        "The correction could not be verified.",
+        "Check the snapshot, attempt and result it replaces."
+      )
     ))
   }
   list(original = old, correction = new)
@@ -79,6 +49,32 @@ decision_history_ui <- function(id) {
     id = ns("panel"),
     class = "decision-history",
     shiny::tags$summary("Decision history"),
+    shiny::conditionalPanel(
+      "!output.loaded",
+      ns = ns,
+      shiny::tags$p(
+        "Open one synthetic chromatography run. Use the receipt saved at decision time, before the correction."
+      ),
+      shiny::fileInput(
+        ns("report"),
+        "Decision history (.json)",
+        accept = ".json"
+      ),
+      shiny::fileInput(
+        ns("receipt"),
+        "Separate decision receipt (.json)",
+        accept = ".json"
+      ),
+      shiny::actionButton(
+        ns("open"),
+        "Open report",
+        class = "btn-sm btn-primary"
+      ),
+      shiny::tags$p(
+        role = "alert",
+        shiny::textOutput(ns("notice"), inline = TRUE)
+      )
+    ),
     shiny::uiOutput(ns("case"))
   )
 }
@@ -87,11 +83,46 @@ decision_history_server <- function(id, read = decision_example_read) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     view <- shiny::reactiveVal(NULL)
+    local_reader <- shiny::reactiveVal(NULL)
+    notice <- shiny::reactiveVal("")
+    output$notice <- shiny::renderText(notice())
+    output$loaded <- shiny::reactive(!is.null(view()))
+    shiny::outputOptions(output, "loaded", suspendWhenHidden = FALSE)
     load <- function(page) {
-      view(c(list(page = page), decision_history_view(page, read)))
+      result <- decision_history_view(page, local_reader() %||% read)
+      view(c(list(page = page), result))
     }
-    shiny::observeEvent(input$example, load("original"))
-    shiny::observeEvent(input$close, view(NULL))
+    shiny::observeEvent(input$open, {
+      view(NULL)
+      local_reader(NULL)
+      if (is.null(input$report) || is.null(input$receipt)) {
+        notice("Select both the report and its separate receipt.")
+        return()
+      }
+      reader <- tryCatch(
+        decision_report_reader(input$report$datapath, input$receipt$datapath),
+        error = function(e) NULL
+      )
+      if (is.null(reader)) {
+        notice(paste(
+          "The original decision could not be verified.",
+          "Check the report format, scope and decision digest against the separate receipt."
+        ))
+        return()
+      }
+      notice("")
+      local_reader(reader)
+      load("original")
+    })
+    shiny::observeEvent(input$example, {
+      local_reader(NULL)
+      load("original")
+    })
+    shiny::observeEvent(input$close, {
+      view(NULL)
+      local_reader(NULL)
+      notice("")
+    })
     shiny::observeEvent(input$back, load("original"))
     shiny::observeEvent(input$compare, load("compare"))
     shiny::observeEvent(input$retry, load(shiny::req(view()$page)))
@@ -105,24 +136,29 @@ decision_history_server <- function(id, read = decision_example_read) {
       if (is.null(view())) {
         return(shiny::tagList(
           shiny::tags$p(
-            "No decision to inspect. The example stays separate from your record."
+            "No decision to inspect yet. This view leaves your inquiry unchanged."
           ),
           button("example", "Try the simulated chromatography case")
         ))
       }
       result <- view()
+      example <- is.null(local_reader())
       shiny::tagList(
         shiny::tags$p(
           class = "decision-kicker",
-          "Simulated chromatography \u00b7 One attempt"
+          if (example) {
+            "Simulated chromatography \u00b7 Example"
+          } else {
+            "Simulated chromatography \u00b7 Local report"
+          }
         ),
         if (!is.null(result$original)) {
-          decision_history_summary(result$original, result$correction)
+          decision_history_summary(result$original, result$correction, example)
         },
         if (!is.null(result$error)) {
           shiny::tagList(
             shiny::tags$p(role = "alert", result$error),
-            button("retry", "Try reading again")
+            if (example) button("retry", "Try reading again")
           )
         },
         if (!is.null(result$original)) {
@@ -132,17 +168,25 @@ decision_history_server <- function(id, read = decision_example_read) {
             button("compare", "Compare correction")
           }
         },
-        button("close", "Close example")
+        button("close", if (example) "Close example" else "Close report")
       )
     })
   })
 }
 
-decision_history_summary <- function(old, new) {
+decision_history_summary <- function(old, new, example = FALSE) {
   tag <- shiny::tags
   decision <- old$decision
-  original <- decision$evidence
   comparing <- !is.null(new)
+  option <- function(id) {
+    switch(
+      id,
+      accept_method = "Accept the method",
+      review_evidence = "Review the evidence",
+      revise_method = "Revise the method",
+      id
+    )
+  }
   row <- function(label, value, corrected) {
     tag$tr(
       tag$th(scope = "row", label),
@@ -150,13 +194,25 @@ decision_history_summary <- function(old, new) {
       if (comparing) tag$td(corrected)
     )
   }
-  acceptance <- c(unknown = "Unknown", not_accepted = "Not accepted")
-  reference <- function(label, id) {
-    tag$div(tag$dt(label), tag$dd(tag$code(id)))
-  }
   shiny::tagList(
-    tag$h3("Review the evidence"),
+    tag$h3(option(decision$choice)),
     tag$p(decision$reason),
+    if (!example) {
+      shiny::tagList(
+        tag$p(
+          tag$strong("Options considered"),
+          tag$br(),
+          paste(
+            vapply(decision$alternatives, option, ""),
+            collapse = " \u00b7 "
+          )
+        ),
+        tag$p(
+          "The decision and its evidence references match the receipt offline. Live access was not checked. ",
+          "The receipt does not cover readings, run times or corrections."
+        )
+      )
+    },
     tag$table(
       class = "decision-readings",
       tag$thead(tag$tr(
@@ -166,67 +222,124 @@ decision_history_summary <- function(old, new) {
       )),
       tag$tbody(
         row(
-          "B resolution (minimum 1.5)",
+          if (example) "B resolution (minimum 1.5)" else "B resolution",
           old$original_resolution_b,
           tag$strong(new$corrected_resolution_b)
         ),
-        row("C assignment", "Missing", "Missing"),
+        if (example) row("C assignment", "Missing", "Missing"),
         row(
           "Method acceptance",
-          acceptance[[old$original_acceptance]],
-          acceptance[[new$corrected_acceptance]]
+          decision_acceptance[[old$original_acceptance]],
+          decision_acceptance[[new$corrected_acceptance]]
         )
       )
     ),
-    if (comparing) {
+    if (example && comparing) {
       tag$p(
         "The corrected resolution falls below 1.5. C still has no assignment."
       )
     },
-    decision_history_timing(old),
-    tag$details(
-      tag$summary("Evidence references"),
-      tag$dl(
-        reference("Decision digest", old$decision_sha256),
-        reference("Attempt", original$members[[1]]$attempt_id),
-        reference("Original snapshot", original$snapshot_id),
-        reference("Original result", old$original_result),
-        if (comparing) {
-          shiny::tagList(
-            reference("Corrected snapshot", new$correction$snapshot_id),
-            reference("Corrected result", new$corrected_result),
-            reference("Replaces", new$supersedes_result)
-          )
-        }
+    if (!example && comparing) {
+      tag$p(
+        "The correction refers to the same attempt. The original choice used the earlier snapshot. ",
+        "The report omits individual assignments after correction."
       )
+    },
+    decision_history_timing(old, example),
+    decision_history_references(old, new)
+  )
+}
+
+decision_history_references <- function(old, new) {
+  tag <- shiny::tags
+  d <- old$decision
+  input <- d$inputs[[1]]
+  member <- d$evidence$members[[1]]
+  reference <- function(label, id) {
+    tag$div(tag$dt(label), tag$dd(tag$code(id)))
+  }
+  snapshot <- function(label, x, result) {
+    m <- x$members[[1]]
+    shiny::tagList(
+      reference(paste(label, "snapshot"), x$snapshot_id),
+      reference("Snapshot digest", x$snapshot_sha256),
+      reference("Observation", m$observation_id),
+      reference("Observation input digest", m$input_sha256),
+      reference("Evidence digest", m$evidence_sha256),
+      reference("Assessment digest", m$assessment_sha256),
+      reference(paste(label, "result"), result)
+    )
+  }
+  tag$details(
+    tag$summary("Evidence references"),
+    tag$dl(
+      reference("Planner", d$scope$planner),
+      reference("Campaign", d$scope$campaign_id),
+      reference("Campaign revision", d$scope$campaign_revision),
+      reference("Intent revision", d$scope$intent_revision),
+      reference("Action", d$scope$action_id),
+      reference("Decision", d$scope$decision_id),
+      reference("Decision revision", d$scope$decision_revision),
+      reference("Decision digest", old$decision_sha256),
+      reference("Policy", d$policy),
+      reference("Choice", d$choice),
+      reference("Origin", d$origin),
+      reference("Contract", d$evidence$contract_id),
+      reference("Experiment", input$experiment_id),
+      reference("Experiment input digest", input$experiment_input_sha256),
+      reference("Attempt", member$attempt_id),
+      reference("Attempt revision", member$attempt_revision),
+      reference("Attempt input digest", input$attempt_input_sha256),
+      snapshot("Original", d$evidence, old$original_result),
+      if (!is.null(new)) {
+        shiny::tagList(
+          snapshot("Corrected", new$correction, new$corrected_result),
+          reference("Replaces", new$supersedes_result)
+        )
+      }
     )
   )
 }
 
-# The pinned three-analyte example specifies a limit and a preference.
-# Neither is an exact-duration test or a receipt for time consumed.
-decision_history_timing <- function(old) {
+decision_history_timing <- function(old, example = FALSE) {
   tag <- shiny::tags
-  planned <- old$intended[[1]]
-  actual <- old$actual[[1]]
+  planned <- decision_duration(old$intended)
+  actual <- decision_duration(old$actual)
+  remaining <- old$decision$remaining_min
+  delta <- actual - planned
   tag$details(
     tag$summary("Planned and actual"),
     tag$p(tag$strong(sprintf(
       "%s minutes planned \u00b7 %s minutes simulated",
-      planned$value,
-      actual$value
+      planned,
+      actual
     ))),
+    if (example) {
+      tag$p(
+        "The run met the 10-minute limit and missed the 5-minute preference."
+      )
+    },
+    if (delta == 0) {
+      tag$p("The duration matched the plan.")
+    } else {
+      tag$p(sprintf(
+        "The run was %s %s %s than planned. Reassess any test that required exactly %s minutes.",
+        abs(delta),
+        if (abs(delta) == 1) "minute" else "minutes",
+        if (delta > 0) "longer" else "shorter",
+        planned
+      ))
+    },
     tag$p(
-      "The run met the 10-minute limit and missed the 5-minute preference. ",
-      "It ran one minute longer than planned. Reassess any test that required exactly eight minutes."
-    ),
-    tag$p(
-      tag$strong(sprintf(
-        "%s minutes left at the decision",
-        old$decision$remaining_min
-      )),
+      tag$strong(
+        if (is.null(remaining)) {
+          "Remaining time unknown at the decision"
+        } else {
+          sprintf("%s minutes left at the decision", remaining)
+        }
+      ),
       tag$br(),
-      "Spend unverified. This example has no receipt for time used."
+      "Spend unverified. There is no receipt for time used."
     )
   )
 }
