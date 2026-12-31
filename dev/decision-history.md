@@ -19,6 +19,30 @@ Denied access and an unavailable service share a message because the reader
 reports both as unavailable. A failed read clears the live view. History
 cannot attach measurements, refit a model or dispatch work.
 
+## Record what you decided next
+
+If the host enables recording and the correction checks out, History asks
+**What did you decide next?** Only the current campaign owner can record a
+decision. Local reports, examples and saved offline copies stay read-only.
+
+1. Choose one of the original options and explain why. For example, choose
+   **Revise the method** because B's resolution is now zero and C still has
+   no assignment.
+2. Choose **Preview decision**. Check the campaign ID, choice and reason.
+   Expand **All decision and evidence references** to check the corrected
+   snapshot and the new revision. Every campaign member can read this record.
+   An edit clears the preview. **Cancel** discards it without recording.
+3. Choose **Confirm and record decision** once. History reloads after a
+   successful save, an identical earlier save or a conflict. If someone else
+   recorded a different decision first, open that revision to read it.
+   If the outcome is unknown, choose **Refresh history** and check the list
+   before trying again. Suppose never resends the decision automatically.
+
+The new revision cites the corrected snapshot. It leaves remaining time
+unknown because there is no spending receipt. You can still open the
+original choice against its own snapshot. Recording leaves the inquiry
+unchanged.
+
 ## Carry one decision offline
 
 Choose **Save investigation for offline review** while viewing a verified
@@ -52,6 +76,7 @@ function(session) {
       record_id = link$record_id,
       claim_id = link$initial_claim_id,
       receipts = link$receipts,
+      allow_record = isTRUE(link$allow_record),
       python = link$python,
       data_dir = link$data_dir
     )
@@ -72,6 +97,15 @@ Suppose invokes `python -I -m measure_service.decision_history` for each
 list or read. The member's key stays in the child environment. The adapter
 needs the planner's member-only decision index and exact revision routes.
 The host must isolate evidence stores between members.
+
+Omit `history$allow_record` or set it to `FALSE` for read-only History.
+Set it to `TRUE` only for a session that may record a reassessment. The
+planner checks current ownership at confirmation. Install the matching
+`python -I -m measure_service.decision_record` command in the same environment.
+It prepares a draft without writing. Suppose checks the exact draft against
+the selected decision, correction, choice and reason. The server holds those
+bytes until confirmation and retains the returned receipt for the session.
+After restart, the host and the planner index supply receipts as usual.
 
 ## Inspect a separate report
 
@@ -147,6 +181,20 @@ The test reopens the investigation in a fresh Shiny process and Chrome
 profile, revokes membership, checks the cleared view and opens the offline
 copy without credentials. It compares ordinary inquiry downloads and counts
 file pickers. The launcher checks planner and measurement state.
+
+To test recording, use a disposable campaign with an owner and a viewer.
+
+```sh
+uv run --project ../measure-service ../measure-service/examples/qualify_bo_decision.py \
+  --with-owner --client /usr/bin/env NODE_PATH="$NODE_PATH" "$(command -v node)" \
+  "$PWD/dev/verify-reassessment.cjs"
+```
+
+Chrome checks a viewer refusal, edits, cancellation, a double click and two
+competing previews. One test host discards the command's reply after an
+identical submission. The scientist must refresh History to resolve the
+uncertainty. After restarting the planner, Shiny and Chrome, the test opens
+both revisions at phone width and compares their snapshot IDs.
 
 ### Local reports and examples
 

@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* Campaign owners can preview and record a new decision after a verified correction. History keeps both revisions and their evidence. The host must enable recording with `history$allow_record = TRUE` (#23).
+
 * In a linked investigation, choose **History** and select a decision to check its original evidence and any correction. You can save the investigation and the selected review in one offline file.
 
 * In `suppose_app()`, open a synthetic chromatography report with its separate decision receipt. Decision history shows what informed the choice and keeps it visible if a later correction fails its checks (#23).

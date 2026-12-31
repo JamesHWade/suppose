@@ -4,11 +4,15 @@ history_identity <- function(record) {
   list(record_id = record$record_id, claim_id = record$revisions[[1]]$claim$id)
 }
 
-# Run only the installed reader. Never forward the Shiny process environment,
+# Run only the installed commands. Never forward the Shiny process environment,
 # a browser-supplied destination, or adapter diagnostics to another party.
 history_exchange <- function(config, request) {
   rlang::check_installed("processx")
   link <- config$history
+  writing <- request$op %in% c("prepare", "record")
+  if (writing) {
+    stopifnot(identical(link[["allow_record"]], TRUE))
+  }
   check_text(link$python, "python")
   check_text(link$data_dir, "data_dir")
   stopifnot(
@@ -18,17 +22,27 @@ history_exchange <- function(config, request) {
   input <- withr::local_tempfile()
   jsonlite::write_json(request, input, auto_unbox = TRUE, null = "null")
   notice <- shiny::showNotification(
-    if (request$op == "list") {
-      "Looking up decisions\u2026"
-    } else {
-      "Checking the decision and its evidence\u2026"
-    },
+    switch(
+      request$op,
+      list = "Looking up decisions\u2026",
+      read = "Checking the decision and its evidence\u2026",
+      prepare = "Checking the corrected evidence\u2026",
+      record = "Recording your decision\u2026"
+    ),
     duration = NULL
   )
   on.exit(shiny::removeNotification(notice))
   result <- processx::run(
     link$python,
-    c("-I", "-m", "measure_service.decision_history"),
+    c(
+      "-I",
+      "-m",
+      if (writing) {
+        "measure_service.decision_record"
+      } else {
+        "measure_service.decision_history"
+      }
+    ),
     env = c(
       MEASURE_MCP_DATA_DIR = link$data_dir,
       MEASURE_BO_API_ROOT = config$endpoint,
@@ -47,11 +61,15 @@ history_exchange <- function(config, request) {
 
 # Pin the complete receipt for each exact revision. A new page or a refreshed
 # index must never replace a retained receipt, even if the scope was edited.
+history_key <- function(scope, revision = scope$decision_revision) {
+  object_id(list(scope$campaign_id, scope$decision_id, revision))
+}
+
 history_pin <- function(pins, receipt, campaign) {
   check_decision_receipt(receipt)
   s <- receipt$scope
   stopifnot(identical(s$campaign_id, campaign))
-  key <- object_id(list(campaign, s$decision_id, s$decision_revision))
+  key <- history_key(s)
   known <- pins[[key]]
   if (!is.null(known)) {
     stopifnot(
@@ -150,14 +168,51 @@ history_result <- function(response, receipt) {
   )
 }
 
-# One controller per session. Only the row number and the display generation
-# cross the browser boundary. Recheck membership on every read and refresh.
+# One controller per session. Resolve the host binding again for every request.
 connected_history <- function(session, current, exchange = history_exchange) {
   state <- shiny::reactiveVal(NULL)
   retained <- new.env(parent = emptyenv())
   retained$pins <- list()
   retained$generation <- 0L
-  clear <- function() state(NULL)
+  clear <- function() {
+    recording$cancel()
+    state(NULL)
+  }
+  connection <- function() {
+    provider <- session$userData$suppose_planner
+    record <- current()
+    if (is.null(provider) || is.null(record)) {
+      return(NULL)
+    }
+    config <- tryCatch(
+      planner_connection(provider, session$rootScope()),
+      error = function(e) FALSE
+    )
+    if (identical(config, FALSE)) {
+      return(FALSE)
+    }
+    link <- config[["history"]]
+    if (is.null(link)) {
+      return(NULL)
+    }
+    identity <- history_identity(record)
+    stopifnot(
+      identical(link$record_id, identity$record_id),
+      identical(link$claim_id, identity$claim_id)
+    )
+    for (receipt in link$receipts) {
+      retained$pins <- history_pin(retained$pins, receipt, config$campaign_id)
+    }
+    config$binding <- object_id(list(
+      identity,
+      config$endpoint,
+      config$campaign_id,
+      config$api_key,
+      link$data_dir,
+      link$python
+    ))
+    config
+  }
   fetch <- function(action = "history", value = "", key = "") {
     force(key)
     previous <- state()
@@ -176,40 +231,20 @@ connected_history <- function(session, current, exchange = history_exchange) {
       stopifnot(identical(offline$identity, history_identity(record)))
       return(list(status = "saved", result = offline$result))
     }
-    if (is.null(provider) || is.null(record)) {
-      return(list(status = "offline"))
-    }
-    config <- tryCatch(
-      planner_connection(provider, session$rootScope()),
-      error = function(e) FALSE
-    )
+    config <- connection()
     if (identical(config, FALSE)) {
       return(list(status = "unavailable"))
     }
-    link <- config[["history"]]
-    if (is.null(link)) {
+    if (is.null(config)) {
       return(list(status = "offline"))
     }
     campaign <- config$campaign_id
-    identity <- history_identity(record)
-    stopifnot(
-      identical(link$record_id, identity$record_id),
-      identical(link$claim_id, identity$claim_id)
-    )
-    binding <- object_id(list(
-      identity,
-      config$endpoint,
-      campaign,
-      link$data_dir
-    ))
+    binding <- config$binding
     if (action != "history") {
       stopifnot(
         identical(previous$binding, binding),
         identical(key, previous$key)
       )
-    }
-    for (receipt in link$receipts) {
-      retained$pins <- history_pin(retained$pins, receipt, campaign)
     }
     reading <- action %in% c("select-history", "download")
     if (reading) {
@@ -245,8 +280,15 @@ connected_history <- function(session, current, exchange = history_exchange) {
         identical(decision$choice, item$choice),
         identical(decision$reason, item$reason)
       )
+      scope <- decision$scope
+      successor <- history_key(scope, scope$decision_revision + 1L)
+      has_successor <- !is.null(retained$pins[[successor]])
       return(list(
         status = "live",
+        has_successor = has_successor,
+        can_record = !has_successor &&
+          identical(config$history[["allow_record"]], TRUE) &&
+          identical(result$status, "verified"),
         result = result,
         item = item,
         binding = binding,
@@ -270,5 +312,12 @@ connected_history <- function(session, current, exchange = history_exchange) {
     shiny::req(identical(state()$result, previous$result))
     state()$result
   }
-  list(state = state, load = load, clear = clear, download = download)
+  recording <- history_recording(state, connection, exchange, retained, load)
+  list(
+    state = state,
+    load = load,
+    clear = clear,
+    download = download,
+    recording = recording
+  )
 }
