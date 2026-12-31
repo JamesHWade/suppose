@@ -15,7 +15,7 @@ decision_file <- function(path) {
 
 # The service hashes compact UTF-8 JSON with sorted object keys. Keep arrays
 # in planner order and preserve the distinction between 0, 0.0 and null.
-decision_digest <- function(decision) {
+decision_bytes <- function(decision) {
   ordered <- function(x) {
     if (!is.list(x)) {
       return(x)
@@ -39,7 +39,11 @@ decision_digest <- function(decision) {
     nchar(json, type = "bytes") <= 64000L,
     identical(jsonlite::parse_json(json), value)
   )
-  evidence_hash(json)
+  as.character(json)
+}
+
+decision_digest <- function(decision) {
+  evidence_hash(decision_bytes(decision))
 }
 
 # Reject duplicate keys, partial names and JSON objects masquerading as arrays.

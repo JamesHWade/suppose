@@ -202,7 +202,7 @@ workspace_heading <- function(page, pages) {
     evidence = "Synthetic coating reports \u00b7 Strength in MPa",
     batches = "Original decision replay \u00b7 Later readings excluded",
     simulation = "Separate synthetic campaign \u00b7 Simulator only",
-    history = "Simulated chromatography \u00b7 Read-only review"
+    history = "Simulated chromatography \u00b7 Decisions and evidence"
   )
   icons <- c(
     decision = "file-lines",
@@ -430,6 +430,9 @@ decision_workspace_server <- function(id, current, guard, author) {
       }
     })
     shiny::outputOptions(output, "history", suspendWhenHidden = FALSE)
+    output$decision_preview <- shiny::renderUI({
+      reassessment_preview(history$recording$preview())
+    })
     editable <- shiny::reactive(is.null(plan()) || editing())
     design <- shiny::reactive({
       shiny::req("decision" %in% pages())
@@ -550,7 +553,19 @@ decision_workspace_server <- function(id, current, guard, author) {
       }
       if (a$action %in% c("select-history", "more-history", "offline-review")) {
         shiny::req(page() == "history", !example())
+        message("")
         return(history$load(a$action, a$value, a$key))
+      }
+      if (
+        a$action %in%
+          c("preview-decision", "cancel-decision", "record-decision")
+      ) {
+        shiny::req(page() == "history", !example())
+        notice <- history$recording$act(a)
+        if (!is.null(notice)) {
+          message(notice)
+        }
+        return()
       }
       if (a$action == "report") {
         session$sendCustomMessage("suppose-study", "close")

@@ -271,7 +271,7 @@ decision_history_summary <- function(old, new, example = FALSE, review = NULL) {
   )
 }
 
-decision_history_references <- function(old, new) {
+decision_history_references <- function(old, new, preview = FALSE) {
   tag <- shiny::tags
   d <- old$decision
   input <- d$inputs[[1]]
@@ -288,12 +288,19 @@ decision_history_references <- function(old, new) {
       reference("Observation input digest", m$input_sha256),
       reference("Evidence digest", m$evidence_sha256),
       reference("Assessment digest", m$assessment_sha256),
-      reference(paste(label, "result"), result)
+      if (!is.null(result)) reference(paste(label, "result"), result)
     )
   }
   tag$details(
-    tag$summary("Evidence references"),
+    tag$summary(
+      if (preview) {
+        "All decision and evidence references"
+      } else {
+        "Evidence references"
+      }
+    ),
     tag$dl(
+      if (preview) reference("Format", d$version),
       reference("Planner", d$scope$planner),
       reference("Campaign", d$scope$campaign_id),
       reference("Campaign revision", d$scope$campaign_revision),
@@ -304,6 +311,9 @@ decision_history_references <- function(old, new) {
       reference("Decision digest", old$decision_sha256),
       reference("Policy", d$policy),
       reference("Choice", d$choice),
+      if (preview) {
+        lapply(d$alternatives, function(x) reference("Alternative", x))
+      },
       reference("Origin", d$origin),
       reference("Contract", d$evidence$contract_id),
       reference("Experiment", input$experiment_id),
@@ -311,7 +321,11 @@ decision_history_references <- function(old, new) {
       reference("Attempt", member$attempt_id),
       reference("Attempt revision", member$attempt_revision),
       reference("Attempt input digest", input$attempt_input_sha256),
-      snapshot("Original", d$evidence, old$original_result),
+      snapshot(
+        if (preview) "Corrected" else "Original",
+        d$evidence,
+        old$original_result
+      ),
       if (!is.null(new)) {
         shiny::tagList(
           snapshot("Corrected", new$correction, new$corrected_result),

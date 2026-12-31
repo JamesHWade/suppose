@@ -18,11 +18,36 @@ $(document).one("shiny:connected", function () {
     $(window).trigger("resize");
   }
   record.addEventListener("click", close);
+  // Invalidate on the first edit, even if the user types the old value back
+  // or a preview request is still in flight.
+  root.addEventListener("input", function (e) {
+    const form = e.target.closest(".reassessment");
+    if (!form?.hasAttribute("data-preview")) return;
+    form.removeAttribute("data-preview");
+    event("action", {action: "cancel-decision"});
+  });
   root.addEventListener("click", function (e) {
     const el = e.target.closest("[data-study]");
     if (!el) return;
     const {study: action, key, value} = el.dataset;
     if (action === "close") return close();
+    const form = el.closest(".reassessment");
+    if (form) {
+      const choice = form.querySelector("select");
+      const reason = form.querySelector("textarea");
+      if (action === "cancel-decision") {
+        form.removeAttribute("data-preview");
+        choice.value = reason.value = "";
+        choice.focus();
+        return event("action", {action});
+      }
+      if (action === "preview-decision") {
+        if (!choice.reportValidity() || !reason.reportValidity()) return;
+        form.setAttribute("data-preview", "");
+      }
+      if (action === "record-decision") el.disabled = true;
+      return event("action", {action, key, choice: choice.value, reason: reason.value});
+    }
     if (["history", "select-history", "more-history"].includes(action)) {
       const panel = root.querySelector("#study-history");
       panel.setAttribute("aria-busy", "true");
@@ -42,7 +67,14 @@ $(document).one("shiny:connected", function () {
   $(root).on("shiny:value", function (e) {
     if (root.hidden) return;
     requestAnimationFrame(function () {
-      if (root.hidden || !target || document.activeElement !== document.body) return;
+      if (root.hidden) return;
+      if (e.name === "study-decision_preview") {
+        root.querySelector(".reassessment[data-preview] .decision-confirmation h3")?.focus();
+      }
+      if (e.name === "study-message" && e.value && root.querySelector("#study-history")?.offsetWidth) {
+        root.scrollTop = 0;
+      }
+      if (!target || document.activeElement !== document.body) return;
       const focus = { review: "[data-page]:not([hidden]) textarea", cancel: '[data-study="review"]',
         edit: '[data-study="threshold"]', compare: '[data-study="compare"]' };
       const item = focus[target.study] ? root.querySelector(focus[target.study]) :

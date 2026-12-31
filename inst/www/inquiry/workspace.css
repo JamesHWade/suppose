@@ -68,6 +68,13 @@
   & .history-preview small {color:var(--purple);margin:4px 0 8px}
   & #study-history.recalculating, & #study-history[aria-busy=true] {visibility:hidden}
   & #study-offline {white-space:normal}
+  & .reassessment {min-width:0;border:0;padding:0}
+  & .reassessment legend {font-size:18px;font-weight:650}
+  & .reassessment label {width:100%;font-weight:600}
+  & .reassessment :is(select,textarea) {margin-top:4px}
+  & .reassessment:not([data-preview]) .decision-confirmation {display:none}
+  & .decision-confirmation {margin-top:14px;background:white;border-radius:10px;padding:16px}
+  & .decision-reason {white-space:pre-wrap}
   & .dot {border:1px solid #a39dad;border-radius:50%;width:18px;height:18px;flex:none}
   & [aria-pressed=true] .dot {border:5px solid var(--purple)}
   & .net {margin-left:auto}

@@ -49,7 +49,10 @@ To link decision history, include a \code{history} list with the trusted
 \code{record_id}, initial \code{claim_id}, independent \code{receipts} (a list), and
 absolute paths \code{python} (with measure-service installed) and \code{data_dir}
 (the member's local evidence store). Requires processx. The host must
-retain the link across sessions and authorize each member separately.}
+retain the link across sessions and authorize each member separately.
+History is read-only unless the host sets \code{history$allow_record = TRUE}
+for the session. Only the campaign owner can record a reassessment
+after a verified correction.}
 }
 \value{
 A Shiny app object.

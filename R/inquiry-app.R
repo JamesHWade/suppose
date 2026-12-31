@@ -26,6 +26,9 @@ suppose_app_packages <- c(
 #'   absolute paths `python` (with measure-service installed) and `data_dir`
 #'   (the member's local evidence store). Requires processx. The host must
 #'   retain the link across sessions and authorize each member separately.
+#'   History is read-only unless the host sets `history$allow_record = TRUE`
+#'   for the session. Only the campaign owner can record a reassessment
+#'   after a verified correction.
 #' @param record Optional existing record or JSON path. Defaults to an empty conversation.
 #'   Pass the path for an investigation saved with an offline decision.
 #' @param chat An ellmer Chat used as a provider/model configuration template, or
