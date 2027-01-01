@@ -56,12 +56,13 @@ worked_examples <- function() {
       title = "5. Forecast a rate and test it",
       tag = "Rates and forecasts",
       panel = "forecast-panel",
-      description = "Turn a belief about how many accounts will buy into forecasts, then see what complete, missing and changed results can say about them.",
+      description = "Test an adoption forecast, then open Workspace to decide whether to launch, pilot or defer the migration service.",
       provenance = "Invented accounts, orders and dates. No company's data, and no evidence about any real service.",
       steps = c(
         "Open Record > Rates and forecasts and look under Kept in the record. Expand the Belief, then the Update. The analyst expected 10% to 30% of accounts to buy a migration service at $5,000. In a pilot, 14 of 60 did. The results from interviews stay apart: 9 of 12 accounts said they would buy, but what people say never updates the rate.",
         "Expand the Scenario, not a forecast. At $6,500 the analyst assumed that 12% would buy. The model does not know what a price does, so this is a what-if with no deadline. It cannot be tested.",
         "Expand the three forecasts, frozen before anyone had an offer. In May, 13 of 80 accounts bought. That is inside the prediction interval, yet below the 20% the analyst hoped for: a forecast can hold while a hope does not. In June, 10 outcomes are not known. The 20% is reached whatever they turn out to be, but the interval is not settled. In July, 31 of 80 bought, but they were offered $4,000. That is another cohort, so it counts neither for nor against the forecast.",
+        "Open **Workspace** to replay the April decision. Set the cost of an hour to 0.25 points and compare the checks. Would another order count or a staffing warning change your choice?",
         "Try it: open Freeze a forecast and freeze one of your own, with a deadline in the future. Check your understanding: why can the 31 sales in July not confirm the forecast, however good they look? What would you need to forecast the rate at $4,000?"
       )
     )

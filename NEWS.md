@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* In the migration example, open **Workspace** to see when a staffing check could change a launch decision. `compare_migration()` and `record_migration_choice()` keep the recommendation and your reasons for choosing a different course together (#22).
+
 * Campaign owners can preview and record a new decision after a verified correction. History keeps both revisions and their evidence. The host must enable recording with `history$allow_record = TRUE` (#23).
 
 * In a linked investigation, choose **History** and select a decision to check its original evidence and any correction. You can save the investigation and the selected review in one offline file.

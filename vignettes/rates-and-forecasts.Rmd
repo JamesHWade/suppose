@@ -20,8 +20,9 @@ a service, renew a contract, or finish onboarding within 60 days.
 
 This guide follows an invented migration service from a stated range, through
 pilot orders and a what-if price scenario, to three forecasts tested against
-complete, incomplete, and changed cohorts. Every account, order, and date is
-synthetic.
+complete, incomplete, and changed cohorts. Then you'll go back to the launch
+decision and ask which measurement could change it. Every account, order,
+and date is synthetic.
 
 ## Turn an expected range into a belief
 
@@ -249,6 +250,134 @@ plot_forecast(migration$forecasts[[2]], migration$forecast_assessments[[2]])
 plot_forecast(migration$forecasts[[3]], migration$forecast_assessments[[3]])
 ```
 
+## Would another measurement change the launch decision?
+
+In April, the team would **launch** if it had to decide now. Even perfect
+knowledge of adoption would leave that choice intact. A warning about
+staffing would switch the team to a **pilot**.
+
+Go back to the point just after the 14 paid orders. The team is considering
+the same $5,000 offer for the next 80 eligible legacy accounts. Two claims
+matter over the next 60 days.
+
+* **Adoption.** The underlying purchase rate reaches 20%. The pilot update
+  gives that claim about a 64% chance. Use the 14 of 60 orders once, across
+  all three actions. Leave out the interviews, higher price scenario and
+  later forecasts and assessments.
+* **Capacity.** The team can staff at least 20 migration slots. The operations
+  lead assumes a 90% chance. There are no staffing observations. The example
+  assumes staffing is independent of demand. Even with 20 slots, the team
+  could receive more orders than it can fill.
+
+The product lead values reach and wants to avoid promising work the team
+can't deliver. If adoption reaches the target, launching earns 12 points
+and piloting earns 6. Below target those values fall to 5 and −2. A separate
+team can run the pilot. Launching with too few staff costs another 30 points.
+Deferring earns zero in either case.
+
+```{r decide-now}
+compare <- function(penalty = 30, price = 0.25, hours = 2, staffed = 0.9) {
+  compare_migration(
+    migration, penalty, points_per_hour = price,
+    author = "Tutorial product lead",
+    reason = "Reward reach, cover pilot setup and protect against overbooking.",
+    hours = hours, staffed = staffed
+  )
+}
+decision <- compare()
+round(unlist(decision$information$current$points), 2)
+```
+
+**Why check staffing first?** Adoption is more uncertain. Yet even below
+target, launch earns 5 points less the expected 3-point staffing penalty,
+beating both pilot (−2) and defer (0). Above target, launch earns 9 and pilot
+earns 6. A fresh count from 10 other accounts can sharpen the rate estimate,
+but none of the 11 possible counts changes the choice.
+
+Suppose a roster audit or a team call detects 90% of shortages and gives a
+false warning 10% of the time when staffing is adequate. A warning occurs
+18% of the time. It cuts the chance of adequate staffing to 50%, so the
+expected launch penalty rises to 15 points. Now pilot wins. A clear result
+keeps launch ahead.
+
+```{r compare-checks}
+scores <- t(vapply(decision$rows, function(check) {
+  c(hours = check$hours, gross = check$gross, cost = check$cost, net = check$net)
+}, numeric(4)))
+knitr::kable(scores, digits = 2)
+```
+
+For each possible result, compare the best response with sticking to the
+original action. Average the gain over results to get the **expected value
+of sample information**, the reduction in expected decision loss before
+cost. The order check averages over the Beta-Binomial counts. Each staffing
+check gains about 1.56 points before cost. Two hours at 0.25 points per hour
+cost 0.50, leaving 1.06 points. The checks tie. Pick at most one. Doing both
+would need a model for their joint results and would exceed the two hours
+available.
+
+### When to stop
+
+Change one input at a time. With one hour left, none of the checks fits.
+With two hours and a cost of one point per hour, they all fit but none pays
+for itself. Without a staffing model, discuss the options qualitatively.
+Without an agreed value for time, compare gross gains and hours separately.
+
+```{r stopping-reasons}
+c(
+  one_hour = compare(hours = 1)$status,
+  expensive = compare(price = 1)$status,
+  unknown_staffing = compare(staffed = NULL)$status,
+  unpriced_time = compare(price = NULL)$status
+)
+```
+
+Raise only the cost of launching short of staff to 70 points. Now the
+team would pilot if it had to decide today. The preference changed. The
+model, pilot evidence and forecast assessments stay the same.
+
+```{r change-preference}
+cautious <- compare(penalty = 70)
+stopifnot(
+  identical(decision$model$id, cautious$model$id),
+  decision$preference$id != cautious$preference$id
+)
+cautious$information$current$best
+```
+
+### Keep the recommendation and the decision
+
+Return to the 30-point penalty. The reviewer can skip both recommended
+checks and defer. Save the reason so the next person knows when to revisit
+the choice.
+
+```{r review-migration}
+reviewed <- record_migration_choice(
+  migration, decision, choice = "none", action = "defer",
+  author = "Operations reviewer",
+  reason = "Wait for the staffing review on Friday before promising any slots.",
+  reviewed = TRUE
+)
+path <- tempfile(fileext = ".json")
+write_record(reviewed, path)
+kept <- read_record(path)$migration_reviews[[1]]
+kept$comparison$recommended
+kept[c("choice", "action", "author", "reason")]
+```
+
+This example proposes a minimum record for review with a scientist. It
+keeps both claims, references to the prior, pilot orders and rate update,
+the staffing assumptions, the product lead's tradeoffs, the checks and
+their costs, and the reviewer's dated choice and reason. Saving starts no
+work. Changes to the inputs require a fresh comparison and review.
+
+Before using this reasoning elsewhere, agree on what counts as capacity,
+whether demand affects staffing, how reliable each check is and what
+new evidence should reopen the decision. The order check allows five
+accounts per staff hour and treats the 60-day wait as free. If a delay
+could cost sales, keep that comparison qualitative until you can account
+for the delay.
+
 ## Work interactively
 
 Open the same walkthrough in the workbench without an AI account:
@@ -256,6 +385,17 @@ Open the same walkthrough in the workbench without an AI account:
 ```{r open-example, eval = FALSE}
 suppose_app(suppose_worked_example("migration"))
 ```
+
+1. Open **Workspace**. Leave the penalty at 30 and set **Cost of one staff
+   hour** to **0.25 points**. Select **Compare with deciding now**.
+2. Read the response to a warning. Try one hour left, then two hours at
+   one point per hour. Compare again after each change.
+3. Restore the original settings. Choose **No check · Defer**, check the
+   reviewer's name, give a reason, confirm the review and select **Keep
+   decision**.
+4. Select **Save file**. Reopen it with `suppose_app("path/to/file.json")`
+   and expand **Saved decision** in **Workspace** to see both the tie and
+   the override.
 
 Inside `suppose_app()`, open **Rates and forecasts** (or type `/forecast`) to
 preview beliefs, scenarios, cohort CSV imports, updates, frozen forecasts, and

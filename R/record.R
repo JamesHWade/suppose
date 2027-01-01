@@ -203,10 +203,10 @@ validate_record <- function(x) {
       !is.numeric(x$schema_version) ||
       length(x$schema_version) != 1L ||
       is.na(x$schema_version) ||
-      !x$schema_version %in% 1:22
+      !x$schema_version %in% 1:23
   ) {
     abort_suppose(
-      "Unsupported bundle schema; this version reads schemas 1 through 22.",
+      "Unsupported bundle schema; this version reads schemas 1 through 23.",
       "schema"
     )
   }
@@ -219,6 +219,7 @@ validate_record <- function(x) {
           "observations",
           "review_evidence",
           "batch_reviews",
+          "migration_reviews",
           "updates",
           "support_updates",
           "analyses",
@@ -310,6 +311,7 @@ validate_record <- function(x) {
   validate_model_worlds(x)
   validate_cohort_evidence(x)
   validate_rates(x)
+  validate_migration_reviews(x)
   validate_forecasts(x)
   validate_projections(x)
   validate_projection_choices(x)
@@ -443,6 +445,10 @@ restore_record_types <- function(z) {
           "suppose_review_evidence",
           "suppose_batch_review",
           "suppose_batch_comparison",
+          "suppose_migration_comparison",
+          "suppose_migration_model",
+          "suppose_migration_preference",
+          "suppose_migration_review",
           "suppose_update",
           "suppose_update_entry",
           "suppose_support_commitment",
@@ -531,6 +537,7 @@ restore_record_types <- function(z) {
       suppose_rate_judgment = c("observed", "issues"),
       suppose_rate_prior = "notes",
       suppose_rate_update = "notes",
+      suppose_migration_comparison = "recommended",
       suppose_projection = c("concerns", "warnings"),
       character()
     )

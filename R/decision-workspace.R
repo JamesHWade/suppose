@@ -1,5 +1,5 @@
 # The workspace and the advanced forms share one record and one write guard.
-# The quick comparisons apply only to the synthetic coating example.
+# Quick comparisons apply only to their respective worked examples.
 workspace_example_link <- function() {
   shiny::tags$a(
     href = "?suppose_example=regression",
@@ -34,6 +34,9 @@ workspace_latest <- function(entries) {
 }
 
 workspace_sections <- function(x, connected) {
+  if (migration_example(x)) {
+    return("migration")
+  }
   if (!coating_example(x)) {
     return("start")
   }
@@ -181,6 +184,7 @@ decision_workspace_ui <- function(id) {
           )
         )
       ),
+      panel("migration", migration_ui(ns("migration"))),
       panel("history", shiny::uiOutput(ns("history")))
     )
   )
@@ -189,6 +193,7 @@ decision_workspace_ui <- function(id) {
 workspace_heading <- function(page, pages) {
   t <- shiny::tags
   titles <- c(
+    migration = "Launch, pilot or defer?",
     start = "What do you want to find out?",
     decision = "Is the hotter cure worth it?",
     evidence = "What changed in the lab?",
@@ -197,6 +202,7 @@ workspace_heading <- function(page, pages) {
     history = "What changed after the decision?"
   )
   subtitles <- c(
+    migration = "April decision \u00b7 80 eligible accounts \u00b7 $5,000 offer \u00b7 60 days",
     start = "Choose where to begin.",
     decision = "140 \u00b0C or 160 \u00b0C \u00b7 60 minutes per cure \u00b7 Six independent preparations",
     evidence = "Synthetic coating reports \u00b7 Strength in MPa",
@@ -217,6 +223,7 @@ workspace_heading <- function(page, pages) {
         page,
         start = "Suppose",
         history = "Decision history",
+        migration = "Synthetic migration service",
         "Synthetic coating study"
       )
     ),
@@ -226,7 +233,7 @@ workspace_heading <- function(page, pages) {
       `aria-label` = "Study sections",
       if (page == "history") {
         workspace_button("back", "Back to inquiry")
-      } else if (page != "start") {
+      } else if (!page %in% c("start", "migration")) {
         lapply(pages, function(p) {
           workspace_button(
             "page",
@@ -407,6 +414,16 @@ decision_workspace_server <- function(id, current, guard, author) {
       compact = TRUE
     )
     simulation_server(input, output, session, simulation_record, guard, follow)
+    migration_server(
+      "migration",
+      current,
+      guard,
+      author,
+      shiny::reactive({
+        openings()
+        page() == "migration"
+      })
+    )
     output$can_save <- shiny::reactive(!is.null(current()))
     shiny::outputOptions(output, "can_save", suspendWhenHidden = FALSE)
     output$project <- shiny::renderText(
