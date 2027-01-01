@@ -112,6 +112,7 @@ reference:
   - commit_forecast
   - assess_forecast
   - plot_forecast
+  - compare_migration
 - title: Commit and assess
   desc: Freeze predictions before outcomes are examined and assess complete future cohorts without refitting.
   contents:

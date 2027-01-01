@@ -21,6 +21,9 @@ $(document).one("shiny:connected", function () {
   // Invalidate on the first edit, even if the user types the old value back
   // or a preview request is still in flight.
   root.addEventListener("input", function (e) {
+    if (e.target.closest("[data-page=migration] aside")) {
+      return event("migration-edited", true);
+    }
     const form = e.target.closest(".reassessment");
     if (!form?.hasAttribute("data-preview")) return;
     form.removeAttribute("data-preview");
@@ -31,6 +34,13 @@ $(document).one("shiny:connected", function () {
     if (!el) return;
     const {study: action, key, value} = el.dataset;
     if (action === "close") return close();
+    // Text input updates can still be waiting when the user clicks Keep.
+    if (action === "keep-migration") {
+      const field = id => root.querySelector("#study-migration-" + id);
+      return event("migration-submit", {key, choice: field("choice").value,
+        reviewer: field("reviewer").value,
+        reason: field("reason").value, confirmed: field("confirmed").checked});
+    }
     const form = el.closest(".reassessment");
     if (form) {
       const choice = form.querySelector("select");
@@ -70,6 +80,9 @@ $(document).one("shiny:connected", function () {
       if (root.hidden) return;
       if (e.name === "study-decision_preview") {
         root.querySelector(".reassessment[data-preview] .decision-confirmation h3")?.focus();
+      }
+      if (e.name === "study-migration-results" && e.value) {
+        root.querySelector("#study-migration-results h3")?.focus();
       }
       if (e.name === "study-message" && e.value && root.querySelector("#study-history")?.offsetWidth) {
         root.scrollTop = 0;
