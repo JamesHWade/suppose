@@ -365,14 +365,14 @@ decision_workspace_server <- function(id, current, guard, author) {
       openings()
       current()
     })
-    open <- function() {
+    open <- function(show_panel = TRUE) {
       entries <- current()$batch_reviews
       follow(if (length(entries) == 1) entries[[1]]$id)
       openings(shiny::isolate(openings()) + 1L)
       threshold(7)
       setups(1)
       editing(FALSE)
-      show(workspace_landing(current(), connected))
+      if (show_panel) show(workspace_landing(current(), connected))
     }
     shiny::observeEvent(input$open, open())
     shiny::observeEvent(input$history_open, show("history"))
@@ -382,7 +382,7 @@ decision_workspace_server <- function(id, current, guard, author) {
       history$clear()
       if ("decision" %in% pages()) {
         shinychat::chat_drawer_hide("inquiry", session = session$rootScope())
-        open()
+        open(is.null(inquiry_opening(current())))
       }
     }
     shiny::observeEvent(
@@ -400,7 +400,7 @@ decision_workspace_server <- function(id, current, guard, author) {
       ignoreNULL = FALSE
     )
     if (coating_example(shiny::isolate(current()))) {
-      shiny::isolate(open())
+      shiny::isolate(open(is.null(inquiry_opening(current()))))
     }
     planner_review_server(input, output, session, current, guard, function() {
       if (!editing() && page() == "decision") plan()$id

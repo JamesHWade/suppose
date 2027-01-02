@@ -13,6 +13,7 @@ inquiry_history_binding <- function(
   assistant,
   decision_cards,
   question_cards,
+  evidence,
   busy,
   safely,
   capture_activity,
@@ -69,6 +70,7 @@ inquiry_history_binding <- function(
         session$onFlushed(
           function() {
             shiny::isolate(restore_forms(saved$forms, saved$record))
+            evidence$restore()
           },
           once = TRUE
         )
@@ -222,17 +224,27 @@ inquiry_history_binding <- function(
     } else {
       shinychat::chat_clear("inquiry")
     }
+    # Only shorten our own walkthrough when someone has since saved a choice.
+    # Keep every user's turn and the complete lesson in the portable record.
+    lessons <- if (!is.null(inquiry_opening(shiny::isolate(current())))) {
+      vapply(worked_examples(), worked_lesson, "")
+    }
     for (m in assistant$messages) {
+      if (identical(m$role, "assistant") && m$text %in% lessons) {
+        next
+      }
       shinychat::chat_append("inquiry", m$text, role = m$role)
     }
     if (!is.null(agent$client)) {
       agent$client$set_turns(inquiry_turns(assistant$messages))
     }
+    evidence$restore()
   }
   # An initial record's conversation, unless a saved conversation was selected.
   restore_initial <- function() {
     if (
-      length(assistant$messages) &&
+      (length(assistant$messages) ||
+        !is.null(inquiry_opening(shiny::isolate(current())))) &&
         (is.null(agent$chat) ||
           is.null(history_dir) ||
           is.null(agent$chat$history$conversation_id()))
@@ -312,6 +324,10 @@ inquiry_history_binding <- function(
           transcript(assistant$messages)
           reset_runtime()
           restore_chat()
+          if (!is.null(inquiry_opening(out))) {
+            shinychat::chat_drawer_hide("inquiry", session = session)
+            session$sendCustomMessage("suppose-study", "close")
+          }
           status(
             "Conversation and record reopened. Stored results were not recomputed."
           )

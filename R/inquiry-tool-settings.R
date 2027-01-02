@@ -86,6 +86,7 @@ inquiry_draft_annotations <- function() {
 inquiry_permissions <- function(bundles, working_dir) {
   core <- c(
     "read_inquiry",
+    "show_evidence",
     "propose_interpretation",
     "propose_normal_contrast",
     "preview_proposal",

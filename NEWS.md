@@ -1,5 +1,7 @@
 # suppose (development version)
 
+* Open a reviewed migration, batch or study plan in `suppose_app()` to see the choice and the reviewer's reason in chat. The assistant can show saved comparisons and corrected readings inline. Explore a different staffing assumption alongside the saved one without changing the record.
+
 * In the migration example, open **Workspace** to see when a staffing check could change a launch decision. `compare_migration()` and `record_migration_choice()` keep the recommendation and your reasons for choosing a different course together (#22).
 
 * Campaign owners can preview and record a new decision after a verified correction. History keeps both revisions and their evidence. The host must enable recording with `history$allow_record = TRUE` (#23).

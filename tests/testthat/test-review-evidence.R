@@ -76,6 +76,16 @@ test_that("a correction, retry and repeated reading keep their scientific identi
   expect_identical(object_id(x), object_id(reopened))
   rows <- evidence_rows(reopened)
   expect_length(rows, 4)
+  chat <- inquiry_evidence(reopened, "readings")$groups[[1]]
+  expect_identical(
+    chat$summary,
+    "3 active readings \u00b7 2 of 6 independent preparations"
+  )
+  expect_identical(
+    vapply(chat$versions, function(r) r$active, logical(1)),
+    c(FALSE, TRUE, TRUE, TRUE)
+  )
+  expect_identical(chat$versions[[2]]$supersedes, chat$versions[[1]]$result_id)
   expect_identical(rows[[2]]$supersedes, rows[[1]]$result_id)
   expect_identical(rows[[2]]$measurement_id, rows[[1]]$measurement_id)
   expect_equal(

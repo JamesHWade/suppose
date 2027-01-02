@@ -291,7 +291,7 @@ test_that("every advertised core inquiry tool is permitted", {
 test_that("inquiry tools declare that they stay inside the session", {
   skip_if_not_installed("ellmer")
   session <- form_session(suppose_example())$session
-  reads <- c("read_inquiry", "preview_proposal")
+  reads <- c("read_inquiry", "preview_proposal", "show_evidence")
   for (tool in session$tools(NULL)) {
     annotations <- tool@annotations
     expect_identical(annotations$open_world_hint, FALSE, info = tool@name)

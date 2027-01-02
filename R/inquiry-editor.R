@@ -328,8 +328,7 @@ inquiry_editor_server <- function(
     )
   })
   shiny::outputOptions(output, "review_controls", suspendWhenHidden = FALSE)
-  shiny::observeEvent(
-    input$accept,
+  accept <- function(author, reason, challenge, confirmed) {
     safely({
       busy()
       if (!is.null(proposal())) {
@@ -344,7 +343,7 @@ inquiry_editor_server <- function(
           "stale"
         )
       }
-      if (!isTRUE(input$reviewed)) {
+      if (!isTRUE(confirmed)) {
         abort_suppose(
           "Confirm that you reviewed the retained interpretation.",
           "review"
@@ -364,11 +363,15 @@ inquiry_editor_server <- function(
       } else {
         accept_revision
       }
-      current(fn(current(), input$author, input$review_reason, input$challenge))
+      current(fn(current(), author, reason, challenge))
       status(
         "Review recorded. Save the conversation and record to reopen them later."
       )
     })
+  }
+  shiny::observeEvent(
+    input$accept,
+    accept(input$author, input$review_reason, input$challenge, input$reviewed)
   )
   output$revision_picker <- shiny::renderUI({
     if (is.null(current())) {
@@ -430,5 +433,5 @@ inquiry_editor_server <- function(
     ),
     collapse = "\n\n"
   ))
-  list(change_proposal = change_proposal)
+  list(accept = accept, change_proposal = change_proposal)
 }

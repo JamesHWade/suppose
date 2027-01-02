@@ -33,6 +33,25 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(12)
         text = ('LOCAL FIXTURE: I proposed a definition of finishing sooner. Which meetings and which period do you have in mind?'
                 if user != CORRECT else 'LOCAL FIXTURE: The proposed interpretation now names next quarter and preserving coordination quality. Review it before applying.')
+        if user == "Fixture: compare the preview with the saved study.":
+            # Exercise the actual system message, tool schema and tool result.
+            system = next(m['content'] for m in messages if m['role'] in ['system', 'developer'])
+            if isinstance(system, list):
+                system = '\n'.join(x.get('text', '') for x in system)
+            state = json.loads(system.split('<suppose-current-state>\n')[-1].split('\n')[0])
+            assert 'checks' in state['inline_views']
+            assert state['latest_migration_review'][0]['action'] == 'defer'
+            assert state['exploration']['saved']['staffed'] == 0.9
+            preview = state['exploration']['temporary']
+            assert preview['staffed'] == 0.75
+            if messages[-1]['role'] != 'tool':
+                assert any(t['function']['name'] == 'show_evidence' for t in request['tools'])
+                args = dict(view='checks', staffed=preview['staffed'])
+                tools = [dict(index=0, id='fixture_checks', type='function',
+                              function=dict(name='show_evidence', arguments=json.dumps(args)))]
+            else:
+                assert 'roster' in str(messages[-1]['content'])
+                text = 'LOCAL FIXTURE: The comparison used both staffing assumptions.'
         delta = {'role': 'assistant'}
         if tools:
             delta['tool_calls'] = tools

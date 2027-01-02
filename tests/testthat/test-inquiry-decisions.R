@@ -143,6 +143,8 @@ test_that("batch replays stay with the reviewed source plan after a later choice
   turn <- decision_turn(x)
   expect_equal(turn$state$retained_counts$research_designs, 2)
   expect_equal(turn$state$retained_counts$batch_reviews, 2)
+  expect_identical(inquiry_evidence(x, "batch")$source_plan$id, original)
+  expect_identical(inquiry_evidence(x, "plan")$review$choice, "none")
   plan <- turn$state$latest_research_design[[1]]
   expect_identical(plan$choice, "none")
   expect_identical(plan$design$source_plan_id, original)

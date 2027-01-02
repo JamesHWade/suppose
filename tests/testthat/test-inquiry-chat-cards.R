@@ -66,11 +66,35 @@ test_that("inline decisions apply only their own completed draft and survive his
       )
       expect_match(
         output[[newer$key]]$html,
-        "Review and accept in Record",
+        "Review this interpretation",
         fixed = TRUE
       )
       do.call(session$setInputs, setNames(list(2), paste0(newer$key, "_apply")))
       expect_length(state$record()$revisions, 2)
+      # Review the retained interpretation, including its exact target, in the conversation.
+      inline <- function(...) {
+        values <- list(...)
+        names(values) <- paste0(newer$key, "_", names(values))
+        do.call(session$setInputs, values)
+      }
+      session$setInputs(
+        wording = "The coating could improve performance",
+        target = "Coating performance"
+      )
+      inline(
+        author = "Reviewer",
+        why = "This captures our question.",
+        challenge = "No effect.",
+        confirmed = FALSE,
+        accept = 1
+      )
+      expect_null(state$record()$revisions[[2]]$acceptance)
+      inline(confirmed = TRUE, accept = 2)
+      accepted <- state$record()$revisions[[2]]$acceptance
+      expect_identical(accepted$author, "Reviewer")
+      expect_identical(accepted$reason, "This captures our question.")
+      inline(why = "Duplicate", accept = 3)
+      expect_identical(state$record()$revisions[[2]]$acceptance, accepted)
       declined <- make_draft()
       do.call(
         session$setInputs,

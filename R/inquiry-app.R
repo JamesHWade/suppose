@@ -296,6 +296,7 @@ suppose_app <- function(
     ),
     footer = shiny::tags$div(
       class = "inquiry-footer",
+      shiny::uiOutput("evidence_focus", inline = TRUE),
       shiny::tags$div(
         class = "footer-tools",
         shiny::actionButton(
@@ -311,6 +312,7 @@ suppose_app <- function(
         shiny::actionButton("open_tools", "Tools"),
         shiny::uiOutput("runtime_badge", inline = TRUE),
         shiny::actionButton("open_examples", "Examples"),
+        shiny::uiOutput("study_brief", inline = TRUE),
         shiny::actionButton("study-open", "Workspace"),
         shiny::actionButton("study-history_open", "History"),
         shiny::actionButton("open_world", "Model worlds"),
@@ -341,8 +343,8 @@ suppose_app <- function(
     decision_workspace_ui("study"),
     suppose_dependency(
       "inquiry",
-      stylesheet = c("inquiry.css", "workspace.css"),
-      script = c("inquiry.js", "workspace.js")
+      stylesheet = c("inquiry.css", "workspace.css", "evidence.css"),
+      script = c("inquiry.js", "workspace.js", "evidence.js")
     )
   )
   shiny::shinyApp(ui, function(input, output, session) {
@@ -476,7 +478,13 @@ inquiry_state <- function(input, initial) {
     proposal = shiny::reactiveVal(NULL),
     editing_proposal = shiny::reactiveVal(NULL),
     forms = shiny::reactiveVal(list()),
-    status = shiny::reactiveVal("Your record takes shape as we talk."),
+    status = shiny::reactiveVal(
+      if (!is.null(inquiry_opening(initial))) {
+        "Exploring leaves the saved decision unchanged."
+      } else {
+        "Your record takes shape as we talk."
+      }
+    ),
     transcript = shiny::reactiveVal(list()),
     runtime_activity = shiny::reactiveVal(inquiry_saved_activity(initial)),
     model_version = shiny::reactiveVal(0L)
@@ -535,7 +543,13 @@ inquiry_server <- function(
     },
     provider = if (is.null(agent$client)) "local" else "deputy",
     general = TRUE,
-    result_display = function(...) decision_cards$decorate(...),
+    result_display = function(name, args, result, id, value) {
+      if (identical(name, "show_evidence")) {
+        evidence$decorate(result, value)
+      } else {
+        decision_cards$decorate(name, args, result, id, value)
+      }
+    },
     get_form_state = function() {
       if (is.null(form_controls)) {
         return(list())
@@ -574,6 +588,14 @@ inquiry_server <- function(
       )
     }
   }
+  evidence <- inquiry_evidence_binding(
+    input,
+    output,
+    session,
+    current,
+    busy,
+    safely
+  )
   shiny::observeEvent(input$toggle_record, {
     # A drawer click during startup can precede the initial workspace message.
     session$sendCustomMessage("suppose-study", "close")
@@ -659,7 +681,7 @@ inquiry_server <- function(
         ))
         client$set_system_prompt(inquiry_context_prompt(
           client$get_system_prompt(),
-          inquiry_context_summary(assistant$request)
+          evidence$context(assistant$request)
         ))
         status(
           "Thinking through your question. Suggestions will appear for review when the response finishes."
@@ -700,7 +722,8 @@ inquiry_server <- function(
     },
     act = function(action, request_id) {
       editor$change_proposal(action, request_id)
-    }
+    },
+    review = function(...) editor$accept(...)
   )
   question_cards <- inquiry_question_cards(
     input,
@@ -728,6 +751,7 @@ inquiry_server <- function(
     assistant,
     decision_cards,
     question_cards,
+    evidence,
     busy,
     safely,
     capture_activity = function() lifecycle$capture_activity(),

@@ -49,6 +49,7 @@ inquiry_tool_text <- function(text, class = NULL) {
 inquiry_tool_choices <- function(tools) {
   labels <- c(
     read_inquiry = "Read the inquiry",
+    show_evidence = "Show evidence in chat",
     draft_measurements = "Prepare table import",
     draft_model_extension = "Prepare model extension review",
     draft_sensitivity = "Prepare sensitivity review",

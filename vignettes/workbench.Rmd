@@ -115,8 +115,10 @@ to the selected model provider.
 1. Start with a question or edit one of the optional starting points.
 2. Clarify the outcome, scope, assumptions, and open questions in conversation.
 3. Expand **Review details** on a suggestion. Apply it, correct it, or decline it.
-4. In **Record**, say why the retained interpretation expresses your meaning and
-   what could change your mind.
+4. On the applied revision, choose **Review this interpretation**. Say why it
+   expresses your meaning and what could change your mind. Confirm the review
+   before accepting. For a numerical candidate, **Review and accept in Record**
+   opens the full model review.
 
 Applying creates a revision. Accepting its interpretation is a separate review.
 Assistant ideas stay under **Ideas to consider** until you choose to adopt them.
@@ -232,6 +234,29 @@ Optional tool bundles start disabled. File writes use the chosen working folder;
 write or use the network. Turn them on only for work you trust.
 **Settings** controls request, tool, token, and estimated-cost limits; token and
 cost limits can overshoot by one response. **Activity** shows usage and outcomes.
+
+## Pick up a colleague's study
+
+When you open a reviewed migration decision, batch decision or study plan,
+chat shows the choice, who made it and why. If the team changed its mind,
+the preceding review in that history appears alongside the latest one.
+**Saved decision** brings the choice back into view.
+
+With a model connected, try asking "What could change the decision?" The
+assistant can answer in words or show a comparison in chat. The controls
+also work in local guide mode. In the migration example, choose **What could
+change this?**, move the staffing slider and select **Compare**. Suppose
+keeps the saved assumption visible next to the preview. Ask "Is it worth
+checking?" or select the button below the plot to compare expected gains and
+staff hours. You need an explicit hourly price to compare net values.
+
+**Clear** removes the current exploration from the next turn's record summary.
+Earlier messages stay in the conversation. A different record or a restored
+session starts from the saved assumptions. A preview never changes a review.
+
+For a coating study with attached measurements, choose **Inspect readings**.
+A correction replaces the earlier value for that reading. Both versions stay
+visible. Repeated readings of one preparation count as one preparation.
 
 ## Return to your work
 
