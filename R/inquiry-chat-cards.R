@@ -1,6 +1,6 @@
 inquiry_suggestion_prompt <- function() {
   paste(
-    "For most substantive replies, end with two or three useful, distinct next-step suggestions.",
+    "Offer a next step only when it would help the person.",
     "Use shinychat's native suggestion cards: a Markdown list whose items each contain",
     "one <span class=\"suggestion submit\" title=\"Short action label\">First-person prompt to send</span>.",
     "Put explanations in preceding prose. Start a separate suggestions-only list; never mix ordinary list items with suggestions.",
@@ -67,22 +67,40 @@ inquiry_card_view <- function(key, entries, proposal, record, running) {
     NA_integer_
   }
   revs <- record$revisions %||% list()
-  needs_review <- !is.na(applied_num) &&
+  needs_review <- newest &&
+    !is.na(applied_num) &&
     applied_num == length(revs) &&
     is.null(revs[[applied_num]]$acceptance) &&
-    is.null(proposal) &&
-    !running
+    is.null(proposal)
   list(
-    wording = if (ready) proposal$claim$wording else entry$wording,
+    wording = if (ready) {
+      proposal$claim$wording
+    } else if (!is.na(applied_num) && newest) {
+      revs[[applied_num]]$claim$wording
+    } else {
+      entry$wording
+    },
+    retained = if (needs_review && is.null(revs[[applied_num]]$candidate)) {
+      revs[[applied_num]]$claim
+    },
     visual = !is.null(entry$visual),
     proposal = if (ready) proposal,
     needs_review = needs_review,
     note = if (ready) {
       NULL
-    } else if (running) {
+    } else if (running && !needs_review) {
       "Available after the response finishes."
     } else if (!newest) {
       "Updated by a later draft in this response."
+    } else if (
+      !is.na(applied_num) && !is.null(revs[[applied_num]]$acceptance)
+    ) {
+      paste0(
+        state,
+        ". Reviewed by ",
+        revs[[applied_num]]$acceptance$author,
+        "."
+      )
     } else {
       state
     }
@@ -106,7 +124,14 @@ inquiry_card_ui <- function(key, view) {
   shiny::tags$section(
     class = paste("inquiry-chat-decision", state_class),
     `aria-label` = "Interpretation decision",
-    shiny::tags$p(class = "hint decision-kicker", "Proposed interpretation"),
+    shiny::tags$p(
+      class = "hint decision-kicker",
+      if (state_class == "is-applied") {
+        "Retained interpretation"
+      } else {
+        "Proposed interpretation"
+      }
+    ),
     shiny::tags$p(class = "decision-wording", view$wording),
     if (view$visual) {
       shiny::tagList(
@@ -130,6 +155,7 @@ inquiry_card_ui <- function(key, view) {
           class = "hint",
           "Apply adds a revision. It does not accept the interpretation as reviewed or adopt the suggested ideas."
         ),
+        shiny::textInput(paste0(key, "_apply_as"), "Apply as", value = "You"),
         shiny::tags$div(
           class = "inquiry-chat-actions",
           shiny::actionButton(
@@ -157,11 +183,42 @@ inquiry_card_ui <- function(key, view) {
           class = "hint decision-status",
           view$note
         ),
-        shiny::tags$button(
-          type = "button",
-          class = "btn btn-sm btn-outline-primary inquiry-open-review",
-          "Review and accept in Record"
-        )
+        if (!is.null(view$retained)) {
+          shiny::tags$details(
+            shiny::tags$summary("Review this interpretation"),
+            inquiry_fields(view$retained),
+            shiny::textInput(
+              paste0(key, "_author"),
+              "Reviewer",
+              value = ""
+            ),
+            shiny::textAreaInput(
+              paste0(key, "_why"),
+              "Why does this express your meaning?",
+              width = "100%"
+            ),
+            shiny::textAreaInput(
+              paste0(key, "_challenge"),
+              "What could change your mind?",
+              width = "100%"
+            ),
+            shiny::checkboxInput(
+              paste0(key, "_confirmed"),
+              "I reviewed this interpretation for meaning."
+            ),
+            shiny::actionButton(
+              paste0(key, "_accept"),
+              "Accept this interpretation",
+              class = "btn-primary"
+            )
+          )
+        } else {
+          shiny::tags$button(
+            type = "button",
+            class = "btn btn-sm btn-outline-primary inquiry-open-review",
+            "Review and accept in Record"
+          )
+        }
       )
     } else {
       shiny::tags$p(
@@ -180,7 +237,8 @@ inquiry_chat_cards <- function(
   proposal,
   record,
   running,
-  act
+  act,
+  review
 ) {
   cards <- shiny::reactiveVal(list())
   # Per card: its view, prior visual, observers and output IDs. A card's
@@ -255,7 +313,11 @@ inquiry_chat_cards <- function(
                   "stale"
                 )
               }
-              act(selected_action, entry$request_id)
+              act(
+                selected_action,
+                entry$request_id,
+                input[[paste0(key, "_apply_as")]] %||% "You"
+              )
             },
             error = function(e) {
               shiny::showNotification(
@@ -268,10 +330,33 @@ inquiry_chat_cards <- function(
         ignoreInit = TRUE
       )
     })
+    accept <- shiny::observeEvent(
+      input[[paste0(key, "_accept")]],
+      {
+        if (!isTRUE(input[[paste0(key, "_accept")]] > 0)) {
+          return()
+        }
+        # Recompute eligibility now, including proposal, revision and turn state.
+        if (is.null(view_of(key, inputs())$retained)) {
+          shiny::showNotification(
+            "Review the current revision before accepting it.",
+            type = "error"
+          )
+          return()
+        }
+        review(
+          input[[paste0(key, "_author")]],
+          input[[paste0(key, "_why")]],
+          input[[paste0(key, "_challenge")]],
+          input[[paste0(key, "_confirmed")]]
+        )
+      },
+      ignoreInit = TRUE
+    )
     registered[[key]] <- list(
       view = view,
       visual = visual,
-      observers = c(actions, prior$observers),
+      observers = c(actions, list(accept), prior$observers),
       outputs = c(key, prior$outputs)
     )
     invisible(NULL)

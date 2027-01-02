@@ -25,11 +25,11 @@ inquiry_new_agent <- function(chat_factory, agent_factory) {
 }
 
 # A new agent starts from Suppose's prompt and the visible transcript.
-inquiry_prepare_agent <- function(client, messages) {
+inquiry_prepare_agent <- function(client, messages, record = NULL) {
   if (!is.null(client)) {
     client$set_system_prompt(inquiry_prompt())
     if (length(messages)) {
-      client$set_turns(inquiry_turns(messages))
+      client$set_turns(inquiry_turns(messages, record))
     }
   }
   invisible(client)
@@ -76,7 +76,10 @@ inquiry_agent_lifecycle <- function(
       transfer_inquiry_session(agent$client, new_agent)
     } else {
       new_agent$set_system_prompt(inquiry_prompt())
-      new_agent$set_turns(inquiry_turns(assistant$messages))
+      new_agent$set_turns(inquiry_turns(
+        assistant$messages,
+        shiny::isolate(current())
+      ))
     }
     if (!is.null(agent$chat)) {
       # Rebinding native history must not replay the last new/select/edit event.

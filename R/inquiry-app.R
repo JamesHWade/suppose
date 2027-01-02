@@ -240,9 +240,17 @@ suppose_app <- function(
     window_title = "Suppose | Talk through a problem",
     toolbar_global = NULL,
     sidebar = TRUE,
+    # A history-enabled composer waits for a server to accept every input.
+    # The local guide has no chat_server() and handles its own input.
+    history = !is.null(history_dir) &&
+      (!is.null(chat_factory) || !is.null(agent_factory)),
     theme = suppose_theme(),
     allow_attachments = FALSE,
-    placeholder = "I have a hunch that\u2026",
+    placeholder = if (!is.null(inquiry_opening(record))) {
+      "Ask about this study or leave a note\u2026"
+    } else {
+      "I have a hunch that\u2026"
+    },
     greeting = shiny::tags$div(
       class = "welcome",
       suppose_brand_mark(),
@@ -296,6 +304,7 @@ suppose_app <- function(
     ),
     footer = shiny::tags$div(
       class = "inquiry-footer",
+      shiny::uiOutput("evidence_focus", inline = TRUE),
       shiny::tags$div(
         class = "footer-tools",
         shiny::actionButton(
@@ -311,6 +320,7 @@ suppose_app <- function(
         shiny::actionButton("open_tools", "Tools"),
         shiny::uiOutput("runtime_badge", inline = TRUE),
         shiny::actionButton("open_examples", "Examples"),
+        shiny::uiOutput("study_brief", inline = TRUE),
         shiny::actionButton("study-open", "Workspace"),
         shiny::actionButton("study-history_open", "History"),
         shiny::actionButton("open_world", "Model worlds"),
@@ -341,8 +351,8 @@ suppose_app <- function(
     decision_workspace_ui("study"),
     suppose_dependency(
       "inquiry",
-      stylesheet = c("inquiry.css", "workspace.css"),
-      script = c("inquiry.js", "workspace.js")
+      stylesheet = c("inquiry.css", "workspace.css", "evidence.css"),
+      script = c("inquiry.js", "workspace.js", "evidence.js")
     )
   )
   shiny::shinyApp(ui, function(input, output, session) {
@@ -476,7 +486,13 @@ inquiry_state <- function(input, initial) {
     proposal = shiny::reactiveVal(NULL),
     editing_proposal = shiny::reactiveVal(NULL),
     forms = shiny::reactiveVal(list()),
-    status = shiny::reactiveVal("Your record takes shape as we talk."),
+    status = shiny::reactiveVal(
+      if (!is.null(inquiry_opening(initial))) {
+        "Exploring leaves the saved decision unchanged."
+      } else {
+        "Your record takes shape as we talk."
+      }
+    ),
     transcript = shiny::reactiveVal(list()),
     runtime_activity = shiny::reactiveVal(inquiry_saved_activity(initial)),
     model_version = shiny::reactiveVal(0L)
@@ -522,6 +538,13 @@ inquiry_server <- function(
   agent <- new.env(parent = emptyenv())
   agent$client <- safely(inquiry_new_agent(chat_factory, agent_factory))
   agent$chat <- NULL
+  if (
+    is.null(chat_factory) &&
+      is.null(agent_factory) &&
+      !is.null(inquiry_opening(initial))
+  ) {
+    status("Explore the study here. Connect a model for answers in chat.")
+  }
   # Controllers created below, which earlier callbacks reach once they exist.
   decision_cards <- question_cards <- lifecycle <- controls <- NULL
   editor <- form_controls <- NULL
@@ -535,7 +558,13 @@ inquiry_server <- function(
     },
     provider = if (is.null(agent$client)) "local" else "deputy",
     general = TRUE,
-    result_display = function(...) decision_cards$decorate(...),
+    result_display = function(name, args, result, id, value) {
+      if (identical(name, "show_evidence")) {
+        evidence$decorate(result, value)
+      } else {
+        decision_cards$decorate(name, args, result, id, value)
+      }
+    },
     get_form_state = function() {
       if (is.null(form_controls)) {
         return(list())
@@ -563,17 +592,27 @@ inquiry_server <- function(
   assistant$messages <- initial$conversation %||%
     latest_initial_messages(initial)
   transcript(assistant$messages)
-  busy <- function() {
+  busy <- function(
+    message = "Finish or cancel the response before changing the record."
+  ) {
     if (
       assistant$phase == "running" ||
         (!is.null(agent$chat) && agent$chat$status() == "streaming")
     ) {
       abort_suppose(
-        "Finish or cancel the response before changing the record.",
+        message,
         "busy"
       )
     }
   }
+  evidence <- inquiry_evidence_binding(
+    input,
+    output,
+    session,
+    current,
+    function() busy("Finish or cancel the response before switching evidence."),
+    safely
+  )
   shiny::observeEvent(input$toggle_record, {
     # A drawer click during startup can precede the initial workspace message.
     session$sendCustomMessage("suppose-study", "close")
@@ -611,7 +650,11 @@ inquiry_server <- function(
   output$model_label <- shiny::renderText({
     model_version()
     if (is.null(agent$client)) {
-      "Local guide"
+      if (!is.null(inquiry_opening(current()))) {
+        "Local guide \u00b7 Connect AI"
+      } else {
+        "Local guide"
+      }
     } else if (grepl("muse", agent$client$get_model())) {
       "Muse \u25be"
     } else {
@@ -619,7 +662,7 @@ inquiry_server <- function(
     }
   })
   output$status <- shiny::renderText(status())
-  inquiry_prepare_agent(agent$client, assistant$messages)
+  inquiry_prepare_agent(agent$client, assistant$messages, initial)
   shiny::observeEvent(
     input$inquiry_user_input,
     safely({
@@ -659,7 +702,7 @@ inquiry_server <- function(
         ))
         client$set_system_prompt(inquiry_context_prompt(
           client$get_system_prompt(),
-          inquiry_context_summary(assistant$request)
+          evidence$context(assistant$request)
         ))
         status(
           "Thinking through your question. Suggestions will appear for review when the response finishes."
@@ -673,16 +716,25 @@ inquiry_server <- function(
         } else {
           "What evidence would make you reconsider this belief?"
         }
-        response <- paste(
-          "Local guide: I saved your message. A model is not connected, so I haven't interpreted it automatically.",
-          question,
-          "You can organize your answer in 'Edit the interpretation yourself'."
-        )
+        reviewed_study <- !is.null(inquiry_opening(current()))
+        response <- if (reviewed_study) {
+          "I saved your question in this chat. Choose Connect AI to ask a model, or use Saved decision to explore the evidence here."
+        } else {
+          paste(
+            "Local guide: I saved your message. A model is not connected, so I haven't interpreted it automatically.",
+            question,
+            "You can organize your answer in 'Edit the interpretation yourself'."
+          )
+        }
         assistant$finish(id, response)
         transcript(assistant$messages)
         shinychat::chat_append("inquiry", response)
         status(
-          "Message retained. Use the editor to organize your interpretation, or connect a model for conversational help."
+          if (reviewed_study) {
+            "Local guide is on. The saved decision is unchanged."
+          } else {
+            "Message retained. Use the editor to organize your interpretation, or connect a model for conversational help."
+          }
         )
       }
     }),
@@ -698,9 +750,10 @@ inquiry_server <- function(
       transcript()
       assistant$phase == "running"
     },
-    act = function(action, request_id) {
-      editor$change_proposal(action, request_id)
-    }
+    act = function(action, request_id, author) {
+      editor$change_proposal(action, request_id, author)
+    },
+    review = function(...) editor$accept(..., inline = TRUE)
   )
   question_cards <- inquiry_question_cards(
     input,
@@ -728,6 +781,7 @@ inquiry_server <- function(
     assistant,
     decision_cards,
     question_cards,
+    evidence,
     busy,
     safely,
     capture_activity = function() lifecycle$capture_activity(),

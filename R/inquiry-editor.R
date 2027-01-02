@@ -123,7 +123,8 @@ inquiry_editor_server <- function(
       shiny::tags$hr()
     )
   })
-  change_proposal <- function(action, request_id = NULL) {
+  correcting_author <- shiny::reactiveVal(NULL)
+  change_proposal <- function(action, request_id = NULL, actor = NULL) {
     busy()
     p <- proposal()
     if (is.null(p)) {
@@ -142,7 +143,7 @@ inquiry_editor_server <- function(
       current(apply_assistant_proposal(
         current(),
         p,
-        input$author %||% latest()$claim$author
+        actor %||% input$author %||% latest()$claim$author
       ))
       assistant$clear_proposal()
       status(
@@ -153,6 +154,7 @@ inquiry_editor_server <- function(
       assistant$clear_proposal()
       status("Suggestion declined. The retained interpretation is unchanged.")
     } else if (action == "edit") {
+      correcting_author(actor)
       editing_proposal(p)
       shiny::showModal(inquiry_correction_modal(p))
     }
@@ -185,7 +187,7 @@ inquiry_editor_server <- function(
       current(apply_assistant_proposal(
         current(),
         p,
-        input$author %||% latest()$claim$author,
+        correcting_author() %||% input$author %||% latest()$claim$author,
         corrections = corrections,
         reason = input$correction_reason
       ))
@@ -328,8 +330,7 @@ inquiry_editor_server <- function(
     )
   })
   shiny::outputOptions(output, "review_controls", suspendWhenHidden = FALSE)
-  shiny::observeEvent(
-    input$accept,
+  accept <- function(author, reason, challenge, confirmed, inline = FALSE) {
     safely({
       busy()
       if (!is.null(proposal())) {
@@ -344,15 +345,16 @@ inquiry_editor_server <- function(
           "stale"
         )
       }
-      if (!isTRUE(input$reviewed)) {
+      if (!isTRUE(confirmed)) {
         abort_suppose(
           "Confirm that you reviewed the retained interpretation.",
           "review"
         )
       }
       if (
-        !identical(visible()$claim$id, latest()$claim$id) ||
-          !identical(visible()$prediction$id, latest()$prediction$id)
+        !inline &&
+          (!identical(visible()$claim$id, latest()$claim$id) ||
+            !identical(visible()$prediction$id, latest()$prediction$id))
       ) {
         abort_suppose(
           "Select the latest revision before accepting it.",
@@ -364,11 +366,15 @@ inquiry_editor_server <- function(
       } else {
         accept_revision
       }
-      current(fn(current(), input$author, input$review_reason, input$challenge))
+      current(fn(current(), author, reason, challenge))
       status(
         "Review recorded. Save the conversation and record to reopen them later."
       )
     })
+  }
+  shiny::observeEvent(
+    input$accept,
+    accept(input$author, input$review_reason, input$challenge, input$reviewed)
   )
   output$revision_picker <- shiny::renderUI({
     if (is.null(current())) {
@@ -430,5 +436,5 @@ inquiry_editor_server <- function(
     ),
     collapse = "\n\n"
   ))
-  list(change_proposal = change_proposal)
+  list(accept = accept, change_proposal = change_proposal)
 }

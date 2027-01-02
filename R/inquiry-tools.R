@@ -49,6 +49,7 @@ inquiry_tool_text <- function(text, class = NULL) {
 inquiry_tool_choices <- function(tools) {
   labels <- c(
     read_inquiry = "Read the inquiry",
+    show_evidence = "Show evidence in chat",
     draft_measurements = "Prepare table import",
     draft_model_extension = "Prepare model extension review",
     draft_sensitivity = "Prepare sensitivity review",
@@ -314,7 +315,7 @@ inquiry_tools_server <- function(
         bslib::nav_panel(
           "Tools",
           shiny::tags$p(
-            "Turn on what you need, then ask in chat. Changes take effect immediately for this session."
+            "Chat can show record evidence without extra permissions. Turn on any additional tools you need for this session."
           ),
           shiny::tags$div(
             class = "tool-capabilities",

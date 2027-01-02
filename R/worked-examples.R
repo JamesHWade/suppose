@@ -101,8 +101,20 @@ suppose_worked_example <- function(
     regression = worked_regression(seed),
     migration = worked_migration()
   )
-  lesson <- worked_examples()[[example]]
-  text <- paste0(
+  text <- worked_lesson(worked_examples()[[example]])
+  record_conversation(
+    out,
+    list(list(
+      role = "assistant",
+      text = text,
+      status = "complete",
+      created_at = now_utc()
+    ))
+  )
+}
+
+worked_lesson <- function(lesson) {
+  paste0(
     "## ",
     lesson$title,
     "\n\n",
@@ -112,15 +124,6 @@ suppose_worked_example <- function(
       paste0(seq_along(lesson$steps), ". ", lesson$steps),
       collapse = "\n\n"
     )
-  )
-  record_conversation(
-    out,
-    list(list(
-      role = "assistant",
-      text = text,
-      status = "complete",
-      created_at = now_utc()
-    ))
   )
 }
 
