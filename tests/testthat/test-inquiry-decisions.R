@@ -129,6 +129,8 @@ test_that("batch replays stay with the reviewed source plan after a later choice
   v$source_plan_id <- original
   revised <- research_design_form_preview(x, v)
   x <- record_research_design(x, revised, "none", "Lead", "Too costly", TRUE)
+  expect_identical(inquiry_opening(x), "plan")
+  expect_identical(inquiry_evidence(x, "plan")$previous$id, original)
   split <- list(temperature = c(140, 160), repeats = c(3, 3), cost = 0.0175)
   near <- compare_batches(x, original, 8, 0.01, "MPa", split)
   expect_true(near$uncertain)

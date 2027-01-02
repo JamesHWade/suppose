@@ -42,8 +42,8 @@ staffing_plot <- function(z) {
   right <- score(1)
   bounds <- range(left, right)
   y <- function(v) 128 - (v - bounds[1]) / diff(bounds) * 106
-  x <- function(p) 42 + 300 * p
-  mark <- function(p) {
+  x <- function(p) 58 + 280 * p
+  mark <- function(p, preview = FALSE) {
     if (is.null(p)) {
       return(NULL)
     }
@@ -60,8 +60,8 @@ staffing_plot <- function(z) {
         cx = x(p),
         cy = y(score(p)["launch"]),
         r = 4.8,
-        fill = "#633b83",
-        stroke = "white",
+        fill = if (preview) "#633b83" else "white",
+        stroke = if (preview) "white" else "#633b83",
         'stroke-width' = 1.6
       )
     )
@@ -81,6 +81,14 @@ staffing_plot <- function(z) {
   }
   t$figure(
     t$figcaption(caption),
+    if (!is.null(z$preview)) {
+      t$small(
+        if (!is.null(z$saved$staffed)) {
+          paste0("\u25cb Saved ", staffing_pct(z$saved$staffed), "   ")
+        },
+        paste0("\u25cf Preview ", staffing_pct(z$preview$staffed))
+      )
+    },
     t$svg(
       viewBox = "0 0 365 160",
       role = "img",
@@ -88,8 +96,8 @@ staffing_plot <- function(z) {
         "Expected utility points by staffing confidence.",
         caption
       ),
-      lapply(c(bounds[1], 0, bounds[2]), function(v) {
-        t$text(x = 34, y = y(v) + 4, 'text-anchor' = "end", sprintf("%.1f", v))
+      lapply(c(bounds, if (min(abs(y(bounds) - y(0))) > 14) 0), function(v) {
+        t$text(x = 51, y = y(v) + 4, 'text-anchor' = "end", sprintf("%.3g", v))
       }),
       lapply(c(0, 0.25, 0.5, 0.75, 1), function(p) {
         t$text(x = x(p), y = 151, 'text-anchor' = "middle", staffing_pct(p))
@@ -113,7 +121,7 @@ staffing_plot <- function(z) {
         'stroke-width' = 2.5
       ),
       mark(z$saved$staffed),
-      mark(z$preview$staffed)
+      mark(z$preview$staffed, TRUE)
     ),
     t$small(
       t$b(class = "launch-line", "Launch"),
@@ -195,47 +203,71 @@ checks_ui <- function(z) {
         "No staffing assumption was saved. Gains are unavailable until you try one."
       )
     },
-    t$p(
+    t$p(paste0(
       if (relative) {
-        paste0("Saved at ", staffing_pct(z$saved$staffed), ". Preview at ")
-      } else {
+        if (is.null(z$saved$staffed)) {
+          "Preview at "
+        } else {
+          paste0("Saved at ", staffing_pct(z$saved$staffed), ". Preview at ")
+        }
+      } else if (!is.null(d$staffed)) {
         "Staffing confidence is "
       },
-      staffing_pct(d$staffed),
-      ". ",
+      if (!is.null(d$staffed)) paste0(staffing_pct(d$staffed), ". "),
       sprintf("%g staff hours available.", z$design$hours)
-    ),
+    )),
     evidence_table(labels, rows),
+    if (!is.null(z$preferences$points_per_hour)) {
+      shiny::tagList(
+        evidence_table(
+          c("Check", "Cost", if (relative) "Saved net", "Net"),
+          lapply(names(d$rows), function(k) {
+            row <- d$rows[[k]]
+            c(
+              migration_names(k),
+              evidence_number(row$cost),
+              if (relative) evidence_number(z$saved$rows[[k]]$net),
+              evidence_number(row$net)
+            )
+          })
+        ),
+        if (relative) t$p(t$b("Saved "), migration_conclusion(z$saved)),
+        t$p(if (relative) t$b("Preview "), migration_conclusion(d))
+      )
+    },
     t$small(
       "Gain is the expected improvement in utility points before costs. ",
       if (is.null(z$preferences$points_per_hour)) {
         "No hourly price was saved, so there is no net ranking."
       } else {
         sprintf(
-          "The saved cost is %g points per hour.",
-          z$preferences$points_per_hour
+          "The saved cost is %g %s per hour. Cost and net gain are in utility points.",
+          z$preferences$points_per_hour,
+          if (z$preferences$points_per_hour == 1) "point" else "points"
         )
       }
     ),
     if (!is.null(d$signals)) {
       t$p(
         "Either staffing check could give these signals. ",
-        paste(
-          vapply(
-            d$signals,
-            function(s) {
-              sprintf(
-                "%s (%s) \u2192 %s",
-                s$label,
-                staffing_pct(round(s$probability, 4)),
-                migration_names(s$best)
-              )
-            },
-            ""
+        paste0(
+          paste(
+            vapply(
+              d$signals,
+              function(s) {
+                sprintf(
+                  "%s (%s) \u2192 %s",
+                  s$label,
+                  staffing_pct(round(s$probability, 4)),
+                  migration_names(s$best)
+                )
+              },
+              ""
+            ),
+            collapse = ". "
           ),
-          collapse = ". "
-        ),
-        "."
+          "."
+        )
       )
     },
     evidence_button("staffing", "Explore staffing", z$preview$staffed)
@@ -278,7 +310,7 @@ evidence_review_ui <- function(z) {
             shiny::tagList(
               "At ",
               staffing_pct(z$saved$staffed),
-              " staffing confidence, the model favored ",
+              " staffing confidence, the best immediate action without another check was ",
               t$b(paste0(migration_names(z$saved$current$best), ". "))
             )
           } else {
@@ -290,10 +322,11 @@ evidence_review_ui <- function(z) {
             z$pilot$trials
           )
         ),
-        if (!z$matches_current_claim) {
-          t$p(
-            "The claim has since changed. This comparison uses the original pilot."
-          )
+        if (
+          !is.null(z$preferences$points_per_hour) ||
+            z$saved$status == "infeasible"
+        ) {
+          t$p(migration_conclusion(z$saved))
         },
         evidence_button("staffing", "What could change this?"),
         evidence_button("checks", "Compare checks")
@@ -310,6 +343,9 @@ evidence_review_ui <- function(z) {
             ")"
           )
         },
+        if (isTRUE(z$has_readings)) {
+          evidence_button("readings", "Inspect readings")
+        },
         evidence_button("alternatives", "Compare batches"),
         evidence_button(
           "plan",
@@ -321,6 +357,12 @@ evidence_review_ui <- function(z) {
         )
       ),
       plan = shiny::tagList(
+        if (isTRUE(z$has_batches)) {
+          evidence_button("batch", "Show the batch decision")
+        },
+        if (isTRUE(z$has_readings) && is.null(z$readings)) {
+          evidence_button("readings", "Inspect readings from earlier plans")
+        },
         if (!is.null(z$readings)) {
           shiny::tagList(
             t$p("Attached after review \u00b7 ", z$readings),
@@ -347,9 +389,9 @@ evidence_comparison_ui <- function(z) {
     }
     list(
       label,
-      evidence_number(r$benefit, 4),
-      evidence_number(r$cost, 4),
-      evidence_number(if (batch) r$net else r$net_benefit, 4)
+      evidence_number(r$benefit, 5),
+      evidence_number(r$cost, 5),
+      evidence_number(if (batch) r$net else r$net_benefit, 5)
     )
   })
   top <- if (batch) {
@@ -362,10 +404,13 @@ evidence_comparison_ui <- function(z) {
     t$p(
       "Chosen \u00b7 ",
       t$b(z$review$label),
-      if (!batch && z$review$choice != "none") {
+      if (
+        !batch && z$review$choice != "none" && z$review$choice != z$review$label
+      ) {
         paste0(" (", z$review$choice, ")")
       }
     ),
+    if (!length(top) && !is.null(d$no_design_reason)) t$p(d$no_design_reason),
     if (isTRUE(d$uncertain)) {
       t$p("The simulation could not resolve the ranking.")
     } else if (length(top)) {
@@ -406,10 +451,15 @@ inquiry_evidence_ui <- function(z) {
         )
       }
     ),
+    if (isFALSE(z$matches_current_claim)) {
+      t$p(
+        "The claim has since changed. This comparison uses the reviewed version."
+      )
+    },
     switch(
       z$view,
       claim = shiny::tagList(
-        t$h3(z$claim$wording),
+        inquiry_fields(z$claim),
         t$p(
           z$claim$author,
           " \u00b7 Revision ",
@@ -422,6 +472,12 @@ inquiry_evidence_ui <- function(z) {
       readings = lapply(z$groups, function(group) {
         shiny::tagList(
           t$h3(group$summary),
+          t$small(
+            "Plan ",
+            group$review,
+            " \u00b7 ",
+            substr(group$review_id, 1, 8)
+          ),
           evidence_table(
             c("Preparation", "Reading", "Strength", "Status"),
             lapply(group$versions, function(r) {
@@ -443,10 +499,15 @@ inquiry_evidence_ui <- function(z) {
               )
             })
           ),
-          t$small(
-            "Repeated readings from one preparation count once. Review ",
-            substr(group$review_id, 1, 8)
-          )
+          lapply(group$versions, function(r) {
+            if (!is.null(r$supersedes)) {
+              t$p(
+                paste0(r$preparation, " / ", r$reading, " correction. "),
+                r$explanation
+              )
+            }
+          }),
+          t$small("Repeated readings from one preparation count once.")
         )
       }),
       candidates = ,

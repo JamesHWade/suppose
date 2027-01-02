@@ -1,7 +1,19 @@
 # Rebuild an agent's history from the visible transcript. Placeholders left by
 # cancelled, failed or stopped responses stay visible to the person, but the
 # model never wrote them, so they are not replayed as its replies.
-inquiry_turns <- function(messages) {
+inquiry_visible_messages <- function(messages, record) {
+  if (is.null(inquiry_opening(record))) {
+    return(messages)
+  }
+  lessons <- vapply(worked_examples(), worked_lesson, "")
+  Filter(
+    function(m) !identical(m$role, "assistant") || !m$text %in% lessons,
+    messages
+  )
+}
+
+inquiry_turns <- function(messages, record = NULL) {
+  messages <- inquiry_visible_messages(messages, record)
   replies <- Filter(
     function(m) !isTRUE(m[["status"]] %in% interrupted_response_statuses),
     messages
@@ -33,6 +45,7 @@ inquiry_context_summary <- function(request) {
     "regressions",
     "research_designs",
     "batch_reviews",
+    "review_evidence",
     "migration_reviews",
     "projections",
     "projection_choices",
@@ -91,6 +104,7 @@ inquiry_context_summary <- function(request) {
       collections
     ),
     summary_scope = "Latest five evidence and predictor attachments, latest regression and latest review of each kind. read_inquiry includes all decision reviews in save order.",
+    latest_measurement = compact(inquiry_measurements(x, latest = TRUE)),
     latest_regression = compact(utils::tail(regression_inventory(x), 1)),
     latest_research_design = inquiry_reviews(
       x,

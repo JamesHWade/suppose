@@ -86,6 +86,12 @@ test_that("a correction, retry and repeated reading keep their scientific identi
     c(FALSE, TRUE, TRUE, TRUE)
   )
   expect_identical(chat$versions[[2]]$supersedes, chat$versions[[1]]$result_id)
+  expect_identical(chat$versions[[2]]$explanation, rows[[2]]$explanation)
+  expect_identical(chat$versions[[2]]$attachment$role, "update")
+  expect_identical(chat$versions[[2]]$attachment$reason, "Check lab report")
+  brief <- inquiry_context_summary(list(base = reopened))
+  expect_identical(brief$retained_counts$review_evidence, 4L)
+  expect_identical(brief$latest_measurement[[1]]$summary, chat$summary)
   expect_identical(rows[[2]]$supersedes, rows[[1]]$result_id)
   expect_identical(rows[[2]]$measurement_id, rows[[1]]$measurement_id)
   expect_equal(

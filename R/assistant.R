@@ -515,7 +515,15 @@ new_proposal_session <- function(
           regression_research_tools(id, guard, state, receipt),
           list(forecast_form_tool(id, guard, state, receipt)),
           artifact_form_tools(id, guard, state, receipt, get_workspace),
-          list(inquiry_evidence_tool(id, guard, state, receipt))
+          if (!is.null(result_display)) {
+            list(inquiry_evidence_tool(
+              id,
+              guard,
+              state,
+              receipt,
+              inquiry_views(get_record())
+            ))
+          }
         ),
         compact_inquiry_tool
       ))

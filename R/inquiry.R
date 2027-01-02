@@ -184,6 +184,7 @@ inquiry_tools <- function(
               state$request$base,
               "research_designs"
             ),
+            review_evidence = inquiry_measurements(state$request$base),
             batch_reviews = inquiry_reviews(
               state$request$base,
               "batch_reviews"

@@ -160,3 +160,23 @@
     padding-inline: 0.08rem;
   }
 }
+.inquiry-footer:has(.evidence-focus) {
+  flex-wrap: wrap;
+}
+.evidence-focus .evidence-action {
+  min-height: 2.25rem;
+}
+.decision-followup > details {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.inquiry-evidence :is(td, th) {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 700px) {
+  .inquiry-footer:has(.inquiry-evidence-link)
+    .footer-tools
+    :is(.btn, .evidence-action) {
+    min-height: 2.25rem;
+  }
+}

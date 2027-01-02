@@ -92,13 +92,28 @@ async function visit(browser, record, mobile, connected, fresh = false) {
         .getByRole("button", { name: "Send message", exact: true })
         .click();
       const card = page.locator(".inquiry-chat-decision").last();
+      await card.getByLabel("Apply as").fill("Analyst");
       await card.getByRole("button", { name: "Apply interpretation" }).click();
       await card.getByText("Review this interpretation").click();
+      assert.equal(
+        await card.getByLabel("Reviewer", { exact: true }).inputValue(),
+        "",
+      );
       await card.getByLabel("Reviewer", { exact: true }).fill("Colleague");
       await card
         .getByLabel(/Why does this/)
         .fill("That captures our question.");
       await card.getByLabel(/What could change/).fill("A longer cycle time.");
+      await input.fill("What else could affect elapsed days?");
+      await input.press("Enter");
+      await page
+        .locator("#status")
+        .filter({ hasText: "No record suggestion was created" })
+        .waitFor();
+      assert.equal(
+        await card.getByLabel(/What could change/).inputValue(),
+        "A longer cycle time.",
+      );
       const accept = card.getByRole("button", {
         name: "Accept this interpretation",
       });
@@ -127,6 +142,14 @@ async function visit(browser, record, mobile, connected, fresh = false) {
       );
       await capture(connected ? "connected" : "opening");
       if (!connected) {
+        await page
+          .locator("#open_models")
+          .filter({ hasText: "Connect AI" })
+          .waitFor();
+        await page
+          .locator("#status")
+          .filter({ hasText: "Connect a model for answers in chat" })
+          .waitFor();
         const editor = page.getByRole("textbox", { name: "Chat message" });
         await editor.fill("How should I read this study?");
         await page
@@ -147,7 +170,9 @@ async function visit(browser, record, mobile, connected, fresh = false) {
         el.dispatchEvent(new Event("input", { bubbles: true }));
       });
       await click("staffing", "compare");
-      await panel("staffing").getByText("Preview 75%").waitFor();
+      await panel("staffing")
+        .getByRole("rowheader", { name: "Preview 75%" })
+        .waitFor();
       assert.match(await panel("staffing").innerText(), /6\.48[\s\S]*1\.98/);
       assert.doesNotMatch(await first.innerText(), /Preview 75%/);
       await page.getByText(/Exploring 75% staffing/).waitFor();
@@ -183,8 +208,15 @@ async function visit(browser, record, mobile, connected, fresh = false) {
           .locator("#status")
           .filter({ hasText: "record restored" })
           .waitFor();
-        await panel("migration").waitFor();
         assert.equal(await page.locator(".evidence-focus").count(), 0);
+        assert.equal(await page.locator("[data-result=migration]").count(), 0);
+        assert(
+          !(await page.locator("body").innerText()).includes(
+            "Try it: open Freeze a forecast",
+          ),
+        );
+        await page.locator("#study_brief button").click();
+        await panel("migration").waitFor();
         assert.equal(await page.locator("[data-result=migration]").count(), 1);
         await page
           .getByText(/LOCAL FIXTURE: The comparison used both/)
@@ -192,11 +224,32 @@ async function visit(browser, record, mobile, connected, fresh = false) {
         await capture("restored");
         await click("migration", "staffing");
         await panel("staffing").getByText("Saved 90%").waitFor();
+        await panel("staffing")
+          .locator("input")
+          .evaluate((el) => {
+            el.value = 65;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+        await click("staffing", "checks");
+        await panel("checks")
+          .getByText(/Preview at 65%/)
+          .waitFor();
+        assert.match(await panel("checks").innerText(), /1\.56[\s\S]*2\.89/);
+        await page.getByText(/Exploring 65% staffing/).waitFor();
+        await page.locator("#study_brief button").click();
+        await page.locator("[data-result=migration]").nth(1).waitFor();
+        assert.match(
+          await page.locator(".evidence-focus").innerText(),
+          /65% staffing.*90%/,
+        );
       }
       await page.locator(".evidence-focus button").click();
       await page.locator(".evidence-focus").waitFor({ state: "detached" });
       await page.locator("#study_brief button").click();
-      await page.locator("[data-result=migration]").nth(1).waitFor();
+      await page
+        .locator("[data-result=migration]")
+        .nth(connected ? 2 : 1)
+        .waitFor();
       assert.equal(
         await opening.innerText(),
         await page.locator("[data-result=migration]").first().innerText(),

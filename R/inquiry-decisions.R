@@ -118,25 +118,28 @@ inquiry_design_review <- function(x, entry, latest) {
   d <- entry$design
   spec <- research_regression(x, d$regression_id)$result$spec
   if (latest) {
-    d <- d[c(
-      "id",
-      "regression_id",
-      "fit_id",
-      "source_plan_id",
-      "model",
-      "purpose",
-      "target",
-      "predictor_units",
-      "threshold",
-      "preference",
-      "rationale",
-      "max_units",
-      "units",
-      "loss_units",
-      "current",
-      "current_loss",
-      "recommended",
-      "no_design_reason"
+    d <- d[intersect(
+      names(d),
+      c(
+        "id",
+        "regression_id",
+        "fit_id",
+        "source_plan_id",
+        "model",
+        "purpose",
+        "target",
+        "predictor_units",
+        "threshold",
+        "preference",
+        "rationale",
+        "max_units",
+        "units",
+        "loss_units",
+        "current",
+        "current_loss",
+        "recommended",
+        "no_design_reason"
+      )
     )]
     d$preference <- host_cut(d$preference, 160L)
     d$rationale <- host_cut(d$rationale, 200L)

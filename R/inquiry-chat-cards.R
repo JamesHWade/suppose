@@ -71,8 +71,7 @@ inquiry_card_view <- function(key, entries, proposal, record, running) {
     !is.na(applied_num) &&
     applied_num == length(revs) &&
     is.null(revs[[applied_num]]$acceptance) &&
-    is.null(proposal) &&
-    !running
+    is.null(proposal)
   list(
     wording = if (ready) {
       proposal$claim$wording
@@ -89,7 +88,7 @@ inquiry_card_view <- function(key, entries, proposal, record, running) {
     needs_review = needs_review,
     note = if (ready) {
       NULL
-    } else if (running) {
+    } else if (running && !needs_review) {
       "Available after the response finishes."
     } else if (!newest) {
       "Updated by a later draft in this response."
@@ -156,6 +155,7 @@ inquiry_card_ui <- function(key, view) {
           class = "hint",
           "Apply adds a revision. It does not accept the interpretation as reviewed or adopt the suggested ideas."
         ),
+        shiny::textInput(paste0(key, "_apply_as"), "Apply as", value = "You"),
         shiny::tags$div(
           class = "inquiry-chat-actions",
           shiny::actionButton(
@@ -190,7 +190,7 @@ inquiry_card_ui <- function(key, view) {
             shiny::textInput(
               paste0(key, "_author"),
               "Reviewer",
-              value = view$retained$author
+              value = ""
             ),
             shiny::textAreaInput(
               paste0(key, "_why"),
@@ -313,7 +313,11 @@ inquiry_chat_cards <- function(
                   "stale"
                 )
               }
-              act(selected_action, entry$request_id)
+              act(
+                selected_action,
+                entry$request_id,
+                input[[paste0(key, "_apply_as")]] %||% "You"
+              )
             },
             error = function(e) {
               shiny::showNotification(

@@ -75,10 +75,19 @@ test_that("temporary comparisons retain the original case, preferences and budge
 test_that("the display tool is read-only, bound to one turn and never makes a proposal", {
   skip_if_not_installed("ellmer")
   x <- reviewed_migration()
-  s <- new_proposal_session(function() x, general = TRUE)
+  headless <- new_proposal_session(function() x, general = TRUE)
+  expect_false(
+    "show_evidence" %in% vapply(headless$tools(NULL), function(t) t@name, "")
+  )
+  s <- new_proposal_session(
+    function() x,
+    general = TRUE,
+    result_display = function(name, args, result, id, value) value
+  )
   id <- s$begin("Is it worth checking?")
   show <- Filter(function(t) t@name == "show_evidence", s$tools(id))[[1]]
   result <- jsonlite::parse_json(show("checks", 0.75))
+  expect_null(result$basis)
   expect_equal(result$preview$staffed, 0.75)
   expect_true(show@annotations$read_only_hint)
   expect_false(s$request$changed)
@@ -121,6 +130,10 @@ test_that("follow-up context tracks only a person's current exploration", {
       expect_equal(earlier$exploration$temporary$staffed, 0.75)
       expect_equal(earlier$exploration$saved$staffed, 0.9)
       expect_identical(current(), x)
+      session$setInputs(
+        inquiry_evidence = list(view = "migration", basis = initial)
+      )
+      expect_equal(context()$exploration$temporary$staffed, 0.75)
       session$setInputs(inquiry_evidence = list(view = "clear"))
       expect_null(context()$exploration)
       session$setInputs(
@@ -197,5 +210,36 @@ test_that("a team stopping after a split retains both reasons and the earlier pl
       x$record_id,
       fixed = TRUE
     )
+  }
+})
+
+test_that("the immediate action and value of another check are different questions", {
+  skip_if_not_installed("shiny")
+  for (price in c(0.25, 1)) {
+    x <- suppose_worked_example("migration")
+    d <- compare_migration(x, 30, price, "Product", "Protect capacity")
+    x <- record_migration_choice(
+      x,
+      d,
+      "roster",
+      "Team",
+      "Check first",
+      reviewed = TRUE
+    )
+    show <- function(view) {
+      as.character(inquiry_evidence_ui(inquiry_evidence(x, view)))
+    }
+    expect_match(show("migration"), "without another check")
+    expect_match(
+      show("migration"),
+      if (price == 1) "No feasible check" else "Tied checks"
+    )
+    expect_match(
+      show("checks"),
+      if (price == 1) "-0.44" else "1.06",
+      fixed = TRUE
+    )
+    expect_match(show("checks"), "Net")
+    expect_length(inquiry_visible_messages(x$conversation, x), 0)
   }
 })

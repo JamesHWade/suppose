@@ -35,18 +35,18 @@ inquiry_evidence_binding <- function(
       session = session
     )
   }
-  restore <- function() {
+  restore <- function(show = TRUE) {
     focus(NULL)
     x <- shiny::isolate(current())
     view <- inquiry_opening(x)
-    if (!is.null(view)) append(inquiry_evidence(x, view))
+    if (show && !is.null(view)) append(inquiry_evidence(x, view))
   }
   context <- function(request) {
     summary <- inquiry_context_summary(request)
     summary$inline_views <- as.list(inquiry_views(request$base))
     z <- shiny::isolate(active())
     if (length(request$base$review_evidence)) {
-      summary$measurement_history <- "Use the readings view for current and superseded versions. Repeated readings from one preparation are not independent."
+      summary$measurement_history <- "The latest measurement is a single version. Use read_inquiry or the readings view for full correction history. Repeated readings from one preparation are not independent."
     }
     if (!is.null(z)) {
       summary$exploration <- list(
@@ -61,6 +61,7 @@ inquiry_evidence_binding <- function(
     summary
   }
   decorate <- function(result, value) {
+    result$basis <- proposal_basis_id(shiny::isolate(current()))
     ellmer::ContentToolResult(
       value = value,
       extra = list(
@@ -88,19 +89,15 @@ inquiry_evidence_binding <- function(
     if (is.null(z)) {
       return(NULL)
     }
-    shiny::tags$div(
+    shiny::tags$span(
       class = "evidence-focus",
       role = "status",
-      if (!is.null(z$preview)) {
-        paste0(
-          "Exploring ",
-          staffing_pct(z$preview$staffed),
-          " staffing \u00b7 Saved ",
-          staffing_pct(z$saved$staffed)
-        )
-      } else {
-        inquiry_views(current())[[z$view]]
-      },
+      paste0(
+        "Exploring ",
+        staffing_pct(z$preview$staffed),
+        " staffing \u00b7 Saved ",
+        staffing_pct(z$saved$staffed)
+      ),
       evidence_button("clear", "Clear")
     )
   })
@@ -120,7 +117,9 @@ inquiry_evidence_binding <- function(
           )
         }
         z <- inquiry_evidence(x, action$view, action$staffed)
-        focus(z)
+        if (!is.null(z$preview)) {
+          focus(z)
+        }
         append(z)
       }
     })

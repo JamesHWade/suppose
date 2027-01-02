@@ -315,7 +315,7 @@ inquiry_tools_server <- function(
         bslib::nav_panel(
           "Tools",
           shiny::tags$p(
-            "Turn on what you need, then ask in chat. Changes take effect immediately for this session."
+            "Chat can show record evidence without extra permissions. Turn on any additional tools you need for this session."
           ),
           shiny::tags$div(
             class = "tool-capabilities",

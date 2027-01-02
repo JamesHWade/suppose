@@ -70,7 +70,12 @@ inquiry_history_binding <- function(
         session$onFlushed(
           function() {
             shiny::isolate(restore_forms(saved$forms, saved$record))
-            evidence$restore()
+            evidence$restore(
+              show = !length(inquiry_visible_messages(
+                saved$messages,
+                saved$record
+              ))
+            )
           },
           once = TRUE
         )
@@ -224,19 +229,15 @@ inquiry_history_binding <- function(
     } else {
       shinychat::chat_clear("inquiry")
     }
-    # Only shorten our own walkthrough when someone has since saved a choice.
-    # Keep every user's turn and the complete lesson in the portable record.
-    lessons <- if (!is.null(inquiry_opening(shiny::isolate(current())))) {
-      vapply(worked_examples(), worked_lesson, "")
-    }
-    for (m in assistant$messages) {
-      if (identical(m$role, "assistant") && m$text %in% lessons) {
-        next
-      }
+    visible <- inquiry_visible_messages(
+      assistant$messages,
+      shiny::isolate(current())
+    )
+    for (m in visible) {
       shinychat::chat_append("inquiry", m$text, role = m$role)
     }
     if (!is.null(agent$client)) {
-      agent$client$set_turns(inquiry_turns(assistant$messages))
+      agent$client$set_turns(inquiry_turns(visible))
     }
     evidence$restore()
   }

@@ -55,7 +55,9 @@ test_that("inline decisions apply only their own completed draft and survive his
       do.call(session$setInputs, setNames(list(1), paste0(first$key, "_apply")))
       expect_identical(state$record(), x)
       expect_identical(state$proposal()$context$request_id, newer$id)
+      session$setInputs(author = "Original colleague")
       do.call(session$setInputs, setNames(list(1), paste0(newer$key, "_apply")))
+      expect_identical(state$record()$revisions[[2]]$claim$author, "You")
       expect_length(state$record()$revisions, 2)
       expect_null(state$proposal())
       expect_null(tail(state$record()$revisions, 1)[[1]]$acceptance)
@@ -89,6 +91,7 @@ test_that("inline decisions apply only their own completed draft and survive his
         accept = 1
       )
       expect_null(state$record()$revisions[[2]]$acceptance)
+      session$setInputs(revision = "1")
       inline(confirmed = TRUE, accept = 2)
       accepted <- state$record()$revisions[[2]]$acceptance
       expect_identical(accepted$author, "Reviewer")
