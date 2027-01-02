@@ -126,6 +126,14 @@ async function visit(browser, record, mobile, connected, fresh = false) {
         /Defer[\s\S]*Friday[\s\S]*Launch/,
       );
       await capture(connected ? "connected" : "opening");
+      if (!connected) {
+        const editor = page.getByRole("textbox", { name: "Chat message" });
+        await editor.fill("How should I read this study?");
+        await page
+          .getByRole("button", { name: "Send message", exact: true })
+          .click();
+        await page.getByText(/I saved your question/).waitFor();
+      }
       await click("migration", "staffing");
       const first = page.locator("[data-result=staffing]").first();
       await first.locator("svg").waitFor();
@@ -151,6 +159,14 @@ async function visit(browser, record, mobile, connected, fresh = false) {
         await input.press("Enter");
         await page
           .getByText(/LOCAL FIXTURE: The comparison used both/)
+          .waitFor();
+        // The last visible token precedes the end of the stream and history save.
+        await page
+          .locator("#status")
+          .filter({ hasText: "No record suggestion was created" })
+          .waitFor();
+        await page
+          .getByRole("button", { name: "Send message", exact: true })
           .waitFor();
       } else {
         await click("staffing", "checks");

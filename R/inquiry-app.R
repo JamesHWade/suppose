@@ -240,6 +240,10 @@ suppose_app <- function(
     window_title = "Suppose | Talk through a problem",
     toolbar_global = NULL,
     sidebar = TRUE,
+    # A history-enabled composer waits for a server to accept every input.
+    # The local guide has no chat_server() and handles its own input.
+    history = !is.null(history_dir) &&
+      (!is.null(chat_factory) || !is.null(agent_factory)),
     theme = suppose_theme(),
     allow_attachments = FALSE,
     placeholder = "I have a hunch that\u2026",
