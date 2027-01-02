@@ -8,6 +8,7 @@
   border-left: 3px solid #8b68a8;
   padding: 0.3rem 0 0.3rem clamp(0.65rem, 2vw, 1.3rem);
   margin-block: 0.45rem;
+  padding-bottom: 2rem;
 }
 .inquiry-evidence .evidence-source {
   color: #6a477c;

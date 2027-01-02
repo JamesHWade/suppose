@@ -99,7 +99,7 @@ inquiry_evidence_binding <- function(
           staffing_pct(z$saved$staffed)
         )
       } else {
-        paste("Viewing", tolower(inquiry_views(current())[[z$view]]))
+        inquiry_views(current())[[z$view]]
       },
       evidence_button("clear", "Clear")
     )

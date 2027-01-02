@@ -6,17 +6,17 @@ inquiry_views <- function(x) {
     if (length(x$migration_reviews)) {
       c(
         migration = "Saved decision",
-        staffing = "Explore staffing",
-        checks = "Compare checks"
+        staffing = "Staffing assumptions",
+        checks = "Expected gain and hours"
       )
     },
     if (length(x$batch_reviews)) {
-      c(batch = "Batch decision", alternatives = "Compare batches")
+      c(batch = "Batch decision", alternatives = "Batch comparison")
     },
     if (length(x$research_designs)) {
-      c(plan = "Study plan", candidates = "Compare designs")
+      c(plan = "Study plan", candidates = "Design comparison")
     },
-    if (length(x$review_evidence)) c(readings = "Inspect readings")
+    if (length(x$review_evidence)) c(readings = "Measurement history")
   )
 }
 

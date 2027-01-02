@@ -695,16 +695,25 @@ inquiry_server <- function(
         } else {
           "What evidence would make you reconsider this belief?"
         }
-        response <- paste(
-          "Local guide: I saved your message. A model is not connected, so I haven't interpreted it automatically.",
-          question,
-          "You can organize your answer in 'Edit the interpretation yourself'."
-        )
+        reviewed_study <- !is.null(inquiry_opening(current()))
+        response <- if (reviewed_study) {
+          "I saved your question. Choose Local guide to connect a model for a free-form answer, or use Saved decision to explore this study here."
+        } else {
+          paste(
+            "Local guide: I saved your message. A model is not connected, so I haven't interpreted it automatically.",
+            question,
+            "You can organize your answer in 'Edit the interpretation yourself'."
+          )
+        }
         assistant$finish(id, response)
         transcript(assistant$messages)
         shinychat::chat_append("inquiry", response)
         status(
-          "Message retained. Use the editor to organize your interpretation, or connect a model for conversational help."
+          if (reviewed_study) {
+            "Local guide is on. The saved decision is unchanged."
+          } else {
+            "Message retained. Use the editor to organize your interpretation, or connect a model for conversational help."
+          }
         )
       }
     }),

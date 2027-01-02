@@ -29,7 +29,8 @@ async function visit(browser, record, mobile, connected, fresh = false) {
               '  credentials=function() "fixture", echo="none"))',
             ].join("\n")
           : "",
-        'shiny::runApp(suppose_app(x, agent_factory=model),host="127.0.0.1",',
+        "history <- if (!is.null(model) && !is.null(x)) tempfile()",
+        'shiny::runApp(suppose_app(x, agent_factory=model,history_dir=history),host="127.0.0.1",',
         "  port=httpuv::randomPort(), launch.browser=FALSE)",
       ].join("\n"),
     ],
@@ -159,6 +160,23 @@ async function visit(browser, record, mobile, connected, fresh = false) {
       assert.match(await panel("checks").innerText(), /no net ranking/);
       await panel("checks").scrollIntoViewIfNeeded();
       await capture(connected ? "tool-result" : "checks");
+      if (connected) {
+        await page.waitForURL(/shinychat_conversation_id=/);
+        await page.reload();
+        await page
+          .locator("#status")
+          .filter({ hasText: "record restored" })
+          .waitFor();
+        await panel("migration").waitFor();
+        assert.equal(await page.locator(".evidence-focus").count(), 0);
+        assert.equal(await page.locator("[data-result=migration]").count(), 1);
+        await page
+          .getByText(/LOCAL FIXTURE: The comparison used both/)
+          .waitFor();
+        await capture("restored");
+        await click("migration", "staffing");
+        await panel("staffing").getByText("Saved 90%").waitFor();
+      }
       await page.locator(".evidence-focus button").click();
       await page.locator(".evidence-focus").waitFor({ state: "detached" });
       await page.locator("#study_brief button").click();
