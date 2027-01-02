@@ -22,6 +22,26 @@ transfer_inquiry_session <- function(from, to) {
 inquiry_context_summary <- function(request) {
   x <- request$base
   e <- utils::tail(x$revisions, 1)[[1]]
+  collections <- c(
+    "observations",
+    "predictors",
+    "updates",
+    "commitments",
+    "assessments",
+    "sensitivities",
+    "model_extensions",
+    "regressions",
+    "research_designs",
+    "batch_reviews",
+    "migration_reviews",
+    "projections",
+    "projection_choices",
+    "cohorts",
+    "rates",
+    "forecasts",
+    "forecast_assessments",
+    "artifacts"
+  )
   compact <- function(z) {
     text <- as.character(json_data(plain(z)))
     if (nchar(text) <= 5000L) {
@@ -65,52 +85,24 @@ inquiry_context_summary <- function(request) {
         revision = d$revision
       )
     }),
-    retained_counts = vapply(
-      stats::setNames(
-        c(
-          "observations",
-          "predictors",
-          "updates",
-          "commitments",
-          "assessments",
-          "sensitivities",
-          "model_extensions",
-          "regressions",
-          "projections",
-          "projection_choices",
-          "cohorts",
-          "rates",
-          "forecasts",
-          "forecast_assessments",
-          "artifacts"
-        ),
-        c(
-          "observations",
-          "predictors",
-          "updates",
-          "commitments",
-          "assessments",
-          "sensitivities",
-          "model_extensions",
-          "regressions",
-          "projections",
-          "projection_choices",
-          "cohorts",
-          "rates",
-          "forecasts",
-          "forecast_assessments",
-          "artifacts"
-        )
-      ),
-      function(name) length(x[[name]]),
-      integer(1)
+    # A named vector loses its labels when serialized into the agent prompt.
+    retained_counts = stats::setNames(
+      lapply(collections, function(name) length(x[[name]])),
+      collections
     ),
-    summary_scope = "Latest five evidence and predictor attachments; latest regression. read_inquiry supplies older details.",
+    summary_scope = "Latest five evidence and predictor attachments, latest regression and latest review of each kind. read_inquiry includes all decision reviews in save order.",
     latest_regression = compact(utils::tail(regression_inventory(x), 1)),
-    latest_research_design = compact(utils::tail(
-      research_design_inventory(x),
-      1
-    )),
+    latest_research_design = inquiry_reviews(
+      x,
+      "research_designs",
+      latest = TRUE
+    ),
+    latest_batch_review = inquiry_reviews(x, "batch_reviews", latest = TRUE),
+    latest_migration_review = inquiry_reviews(
+      x,
+      "migration_reviews",
+      latest = TRUE
+    ),
     latest_regression_tests = compact(utils::tail(
       regression_test_inventory(x),
       2
@@ -151,13 +143,25 @@ inquiry_context_summary <- function(request) {
       "Unknown-noise regression supports one to five numeric predictors and reviewed derived features (interaction, log, quadratic, Arrhenius, sqrt, reciprocal; up to 8 terms); no known batch SD is required.",
       "draft_measurements prepares pasted CSV outcomes and predictors for one human-reviewed import.",
       "draft_regression prepares priors only; the human fits and retains in Fit and compare models.",
-      "draft_research_design prepares exact BED planning reviews from a retained chosen regression; /design does not freeze or execute a test.",
+      "draft_research_design can prepare a planning review from a retained regression. It cannot freeze or execute a test.",
       "draft_regression_test prepares joint unknown-noise future-test reviews; only the human freezes and assesses. Use the regression-specific form for retained regressions.",
       "draft_regression_sensitivity compares exact prior/likelihood perturbations and optional plan rankings; utility changes are separate.",
       "A rate, such as the share of accounts that buy, has its own exact model in R: rate_prior(), predict_rate(), rate_scenario(), update_rate() and record_rate(). commit_forecast() freezes a forecast of a future cohort and assess_forecast() judges it after its deadline; only the human does either. In the workbench, /forecast opens forms for beliefs, scenarios, cohort results, updates, and freezing and assessing a forecast; the human previews and keeps each one. draft_forecast fills in the forms for a belief, a scenario, and a forecast to freeze; the human attaches results, learns from them, and assesses. Do not route a rate to the normal models. A rate scenario is not a forecast, and interview or survey answers never update a rate or test a forecast.",
       "read_inquiry retrieves details omitted here; no routine read is necessary."
     )
   )
+}
+
+inquiry_context_json <- function(summary) {
+  state <- jsonlite::toJSON(
+    plain(summary),
+    auto_unbox = TRUE,
+    null = "null",
+    digits = NA
+  )
+  # Record text can quote the delimiters themselves. Escape them inside the
+  # JSON so that recovering the original value only requires a JSON parse.
+  gsub("<", "\\u003c", state, fixed = TRUE)
 }
 
 inquiry_context_prompt <- function(prompt, summary) {
@@ -171,12 +175,7 @@ inquiry_context_prompt <- function(prompt, summary) {
   paste0(
     prompt,
     "\n<suppose-current-state>\n",
-    as.character(jsonlite::toJSON(
-      plain(summary),
-      auto_unbox = TRUE,
-      null = "null",
-      digits = NA
-    )),
+    inquiry_context_json(summary),
     "\n</suppose-current-state>\n"
   )
 }
